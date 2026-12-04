@@ -61,6 +61,11 @@ Closes #123
 ## Notes for Reviewers
 
 Risk areas, follow-ups, or review guidance.
+
+## Screen Shots
+
+(Only when the change affect Frontend)
+Related Screenshot for new crafted pages.
 ```
 
 Only include verified issue references. Do not mark tests as passed without

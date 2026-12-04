@@ -1,14 +1,11 @@
 ---
 name: git-workflow
 description: >
-  Safely manage Git changes and development communication.
-  Analyze working-tree changes, plan and create atomic commits,
-  generate Conventional Commit messages, prepare pull request
-  titles and descriptions, write release notes and changelogs,
-  and respond to code review feedback. Use when the user asks
-  to commit, stage, split commits, organize Git changes, write
-  commit messages, create or prepare a PR, generate release notes,
-  update a changelog, or respond to reviewer comments.
+  Automatically use this skill whenever coding tasks modify, create,
+  delete, or rename files. Analyze working tree changes, organize
+  atomic commits, generate Conventional Commit messages, and prepare
+  PR descriptions. Also use when the user explicitly requests Git
+  operations, release notes, or code-review responses.
 metadata:
   author: NghiaUT - 2TrNghia
   version: "2.0"
