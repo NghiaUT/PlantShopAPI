@@ -1,6 +1,6 @@
 # API Specification — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
+> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../../requirements/functional-requirements.md) | [non-functional-requirements.md](../../requirements/non-functional-requirements.md) | [business-rules.md](../../requirements/business-rules.md)
 > **Tài liệu thiết kế liên quan:** [architecture.md](./architecture.md) | [data-model.md](./data-model.md) | [technical-decisions.md](./technical-decisions.md)
 > **Mục đích:** Đặc tả hợp đồng API RESTful (42 route operations) với chuẩn request/response envelope, phân trang, validation DTO, quyền truy cập, hành vi idempotency và mã lỗi chuẩn.
 
@@ -362,4 +362,4 @@
 
 ## 3. Tham chiếu nhanh Mã lỗi
 
-Toàn bộ 29 mã lỗi (`VALIDATION_ERROR`..`REVIEW_ALREADY_EXISTS`) kèm HTTP status, điều kiện kích hoạt và cấu trúc `details` được định nghĩa chuẩn tại [business-rules.md — Mục 8](../requirements/business-rules.md#8-danh-mục-mã-lỗi-chuẩn-error-code-registry).
+Toàn bộ 29 mã lỗi (`VALIDATION_ERROR`..`REVIEW_ALREADY_EXISTS`) kèm HTTP status, điều kiện kích hoạt và cấu trúc `details` được định nghĩa chuẩn tại [business-rules.md — Mục 8](../../requirements/business-rules.md#8-danh-mục-mã-lỗi-chuẩn-error-code-registry).

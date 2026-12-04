@@ -1,6 +1,6 @@
 # Data Model — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
+> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../../requirements/functional-requirements.md) | [non-functional-requirements.md](../../requirements/non-functional-requirements.md) | [business-rules.md](../../requirements/business-rules.md)
 > **Tài liệu thiết kế liên quan:** [architecture.md](./architecture.md) | [api-specification.md](./api-specification.md) | [technical-decisions.md](./technical-decisions.md)
 > **Mục đích:** Đặc tả chi tiết mô hình dữ liệu PostgreSQL & TypeORM (10 bảng qua 2 migration P1 & P2, toàn bộ Enum, ràng buộc khóa ngoại, CHECK constraint, index và dữ liệu seed idempotent).
 

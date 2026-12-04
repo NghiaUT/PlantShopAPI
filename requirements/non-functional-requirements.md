@@ -1,6 +1,6 @@
 # Non-Functional Requirements — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md)
+> **Source of Truth:** [PRD.md](../docs/PRD.md)
 > **Tài liệu liên quan:** [functional-requirements.md](./functional-requirements.md) | [business-rules.md](./business-rules.md)
 > **Mục đích:** Đặc tả toàn bộ yêu cầu phi chức năng (`NFR-001`..`NFR-015`) về bảo mật, concurrency, tính toàn vẹn dữ liệu, hiệu năng tìm kiếm, độ tin cậy, kiểm thử và vận hành để mọi phiên làm việc tuân thủ đúng chuẩn kỹ thuật đã chốt trong PRD.
 

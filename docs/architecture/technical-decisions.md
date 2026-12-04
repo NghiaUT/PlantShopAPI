@@ -1,6 +1,6 @@
 # Technical Decisions (ADR) — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
+> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../../requirements/functional-requirements.md) | [non-functional-requirements.md](../../requirements/non-functional-requirements.md) | [business-rules.md](../../requirements/business-rules.md)
 > **Tài liệu thiết kế liên quan:** [architecture.md](./architecture.md) | [data-model.md](./data-model.md) | [api-specification.md](./api-specification.md)
 > **Mục đích:** Ghi nhận các quyết định kiến trúc & kỹ thuật trọng yếu (`ADR-001`..`ADR-014`) dưới dạng Architecture Decision Records để tránh thay đổi trái chiều hoặc lặp lại tranh luận kỹ thuật giữa các phiên làm việc.
 
