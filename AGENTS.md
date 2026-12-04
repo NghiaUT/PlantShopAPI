@@ -16,9 +16,9 @@
 | Thứ tự triển khai các Stage & Phase (`P1`–`P3`) | [docs/planning/implementation-plan.md](./docs/planning/implementation-plan.md) |
 | Chiến lược kiểm thử, 4 Integration Tests (`IT-01`..`IT-04`) & Exit Criteria | [docs/planning/test-plan.md](./docs/planning/test-plan.md) |
 | Yêu cầu sản phẩm gốc & phạm vi V1 | [docs/PRD.md](./docs/PRD.md) |
-| Yêu cầu chức năng (`FR-xxx`) & ma trận phân quyền | [requirements/functional-requirements.md](./requirements/functional-requirements.md) |
-| Bảo mật, concurrency, hiệu năng & vận hành (`NFR-xxx`) | [requirements/non-functional-requirements.md](./requirements/non-functional-requirements.md) |
-| Công thức tiền/điểm, State Machine 18 dòng, mã lỗi (`BR-xxx`) | [requirements/business-rules.md](./requirements/business-rules.md) |
+| Yêu cầu chức năng (`FR-xxx`) & ma trận phân quyền | [docs/requirements/functional-requirements.md](./docs/requirements/functional-requirements.md) |
+| Bảo mật, concurrency, hiệu năng & vận hành (`NFR-xxx`) | [docs/requirements/non-functional-requirements.md](./docs/requirements/non-functional-requirements.md) |
+| Công thức tiền/điểm, State Machine 18 dòng, mã lỗi (`BR-xxx`) | [docs/requirements/business-rules.md](./docs/requirements/business-rules.md) |
 | Kiến trúc Modular Monolith, cấu trúc `src/`, Pure Services, Cron & Events | [docs/architecture/architecture.md](./docs/architecture/architecture.md) |
 | Schema 10 bảng, 13 Enum, Constraints, Indexes & Seed | [docs/architecture/data-model.md](./docs/architecture/data-model.md) |
 | Chi tiết 41+ endpoints, DTO, Response Envelope & VNPay IPN | [docs/architecture/api-specification.md](./docs/architecture/api-specification.md) |
@@ -75,7 +75,7 @@ Mỗi khi được giao thực hiện một task (ví dụ `T-106`), Agent **b�
 ### 4.3. Validation, API Contract & Swagger
 - **Global Pipes:** `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })` + `ParseUUIDPipe` cho route params UUID.
 - **Query Boolean:** Tuyệt đối **không** dùng `@Type(() => Boolean)` cho query param (`isPetFriendly`, `isActive`). Bắt buộc dùng custom `@TransformBoolean()` (`'true' -> true`, `'false' -> false`).
-- **Exception & Error Code:** Mọi lỗi nghiệp vụ phải ném `AppException` dùng hằng số trong `common/constants/error-codes.ts` (khớp bảng 8 của [business-rules.md](./requirements/business-rules.md)). Truy cập đơn hàng / orderItem / notification của user khác trả **`404`**, không trả `403`.
+- **Exception & Error Code:** Mọi lỗi nghiệp vụ phải ném `AppException` dùng hằng số trong `common/constants/error-codes.ts` (khớp bảng 8 của [business-rules.md](./docs/requirements/business-rules.md)). Truy cập đơn hàng / orderItem / notification của user khác trả **`404`**, không trả `403`.
 - **Bypass Envelope:** Duy nhất `GET /api/v1/payments/vnpay-ipn` được bypass `TransformResponseInterceptor` và `AllExceptionsFilter` để trả HTTP `200` JSON thô `{ "RspCode", "Message" }`.
 - **Swagger Docs:** Mọi Controller và DTO mới bắt buộc có đầy đủ decorators (`@ApiTags`, `@ApiBearerAuth`, `@ApiOperation`, `@ApiProperty` / `@ApiPropertyOptional`) để `/docs` luôn đồng bộ.
 

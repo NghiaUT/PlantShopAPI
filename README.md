@@ -30,9 +30,9 @@ Backend RESTful API cho nền tảng thương mại điện tử cây cảnh (**
 | Tài liệu | Vai trò |
 | :--- | :--- |
 | [docs/PRD.md](./docs/PRD.md) | Tài liệu yêu cầu sản phẩm gốc (**Source of Truth cao nhất**) |
-| [requirements/functional-requirements.md](./requirements/functional-requirements.md) | 28 yêu cầu chức năng (`FR-001`..`FR-028`), ma trận phân quyền & truy vết `US-01`..`US-19` |
-| [requirements/non-functional-requirements.md](./requirements/non-functional-requirements.md) | 15 nhóm yêu cầu phi chức năng (`NFR-001`..`NFR-015`): bảo mật, concurrency, testing, vận hành |
-| [requirements/business-rules.md](./requirements/business-rules.md) | 28 quy tắc nghiệp vụ (`BR-001`..`BR-028`), State Machine 18 dòng, bảng `RspCode` VNPay & mã lỗi |
+| [docs/requirements/functional-requirements.md](./docs/requirements/functional-requirements.md) | 28 yêu cầu chức năng (`FR-001`..`FR-028`), ma trận phân quyền & truy vết `US-01`..`US-19` |
+| [docs/requirements/non-functional-requirements.md](./docs/requirements/non-functional-requirements.md) | 15 nhóm yêu cầu phi chức năng (`NFR-001`..`NFR-015`): bảo mật, concurrency, testing, vận hành |
+| [docs/requirements/business-rules.md](./docs/requirements/business-rules.md) | 28 quy tắc nghiệp vụ (`BR-001`..`BR-028`), State Machine 18 dòng, bảng `RspCode` VNPay & mã lỗi |
 | [docs/architecture/architecture.md](./docs/architecture/architecture.md) | Kiến trúc Modular Monolith, cấu trúc `src/`, Pure Services, Transaction & Event boundaries |
 | [docs/architecture/data-model.md](./docs/architecture/data-model.md) | ERD 10 bảng, 13 Enum, ràng buộc PostgreSQL, Indexing & Seed specification |
 | [docs/architecture/api-specification.md](./docs/architecture/api-specification.md) | Hợp đồng REST API đầy đủ cho toàn bộ endpoints & Unified Response Envelope |

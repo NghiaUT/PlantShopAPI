@@ -1,6 +1,6 @@
 # Functional Requirements — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../docs/PRD.md)
+> **Source of Truth:** [PRD.md](../PRD.md)
 > **Tài liệu liên quan:** [business-rules.md](./business-rules.md) | [non-functional-requirements.md](./non-functional-requirements.md)
 > **Mục đích:** Đặc tả chi tiết toàn bộ yêu cầu chức năng (Functional Requirements) với mã định danh ổn định (`FR-xxx`), ánh xạ 1-1 với `US-01`..`US-19`, phân kỳ triển khai (`P1`/`P2`/`P3`), endpoint API, mã lỗi và ràng buộc nghiệp vụ nhằm duy trì ngữ cảnh nhất quán xuyên suốt các phiên phát triển.
 

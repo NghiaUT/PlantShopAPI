@@ -1,6 +1,6 @@
 # Task Breakdown — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../../requirements/functional-requirements.md) | [non-functional-requirements.md](../../requirements/non-functional-requirements.md) | [business-rules.md](../../requirements/business-rules.md)
+> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
 > **Thiết kế kỹ thuật:** [architecture.md](../architecture/architecture.md) | [data-model.md](../architecture/data-model.md) | [api-specification.md](../architecture/api-specification.md) | [technical-decisions.md](../architecture/technical-decisions.md)
 > **Kế hoạch liên quan:** [implementation-plan.md](./implementation-plan.md) | [test-plan.md](./test-plan.md)
 > **Quy ước cập nhật:** Đánh dấu `[x]` ngay khi hoàn thành từng task và vượt qua Acceptance Criteria tương ứng để giữ trạng thái tiến độ xuyên suốt các phiên làm việc.

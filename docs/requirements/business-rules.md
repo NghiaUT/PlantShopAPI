@@ -1,6 +1,6 @@
 # Business Rules — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../docs/PRD.md)
+> **Source of Truth:** [PRD.md](../PRD.md)
 > **Tài liệu liên quan:** [functional-requirements.md](./functional-requirements.md) | [non-functional-requirements.md](./non-functional-requirements.md)
 > **Mục đích:** Tập trung toàn bộ quy tắc nghiệp vụ bất biến (`BR-001`..`BR-028`), công thức tài chính, ma trận thuộc tính sản phẩm, thuật toán gợi ý, state machine đơn hàng/thanh toán và bảng mã lỗi để đảm bảo logic nghiệp vụ nhất quán tuyệt đối xuyên suốt các phiên phát triển.
 

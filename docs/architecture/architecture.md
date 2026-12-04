@@ -1,6 +1,6 @@
 # System Architecture — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../../requirements/functional-requirements.md) | [non-functional-requirements.md](../../requirements/non-functional-requirements.md) | [business-rules.md](../../requirements/business-rules.md)
+> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
 > **Tài liệu thiết kế liên quan:** [data-model.md](./data-model.md) | [api-specification.md](./api-specification.md) | [technical-decisions.md](./technical-decisions.md)
 > **Mục đích:** Định nghĩa kiến trúc tổng thể, cấu trúc module NestJS, luồng xử lý request, ranh giới transaction/concurrency, kiến trúc sự kiện nội bộ, lịch trình cron và mô hình triển khai Docker Compose cho toàn bộ dự án qua 3 giai đoạn (`P1`–`P3`).
 

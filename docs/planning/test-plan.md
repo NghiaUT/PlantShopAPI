@@ -1,6 +1,6 @@
 # Test Plan — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../../requirements/functional-requirements.md) | [non-functional-requirements.md](../../requirements/non-functional-requirements.md) | [business-rules.md](../../requirements/business-rules.md)
+> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
 > **Thiết kế kỹ thuật:** [architecture.md](../architecture/architecture.md) | [data-model.md](../architecture/data-model.md) | [api-specification.md](../architecture/api-specification.md)
 > **Kế hoạch liên quan:** [implementation-plan.md](./implementation-plan.md) | [task.md](./task.md)
 > **Mục đích:** Định nghĩa chiến lược kiểm thử, ma trận test case cho Pure Domain Services, kịch bản Integration Test concurrency trên PostgreSQL thật, kiểm thử bảo mật/hợp đồng API và tiêu chí nghiệm thu tại mỗi mốc (`M1`, `M2`, `M3`).

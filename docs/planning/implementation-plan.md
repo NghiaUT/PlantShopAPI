@@ -1,6 +1,6 @@
 # Implementation Plan — E-Commerce Cây Cảnh (PlantShop API)
 
-> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../../requirements/functional-requirements.md) | [non-functional-requirements.md](../../requirements/non-functional-requirements.md) | [business-rules.md](../../requirements/business-rules.md)
+> **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
 > **Thiết kế kỹ thuật:** [architecture.md](../architecture/architecture.md) | [data-model.md](../architecture/data-model.md) | [api-specification.md](../architecture/api-specification.md) | [technical-decisions.md](../architecture/technical-decisions.md)
 > **Kế hoạch liên quan:** [task.md](./task.md) | [test-plan.md](./test-plan.md)
 > **Mục đích:** Định nghĩa lộ trình triển khai, thứ tự thực hiện theo từng giai đoạn (`P1`–`P3`) và tiêu chí nghiệm thu tại mỗi mốc bàn giao (`M1`–`M3`).
