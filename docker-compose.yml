@@ -1,0 +1,49 @@
+# Lưu ý (T-303): Service `mailpit` (SMTP 1025 + UI 8025) sẽ bổ sung ở Phase 3.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-plantshop}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-plantshop}
+      POSTGRES_DB: ${POSTGRES_DB:-plantshop}
+    ports:
+      - '5432:5432'
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U plantshop -d plantshop']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://plantshop:plantshop@postgres:5432/plantshop
+      - UPLOAD_DIR=/app/uploads
+    ports:
+      - '${PORT:-3000}:${PORT:-3000}'
+    volumes:
+      - uploads_data:/app/uploads
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://localhost:'' + (process.env.PORT || 3000) + ''/health'').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  pg_data:
+  uploads_data:
