@@ -11,7 +11,7 @@
 
 | ID | Trạng thái | Task | Refs | Depends on | Acceptance Criteria |
 | :--- | :---: | :--- | :--- | :--- | :--- |
-| `T-101` | [ ] | Khởi tạo NestJS project, TypeScript, ESLint/Prettier, `.env.example` & `env.validation.ts` | `NFR-015` | — | Project build & start sạch; `.env.example` đủ biến P1–P3; validate thiếu biến bắt buộc báo lỗi rõ khi boot. |
+| `T-101` | [x] | Khởi tạo NestJS project, TypeScript, ESLint/Prettier, `.env.example` & `env.validation.ts` | `NFR-015` | — | Project build & start sạch; `.env.example` đủ biến P1–P3; validate thiếu biến bắt buộc báo lỗi rõ khi boot. |
 | `T-102` | [ ] | Thiết lập `docker-compose.yml` & `Dockerfile` | `NFR-015`, `FR-001` | `T-101` | `postgres` + `api` chạy 1 chạm; entrypoint chạy `migration:run` (+ `AUTO_SEED=true`); mount volume `uploads_data`; healthcheck trỏ `GET /health`. |
 | `T-103` | [ ] | Xây dựng Common Infrastructure, Swagger `/docs` & `GET /health` | `FR-001`, `NFR-001`, `NFR-003` | `T-101` | Bật `helmet`, `CORS_ORIGINS`, global prefix `/api/v1` (exclude `/health`, `/docs`, `/uploads/*`); `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`); `ParseUUIDPipe`; `@TransformBoolean`; `BigintTransformer`; `TransformResponseInterceptor` & `AllExceptionsFilter` (ẩn stack trace); `GET /health` trả `200` khi DB sống. |
 | `T-104` | [ ] | Cấu hình TypeORM (`SnakeNamingStrategy`, `synchronize: false`) & Migration P1 (`InitPhase1Schema`) | `NFR-012`, `ADR-001` | `T-102` | Migration P1 tạo đủ 7 bảng (`users`, `refresh_tokens`, `categories`, `products`, `product_images`, `orders`, `order_items`) kèm cột nullable/default cho P2–P3, `CHECK` constraints, `ON DELETE RESTRICT/CASCADE` và composite index trên `orders`. |
