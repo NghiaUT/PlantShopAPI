@@ -18,10 +18,10 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "typeorm": "typeorm -d dist/config/typeorm.config.js",
-    "migration:run": "typeorm migration:run -d dist/config/typeorm.config.js",
-    "migration:revert": "typeorm migration:revert -d dist/config/typeorm.config.js",
-    "migration:show": "typeorm migration:show -d dist/config/typeorm.config.js"
+    "typeorm": "typeorm -d dist/database/data-source.js",
+    "migration:run": "typeorm migration:run -d dist/database/data-source.js",
+    "migration:revert": "typeorm migration:revert -d dist/database/data-source.js",
+    "migration:show": "typeorm migration:show -d dist/database/data-source.js"
   },
   "jest": {
     "moduleFileExtensions": [

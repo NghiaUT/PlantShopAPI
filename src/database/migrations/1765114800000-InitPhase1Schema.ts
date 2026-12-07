@@ -200,6 +200,35 @@ export class InitPhase1Schema1765114800000 implements MigrationInterface {
     await queryRunner.query(
       `CREATE INDEX "idx_refresh_tokens_expires_at" ON "refresh_tokens" ("expires_at")`,
     );
+
+    // 4. Trigger tự động cập nhật `updated_at` khi chạy UPDATE (bao gồm raw SQL atomic UPDATE)
+    await queryRunner.query(`
+      CREATE OR REPLACE FUNCTION "set_updated_at"()
+      RETURNS TRIGGER AS $$
+      BEGIN
+        NEW."updated_at" = NOW();
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+
+    const tablesWithUpdatedAt = [
+      'users',
+      'refresh_tokens',
+      'categories',
+      'products',
+      'product_images',
+      'orders',
+      'order_items',
+    ];
+    for (const table of tablesWithUpdatedAt) {
+      await queryRunner.query(`
+        CREATE TRIGGER "trg_${table}_updated_at"
+        BEFORE UPDATE ON "${table}"
+        FOR EACH ROW
+        EXECUTE FUNCTION "set_updated_at"()
+      `);
+    }
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
@@ -221,5 +250,6 @@ export class InitPhase1Schema1765114800000 implements MigrationInterface {
     await queryRunner.query(`DROP TYPE IF EXISTS "product_size_enum"`);
     await queryRunner.query(`DROP TYPE IF EXISTS "product_type_enum"`);
     await queryRunner.query(`DROP TYPE IF EXISTS "user_role_enum"`);
+    await queryRunner.query(`DROP FUNCTION IF EXISTS "set_updated_at"()`);
   }
 }
