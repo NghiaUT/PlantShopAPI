@@ -12,14 +12,32 @@
 | **Phase hiện tại** | Chuẩn bị bước vào **Phase 1 — Core MVP (Stage 1.1)** |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `1 / 33` (`T-101` hoàn thành; còn `T-102`..`T-306`) |
-| **Task tiếp theo (Next Unblocked)** | **`T-102`** — Thiết lập `docker-compose.yml` & `Dockerfile` (hoặc **`T-103`** — Common Infrastructure, Swagger `/docs` & `GET /health`) |
+| **Tiến độ Implementation Tasks** | `2 / 33` (`T-101`, `T-103` hoàn thành; `T-102` đã commit cấu hình Docker, chờ nghiệm thu runtime cùng `T-104`) |
+| **Task tiếp theo (Next Unblocked)** | **`T-104`** — Cấu hình TypeORM (`SnakeNamingStrategy`, `synchronize: false`) & Migration P1 (`InitPhase1Schema`) |
 | **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-04` |
+| **Cập nhật lần cuối** | `2026-12-07` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-07] — Hoàn thành Task T-103 (Common Infrastructure, Swagger /docs & GET /health)
+- **Task đã xử lý:** `T-103` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `helmet`, `@nestjs/swagger`, `cors`, `@types/cors`.
+  - Hoàn thiện `src/common/`: `constants/{error-codes.ts (29 mã lỗi),pagination.constants.ts}`, `dto/pagination-query.dto.ts`, `decorators/{transform-boolean.decorator.ts,bypass-envelope.decorator.ts}`, `exceptions/app.exception.ts`, `pipes/{validation.pipe.ts,parse-uuid.pipe.ts}`, `transformers/bigint.transformer.ts`, `interceptors/transform-response.interceptor.ts`, `filters/all-exceptions.filter.ts`.
+  - Hoàn thiện `src/modules/health/{health.controller.ts,health.service.ts,health.module.ts}`, đăng ký `APP_INTERCEPTOR` / `APP_FILTER` trong `src/app.module.ts` và cấu hình `helmet`, CORS, `/api/v1` (exclude `GET /health`), `/uploads/*`, Swagger `/docs` (có `addBearerAuth()`) trong `src/main.ts`.
+  - Tái sử dụng `@TransformBoolean()` và chuẩn hóa format thông báo lỗi trong `src/config/env.validation.ts`.
+  - Audit & sửa lỗi trước commit: sửa `bigintTransformer.from` (parse `Number` trước khi `isSafeInteger`), thêm `return;` ở nhánh bypass `vnpay-ipn` của `AllExceptionsFilter`, sửa đường dẫn Swagger từ `/api` sang `/docs` + `.addBearerAuth()`, và xử lý sạch 7 lỗi ESLint.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd test -- --passWithNoTests`: Pass (exit code `0`, `No tests found`)
+  - Smoke test runtime (`dist/main.js`): `bigintTransformer` OK; `GET /health` trả `200` envelope; `GET /docs-json` trả `200` OpenAPI 3.0.0 có `bearer`; `GET /api/v1/non-existent` trả `404 NOT_FOUND` ẩn stack trace; `AllExceptionsFilter` bypass `/api/v1/payments/vnpay-ipn` trả `200 { RspCode: '99' }`.
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `T-102` đã commit file Docker (`b91b67b`), giữ `[ ]` trong `task.md` để nghiệm thu chạy thật `docker compose up --build` ngay sau khi hoàn thành `T-104` (`migration:run` + `SELECT 1` trên `HealthService`).
+- **Bước kế tiếp:** Thực hiện **`T-104`** (Cấu hình TypeORM `SnakeNamingStrategy`, `synchronize: false` & Migration P1 `InitPhase1Schema`).
 
 ### [2026-12-04] — Hoàn thành Task T-101 (Khởi tạo NestJS, TypeScript, ESLint/Prettier & env.validation)
 - **Task đã xử lý:** `T-101` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
