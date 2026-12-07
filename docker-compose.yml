@@ -13,7 +13,7 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U plantshop -d plantshop']
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -27,7 +27,7 @@ services:
     env_file:
       - .env
     environment:
-      - DATABASE_URL=postgresql://plantshop:plantshop@postgres:5432/plantshop
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-plantshop}:${POSTGRES_PASSWORD:-plantshop}@postgres:5432/${POSTGRES_DB:-plantshop}
       - UPLOAD_DIR=/app/uploads
     ports:
       - '${PORT:-3000}:${PORT:-3000}'
