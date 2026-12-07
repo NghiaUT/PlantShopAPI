@@ -17,7 +17,7 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:e2e": "jest --config ./test/jest-e2e.json --runInBand",
     "typeorm": "typeorm -d dist/database/data-source.js",
     "migration:run": "typeorm migration:run -d dist/database/data-source.js",
     "migration:revert": "typeorm migration:revert -d dist/database/data-source.js",
@@ -26,16 +26,26 @@
   "jest": {
     "moduleFileExtensions": [
       "js",
+      "mjs",
       "json",
       "ts"
     ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.m?(t|j)s$": "<rootDir>/../test/nestjs-esm-transformer.js"
     },
+    "transformIgnorePatterns": [
+      "^(?!.*node_modules[/\\\\](?:@nestjs|file-type|uid|uuid)[/\\\\]).*node_modules[/\\\\]"
+    ],
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!**/*.spec.ts",
+      "!main.ts",
+      "!**/*.module.ts",
+      "!database/data-source.ts",
+      "!database/migrations/**",
+      "!database/seeds/**"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
