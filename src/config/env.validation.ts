@@ -1,4 +1,4 @@
-import { plainToInstance, Transform, Type } from 'class-transformer';
+import { plainToInstance, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
@@ -11,6 +11,7 @@ import {
   validateSync,
   type ValidationError,
 } from 'class-validator';
+import { TransformBoolean } from '../common/decorators/transform-boolean.decorator';
 
 /**
  * Schema validate biến môi trường khi ứng dụng khởi động (T-101 / NFR-015).
@@ -67,9 +68,7 @@ export class EnvironmentVariables {
   CORS_ORIGINS: string = '*';
 
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    value === 'true' ? true : value === 'false' ? false : value,
-  )
+  @TransformBoolean()
   @IsBoolean()
   AUTO_SEED: boolean = false;
 
@@ -136,11 +135,12 @@ export class EnvironmentVariables {
  */
 export function formatValidationErrors(errors: ValidationError[]): string {
   // ghép thành mảng thông báo lỗi chi tiết với property và constraints
-  let errorsMessages: string = '';
-  for (const error of errors) {
-    errorsMessages += `${error.property}:${Object.values(error.constraints ?? {}).toString()}`;
-  }
-  return errorsMessages;
+  return errors
+    .map((error) => {
+      const constraints = Object.values(error.constraints ?? {});
+      return `- ${error.property}: ${constraints.join(', ')}`;
+    })
+    .join('\n');
 }
 
 /**
