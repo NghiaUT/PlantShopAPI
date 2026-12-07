@@ -8,7 +8,8 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AppException } from '../exceptions/app.exception';
-import { ERROR_CODES } from '../constants/error-codes';
+import { ERROR_CODES, type ErrorCode } from '../constants/error-codes';
+import { isVnpayIpnPath } from '../decorators/bypass-envelope.decorator';
 
 export interface ApiErrorResponse {
   statusCode: number;
@@ -16,6 +17,45 @@ export interface ApiErrorResponse {
   message: string;
   details: unknown;
 }
+
+interface HttpStatusMapping {
+  statusCode: number;
+  errorCode: ErrorCode;
+  defaultMessage: string;
+}
+
+const HTTP_STATUS_MAP: Record<number, HttpStatusMapping> = {
+  400: {
+    statusCode: 400,
+    errorCode: ERROR_CODES.VALIDATION_ERROR,
+    defaultMessage: 'Validation Error',
+  },
+  401: {
+    statusCode: 401,
+    errorCode: ERROR_CODES.UNAUTHORIZED,
+    defaultMessage: 'Unauthorized',
+  },
+  403: {
+    statusCode: 403,
+    errorCode: ERROR_CODES.FORBIDDEN,
+    defaultMessage: 'Forbidden',
+  },
+  404: {
+    statusCode: 404,
+    errorCode: ERROR_CODES.NOT_FOUND,
+    defaultMessage: 'Not Found',
+  },
+  413: {
+    statusCode: 400,
+    errorCode: ERROR_CODES.FILE_TOO_LARGE,
+    defaultMessage: 'File size exceeds maximum limit',
+  },
+  429: {
+    statusCode: 429,
+    errorCode: ERROR_CODES.TOO_MANY_REQUESTS,
+    defaultMessage: 'Too Many Requests',
+  },
+};
 
 /**
  * Global Exception Filter chuẩn hóa mọi lỗi và ẩn stack trace (`NFR-001`, `api-specification.md`).
@@ -31,7 +71,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const res = ctx.getResponse<Response>();
 
     // Xử lý ngoại lệ cho luồng vnpay-ipn.
-    if (req.path === '/api/v1/payments/vnpay-ipn') {
+    if (isVnpayIpnPath(req.path)) {
       this.logger.error(
         'Lỗi thanh toán VNPay IPN',
         exception instanceof Error ? exception.stack : String(exception),
@@ -45,48 +85,33 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let errorCode: string;
     let details: unknown = null;
 
-    // Phân loại exception:
     if (exception instanceof AppException) {
       statusCode = exception.getStatus();
       errorCode = exception.errorCode;
       message = exception.message;
       details = exception.details;
+      if (statusCode >= 500) {
+        this.logger.error(exception.message, exception.stack);
+      }
     } else if (exception instanceof HttpException) {
-      switch (exception.getStatus()) {
-        case 400:
-          statusCode = 400;
-          message = 'Validation Error';
-          errorCode = ERROR_CODES.VALIDATION_ERROR;
-          break;
-        case 401:
-          statusCode = 401;
-          message = 'Unauthorized';
-          errorCode = ERROR_CODES.UNAUTHORIZED;
-          break;
-        case 403:
-          statusCode = 403;
-          message = 'Forbidden';
-          errorCode = ERROR_CODES.FORBIDDEN;
-          break;
-        case 404:
-          statusCode = 404;
-          message = 'Not Found';
-          errorCode = ERROR_CODES.NOT_FOUND;
-          break;
-        case 429:
-          statusCode = 429;
-          message = 'Too Many Requests';
-          errorCode = ERROR_CODES.TOO_MANY_REQUESTS;
-          break;
-        case 503:
-          statusCode = 503;
-          message = exception.message || 'Service Unavailable';
-          errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
-          break;
-        default:
-          statusCode = 500;
-          message = 'Internal Server Error';
-          errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
+      const rawStatus = exception.getStatus();
+      const extractedMessage = this.extractHttpExceptionMessage(exception);
+      const mapped = HTTP_STATUS_MAP[rawStatus];
+
+      if (mapped) {
+        statusCode = mapped.statusCode;
+        errorCode = mapped.errorCode;
+        message = rawStatus === 400 && extractedMessage ? extractedMessage : mapped.defaultMessage;
+      } else if (rawStatus >= 400 && rawStatus < 500) {
+        statusCode = rawStatus;
+        errorCode = ERROR_CODES.VALIDATION_ERROR;
+        message = extractedMessage || 'Bad Request';
+      } else {
+        this.logger.error(exception.message, exception.stack);
+        statusCode = rawStatus >= 500 ? rawStatus : 500;
+        errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
+        message =
+          rawStatus === 503 ? extractedMessage || 'Service Unavailable' : 'Internal Server Error';
       }
     } else {
       if (exception instanceof Error) {
@@ -98,6 +123,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message = 'Internal Server Error';
       errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
     }
+
     res.status(statusCode).json({ statusCode, errorCode, message, details });
+  }
+
+  private extractHttpExceptionMessage(exception: HttpException): string | undefined {
+    const response = exception.getResponse();
+    if (typeof response === 'string') {
+      return response;
+    }
+    if (typeof response === 'object' && response !== null) {
+      const msg = (response as Record<string, unknown>).message;
+      if (typeof msg === 'string') {
+        return msg;
+      }
+    }
+    return undefined;
   }
 }

@@ -1,21 +1,26 @@
-import { HttpStatus, ParseUUIDPipe } from '@nestjs/common';
+import { ArgumentMetadata, HttpStatus, Injectable, ParseUUIDPipe } from '@nestjs/common';
 import { AppException } from '../exceptions/app.exception';
 import { ERROR_CODES } from '../constants/error-codes';
 
 /**
  * Custom `ParseUUIDPipe` chuẩn hóa lỗi sai UUID về `400 VALIDATION_ERROR` (`NFR-003`).
  */
+@Injectable()
 export class AppParseUUIDPipe extends ParseUUIDPipe {
-  constructor() {
-    super({
-      version: '4',
-      exceptionFactory: () =>
-        new AppException({
-          statusCode: HttpStatus.BAD_REQUEST,
-          errorCode: ERROR_CODES.VALIDATION_ERROR,
-          message: 'Invalid UUID format',
-          details: [{ field: 'id', message: 'Must be a valid UUID v4' }],
-        }),
-    });
+  override async transform(
+    value: string,
+    metadata: ArgumentMetadata,
+  ): Promise<string | null | undefined> {
+    try {
+      return await super.transform(value, metadata);
+    } catch {
+      const field = metadata.data || 'id';
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        errorCode: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Invalid UUID format',
+        details: [{ field, message: 'Must be a valid UUID' }],
+      });
+    }
   }
 }

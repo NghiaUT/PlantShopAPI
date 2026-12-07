@@ -3,33 +3,35 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 export interface HealthCheckResult {
-  status: 'ok' | 'error';
-  database: 'up' | 'down' | 'not_configured';
+  status: 'ok';
+  database: 'up';
   timestamp: string;
 }
 
 /**
- * Service kiểm tra sức khỏe ứng dụng và kết nối PostgreSQL (`FR-001`, `T-103`).
+ * Service kiểm tra sức khỏe ứng dụng và kết nối PostgreSQL (`FR-001`, `T-103`, `T-104`).
  */
 @Injectable()
 export class HealthService {
-  logger = new Logger(HealthService.name);
+  private readonly logger = new Logger(HealthService.name);
+
   constructor(@Optional() @InjectDataSource() private readonly dataSource?: DataSource) {}
+
   async check(): Promise<HealthCheckResult> {
-    if (!this.dataSource || !this.dataSource.isInitialized) {
-      return {
-        status: 'error',
-        database: 'not_configured',
-        timestamp: new Date().toISOString(),
-      };
+    if (!this.dataSource?.isInitialized) {
+      this.logger.error('Database connection is not initialized');
+      throw new ServiceUnavailableException('Database connection is not initialized');
     }
 
     try {
       await this.dataSource.query('SELECT 1');
       return { status: 'ok', database: 'up', timestamp: new Date().toISOString() };
     } catch (error) {
-      this.logger.error(error);
-      throw new ServiceUnavailableException();
+      this.logger.error(
+        'Database health check failed',
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw new ServiceUnavailableException('Database unavailable');
     }
   }
 }

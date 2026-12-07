@@ -1,7 +1,7 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { map, Observable } from 'rxjs';
-import { BYPASS_ENVELOPE_KEY } from '../decorators/bypass-envelope.decorator';
+import { BYPASS_ENVELOPE_KEY, isVnpayIpnPath } from '../decorators/bypass-envelope.decorator';
 import { Request, Response } from 'express';
 
 export interface PaginationMeta {
@@ -25,7 +25,7 @@ export interface ApiSuccessResponse<T> {
 
 /**
  * Global Interceptor bọc response thành công theo Unified Response Envelope (`api-specification.md`).
- * By pass nếu có @ByPass và là path '/api/v1/payments/vnpay-ipn'
+ * Bypass nếu có `@BypassEnvelope()` hoặc là path VNPay IPN (`/api/v1/payments/vnpay-ipn`).
  */
 @Injectable()
 export class TransformResponseInterceptor<T> implements NestInterceptor<
@@ -42,14 +42,18 @@ export class TransformResponseInterceptor<T> implements NestInterceptor<
       context.getHandler(),
       context.getClass(),
     ]);
-    const request = context.switchToHttp().getRequest<Request>();
-    if (byPass || request.path === '/api/v1/payments/vnpay-ipn') {
+    const http = context.switchToHttp();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
+
+    if (byPass || isVnpayIpnPath(request.path)) {
       return next.handle();
     }
 
-    const statusCode = context.switchToHttp().getResponse<Response>().statusCode;
     return next.handle().pipe(
       map((payload) => {
+        const statusCode = response.statusCode;
+
         if (this.isPaginatedResponse(payload)) {
           return {
             statusCode,

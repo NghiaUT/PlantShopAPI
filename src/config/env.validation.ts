@@ -48,6 +48,7 @@ export class EnvironmentVariables {
   @IsIn(['development', 'production', 'test'])
   NODE_ENV: string = 'development';
 
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -153,7 +154,10 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
   // 3. Nếu `errors.length > 0`, gọi `formatValidationErrors(errors)` và `throw new Error(...)`
   //    để ứng dụng dừng ngay lúc boot với thông báo rõ ràng.
   // 4. Trả về `validatedConfig`.
-  const validatedConfig = plainToInstance(EnvironmentVariables, config, {
+  const sanitizedConfig = Object.fromEntries(
+    Object.entries(config).filter(([, value]) => value !== ''),
+  );
+  const validatedConfig = plainToInstance(EnvironmentVariables, sanitizedConfig, {
     enableImplicitConversion: false,
   });
   const errors = validateSync(validatedConfig, { skipMissingProperties: false });

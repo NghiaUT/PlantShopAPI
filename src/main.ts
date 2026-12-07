@@ -4,7 +4,6 @@ import { ConfigService } from '@nestjs/config';
 import { Logger, RequestMethod } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import cors from 'cors';
 import { resolve } from 'path';
 import { createGlobalValidationPipe } from './common/pipes/validation.pipe';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -17,12 +16,14 @@ export async function bootstrap(): Promise<void> {
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3000);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })); // Cho phép hiển thị ảnh tĩnh '/uploads' từ domain khác.
-  const CORS_ORIGINS = configService.get<string>('CORS_ORIGINS', '*');
-  const CORS_CONFIG =
-    CORS_ORIGINS.trim() === '*'
-      ? { origin: true }
-      : { origin: CORS_ORIGINS.split(',').map((origin) => origin.trim()) };
-  app.use(cors(CORS_CONFIG));
+  const rawCorsOrigins = configService.get<string>('CORS_ORIGINS', '*').trim();
+  const parsedOrigins = rawCorsOrigins
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.enableCors({
+    origin: rawCorsOrigins === '*' || parsedOrigins.length === 0 ? '*' : parsedOrigins,
+  });
   app.setGlobalPrefix('api/v1', { exclude: [{ path: 'health', method: RequestMethod.GET }] });
   // phục vụ ảnh tĩnh
   const uploadDir = resolve(configService.get<string>('UPLOAD_DIR', './uploads'));
