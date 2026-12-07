@@ -5,7 +5,7 @@ import { Logger, RequestMethod } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import cors from 'cors';
-import { resolve } from 'node:path';
+import { resolve } from 'path';
 import { createGlobalValidationPipe } from './common/pipes/validation.pipe';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 

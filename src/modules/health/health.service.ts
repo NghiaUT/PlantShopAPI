@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 
 export interface HealthCheckResult {
   status: 'ok' | 'error';
@@ -11,19 +13,23 @@ export interface HealthCheckResult {
  */
 @Injectable()
 export class HealthService {
-  /**
-   * 1. Trong giai đoạn T-103 (trước khi có TypeORM ở T-104): trả về
-   *    `{ status: 'ok', database: 'not_configured', timestamp: new Date().toISOString() }`.
-   * 2. Sau khi T-104 cấu hình TypeORM `DataSource`: inject `@Optional() private readonly dataSource?: DataSource`,
-   *    chạy `await this.dataSource.query('SELECT 1')`.
-   *    - Nếu thành công -> `{ status: 'ok', database: 'up', timestamp: ... }`.
-   *    - Nếu lỗi -> ném `ServiceUnavailableException` (503) hoặc `AppException` để Docker healthcheck báo unhealthy.
-   */
-  check(): Promise<HealthCheckResult> {
-    return Promise.resolve({
-      status: 'ok',
-      database: 'not_configured',
-      timestamp: new Date().toISOString(),
-    });
+  logger = new Logger(HealthService.name);
+  constructor(@Optional() @InjectDataSource() private readonly dataSource?: DataSource) {}
+  async check(): Promise<HealthCheckResult> {
+    if (!this.dataSource || !this.dataSource.isInitialized) {
+      return {
+        status: 'error',
+        database: 'not_configured',
+        timestamp: new Date().toISOString(),
+      };
+    }
+
+    try {
+      await this.dataSource.query('SELECT 1');
+      return { status: 'ok', database: 'up', timestamp: new Date().toISOString() };
+    } catch (error) {
+      this.logger.error(error);
+      throw new ServiceUnavailableException();
+    }
   }
 }
