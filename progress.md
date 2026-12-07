@@ -21,6 +21,29 @@
 
 ## 2. Session Log (Mới nhất lên trên)
 
+### [2026-12-07] — Audit & Xử lý 12 điểm nợ kỹ thuật nền tảng (/ponytail-audit) + Unit Tests Common/Config/Health
+- **Task đã xử lý:** Technical Debt Cleanup sau `T-101`..`T-104` (trước khi bước vào `T-105`)
+- **Thay đổi chính:**
+  - `src/common/filters/all-exceptions.filter.ts`: Giữ nguyên mã HTTP cho các lỗi `4xx`, ánh xạ `413` về `400 FILE_TOO_LARGE`, giữ message gốc cho `400` JSON parse error, log `ERROR` cho mọi `>= 500`, và chuẩn hóa bypass VNPay IPN chịu được trailing slash (`isVnpayIpnPath`).
+  - `src/common/decorators/bypass-envelope.decorator.ts` & `src/common/interceptors/transform-response.interceptor.ts`: Thêm `VNPAY_IPN_PATH` / `isVnpayIpnPath`, đọc `response.statusCode` bên trong `map()`.
+  - `src/modules/health/health.service.ts`: Ném `ServiceUnavailableException` (`503`) khi `DataSource` chưa khởi tạo hoặc `SELECT 1` lỗi.
+  - `src/config/env.validation.ts`: Lọc chuỗi rỗng `''` cho các biến tùy chọn trong `.env` và thêm `@IsOptional()` cho `PORT`.
+  - `src/common/pipes/parse-uuid.pipe.ts`: Bỏ khóa cứng `version: '4'` (nhận cả UUID seed) và trích đúng `metadata.data` cho `details[].field`.
+  - `src/database/migrations/1765114800000-InitPhase1Schema.ts`: Bổ sung trigger PostgreSQL `set_updated_at()` (`BEFORE UPDATE`) trên toàn bộ 7 bảng P1.
+  - `src/config/typeorm.config.ts` & `src/database/data-source.ts`: Tách `AppDataSource` CLI ra khỏi `typeorm.config.ts` để tránh side-effect nạp `.env` khi import `AppModule`.
+  - `src/main.ts` & `package.json`: Gỡ `cors` + `@types/cors`, dùng `app.enableCors()` chuẩn (`*` hoặc danh sách origin đã trim/lọc rỗng).
+  - `docker-compose.yml` & `Dockerfile`: Dùng `$${POSTGRES_USER}` / `$${POSTGRES_DB}` động trong `pg_isready` và `DATABASE_URL`; tối ưu Stage 1 `Dockerfile` bằng `npm prune --omit=dev`.
+  - `src/common/transformers/bigint.transformer.ts` & `src/common/dto/pagination-query.dto.ts`: Dùng `ValueTransformer` của TypeORM, kiểm tra `Number.isSafeInteger` trong `to()` và bỏ dấu `?` ở `page`/`limit` (vẫn giữ `@IsOptional()`).
+  - `tsconfig.json`, `package.json`, `test/jest-e2e.json`, `test/nestjs-esm-transformer.js`: Thêm `"types": ["node", "jest"]` cho TypeScript 6, `--runInBand` cho `test:e2e`, loại trừ file bootstrap/module/migration/seed khỏi `collectCoverageFrom`, và xử lý ESM của NestJS 12 trong Jest; viết 3 bộ unit test (`env.validation.spec.ts`, `common-foundation.spec.ts`, `health.service.spec.ts`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`, đã kiểm tra `dist/database/data-source.js`)
+  - `npm.cmd run test:cov`: Pass (`3 passed, 3 total` suites; `29 passed, 29 total` tests; `75.09%` Stmts, `74%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Nếu volume `pg_data` local đã chạy bản migration `InitPhase1Schema` cũ trước khi có trigger `set_updated_at()`, cần chạy `docker compose down -v && docker compose up --build` để áp dụng lại schema sạch.
+- **Bước kế tiếp:** Thực hiện **`T-105`** (Implement `UsersModule` — `User` entity & `GET /users/me`).
+
 ### [2026-12-07] — Hoàn thành Task T-104 (TypeORM Config & Migration P1 InitPhase1Schema) & Nghiệm thu runtime T-102
 - **Task đã xử lý:** `T-104`, `T-102` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
 - **Thay đổi chính:**
@@ -37,7 +60,6 @@
   - `docker compose` & `GET /health`: Người dùng đã chạy Docker Compose và kiểm chứng `migration:run` + endpoint `/health` thành công (nghiệm thu hoàn tất `T-102` và `T-104`).
 - **Quyết định / Lưu ý cho phiên sau:**
   - Nhớ mở lại dòng `npm run seed` trong `docker-entrypoint.sh` khi triển khai `T-116`.
-  - `src/modules/health/health.service.ts`: nhánh `!this.dataSource || !this.dataSource.isInitialized` hiện trả về `{ status: 'error', database: 'not_configured' }` với HTTP `200`; có thể cân nhắc ném `ServiceUnavailableException` nếu muốn fail healthcheck ngay khi `DataSource` chưa khởi tạo.
 - **Bước kế tiếp:** Thực hiện **`T-105`** (Implement `UsersModule` — `User` entity & `GET /users/me`).
 
 ### [2026-12-07] — Hoàn thành Task T-103 (Common Infrastructure, Swagger /docs & GET /health)
