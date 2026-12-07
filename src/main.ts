@@ -1,25 +1,45 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
-import { Logger } from '@nestjs/common';
+import { Logger, RequestMethod } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import helmet from 'helmet';
+import cors from 'cors';
+import { resolve } from 'node:path';
+import { createGlobalValidationPipe } from './common/pipes/validation.pipe';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 /**
  * Entry point khởi động ứng dụng PlantShop API.
  */
 export async function bootstrap(): Promise<void> {
-  // 1. Import `NestFactory` từ `@nestjs/core`, `Logger` từ `@nestjs/common`,
-  //    `ConfigService` từ `@nestjs/config` và `AppModule` từ `./app.module`.
-  // 2. Tạo app: `const app = await NestFactory.create(AppModule);`
-  // 3. Lấy `port` từ `ConfigService`: `const port = app.get(ConfigService).get<number>('PORT', 3000);`
-  // 4. Gọi `await app.listen(port);` và ghi log thông báo đang lắng nghe trên cổng `port`.
-  // 5. Gọi `void bootstrap();` ở cuối file sau khi hoàn thiện hàm này.
-  //
-  // Lưu ý (T-103): `helmet`, CORS, global prefix `/api/v1` (exclude `/health`),
-  // `ValidationPipe`, Swagger `/docs` và static `/uploads/*` sẽ được bổ sung ở T-103.
-  const app = await NestFactory.create(AppModule);
-  const port = app.get(ConfigService).get<number>('PORT', 3000);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const configService = app.get(ConfigService);
+  const port = configService.get<number>('PORT', 3000);
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })); // Cho phép hiển thị ảnh tĩnh '/uploads' từ domain khác.
+  const CORS_ORIGINS = configService.get<string>('CORS_ORIGINS', '*');
+  const CORS_CONFIG =
+    CORS_ORIGINS.trim() === '*'
+      ? { origin: true }
+      : { origin: CORS_ORIGINS.split(',').map((origin) => origin.trim()) };
+  app.use(cors(CORS_CONFIG));
+  app.setGlobalPrefix('api/v1', { exclude: [{ path: 'health', method: RequestMethod.GET }] });
+  // phục vụ ảnh tĩnh
+  const uploadDir = resolve(configService.get<string>('UPLOAD_DIR', './uploads'));
+  app.useStaticAssets(uploadDir, { prefix: '/uploads/' });
+  app.useGlobalPipes(createGlobalValidationPipe());
 
-  await app.listen(port);
+  // Cấu hình Swagger UI
+  const documentConfig = new DocumentBuilder()
+    .setTitle('Plant Shop API')
+    .setDescription('Plant Shop API documentation')
+    .setVersion('1.0.0')
+    .addBearerAuth()
+    .build();
+
+  const documentFactory = () => SwaggerModule.createDocument(app, documentConfig);
+  SwaggerModule.setup('docs', app, documentFactory);
+  await app.listen(port, '0.0.0.0');
   Logger.log(`Hệ thống đang lắng nghe ở PORT ${port}`, 'main.ts bootstrap');
 }
 
