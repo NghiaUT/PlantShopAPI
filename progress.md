@@ -9,17 +9,36 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Chuẩn bị bước vào **Phase 1 — Core MVP (Stage 1.1)** |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn thành Stage 1.1–1.2, chuẩn bị Stage 1.3) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `2 / 33` (`T-101`, `T-103` hoàn thành; `T-102` đã commit cấu hình Docker, chờ nghiệm thu runtime cùng `T-104`) |
-| **Task tiếp theo (Next Unblocked)** | **`T-104`** — Cấu hình TypeORM (`SnakeNamingStrategy`, `synchronize: false`) & Migration P1 (`InitPhase1Schema`) |
+| **Tiến độ Implementation Tasks** | `4 / 33` (`T-101`, `T-102`, `T-103`, `T-104` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-105`** — Implement `UsersModule` (`User` entity & `GET /users/me`) |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-07` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-07] — Hoàn thành Task T-104 (TypeORM Config & Migration P1 InitPhase1Schema) & Nghiệm thu runtime T-102
+- **Task đã xử lý:** `T-104`, `T-102` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài đặt `@nestjs/typeorm`, `typeorm@^0.3.20`, `pg`, `typeorm-naming-strategies`, `dotenv`, `@types/pg` (cùng `cors`, `@types/cors`) và bổ sung các script `typeorm`, `migration:run`, `migration:revert`, `migration:show` trỏ tới `dist/config/typeorm.config.js` trong `package.json`.
+  - Tạo `src/common/enums/database.enums.ts` (10 Enum Phase 1 + `PG_ENUM_NAMES`).
+  - Tạo `src/config/typeorm.config.ts` (`SnakeNamingStrategy`, `synchronize: false`, `buildTypeOrmOptions`, `AppDataSource` duy nhất cho TypeORM CLI).
+  - Triển khai `src/database/migrations/1765114800000-InitPhase1Schema.ts`: 10 PostgreSQL ENUM types, 7 bảng P1 (`users`, `refresh_tokens`, `categories`, `products`, `product_images`, `orders`, `order_items`) kèm cột nullable/default cho P2–P3, ràng buộc `PK`/`UNIQUE`/`CHECK`/`FK (ON DELETE RESTRICT/CASCADE)` và 6 B-Tree indexes (bao gồm `idx_orders_vnpay_expiry`).
+  - Gắn `TypeOrmModule.forRootAsync` trong `src/app.module.ts`, cập nhật `src/modules/health/health.service.ts` chạy `SELECT 1` qua `@Optional() @InjectDataSource()` (ném `ServiceUnavailableException` khi DB lỗi), và tạm comment `npm run seed` trong `docker-entrypoint.sh` chờ `T-116`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd test -- --passWithNoTests`: Pass (exit code `0`, `No tests found`)
+  - `docker compose` & `GET /health`: Người dùng đã chạy Docker Compose và kiểm chứng `migration:run` + endpoint `/health` thành công (nghiệm thu hoàn tất `T-102` và `T-104`).
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Nhớ mở lại dòng `npm run seed` trong `docker-entrypoint.sh` khi triển khai `T-116`.
+  - `src/modules/health/health.service.ts`: nhánh `!this.dataSource || !this.dataSource.isInitialized` hiện trả về `{ status: 'error', database: 'not_configured' }` với HTTP `200`; có thể cân nhắc ném `ServiceUnavailableException` nếu muốn fail healthcheck ngay khi `DataSource` chưa khởi tạo.
+- **Bước kế tiếp:** Thực hiện **`T-105`** (Implement `UsersModule` — `User` entity & `GET /users/me`).
 
 ### [2026-12-07] — Hoàn thành Task T-103 (Common Infrastructure, Swagger /docs & GET /health)
 - **Task đã xử lý:** `T-103` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
