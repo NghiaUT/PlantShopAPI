@@ -1,10 +1,17 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { User } from './entities/user.entity';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
+import { UserRole } from '../../common/enums/database.enums';
+
+export interface CreateCustomerInput {
+  email: string;
+  passwordHash: string;
+  fullName: string;
+}
 
 /**
  * Service quản lý người dùng (`T-105`, `FR-006`, `NFR-004`).
@@ -56,6 +63,37 @@ export class UsersService {
       .addSelect('user.passwordHash')
       .where('user.email = :email', { email: normalizedEmail })
       .getOne();
+  }
+
+  /**
+   * Tạo tài khoản `CUSTOMER` mới cho luồng `AuthService.register` (`T-106`, `FR-002`).
+   */
+  async createCustomer(input: CreateCustomerInput): Promise<User> {
+    const user = this.userRepository.create({
+      email: input.email.trim().toLowerCase(),
+      fullName: input.fullName.trim(),
+      passwordHash: input.passwordHash,
+      role: UserRole.CUSTOMER,
+      greenPoints: 0,
+      isEmailVerified: false,
+    });
+
+    // Bắt lỗi chuyên biệt khi trùng khóa email.
+    try {
+      return await this.userRepository.save(user);
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (error.driverError as { code?: string })?.code === '23505'
+      ) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          errorCode: ERROR_CODES.EMAIL_ALREADY_EXISTS,
+          message: 'Email already exists',
+        });
+      }
+      throw error;
+    }
   }
 
   /**

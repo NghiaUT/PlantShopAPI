@@ -1,5 +1,5 @@
 import { HttpStatus, type ExecutionContext } from '@nestjs/common';
-import { getMetadataArgsStorage, type Repository } from 'typeorm';
+import { getMetadataArgsStorage, QueryFailedError, type Repository } from 'typeorm';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import {
   extractCurrentUser,
@@ -9,6 +9,7 @@ import { UserRole } from '../../common/enums/database.enums';
 import { AppException } from '../../common/exceptions/app.exception';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { User } from './entities/user.entity';
+import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
 function createMockExecutionContext(user?: JwtUserPayload): ExecutionContext {
@@ -187,5 +188,85 @@ describe('UsersService', () => {
     expect(dto).not.toHaveProperty('emailVerifyExpiresAt');
     expect(dto).not.toHaveProperty('googleId');
     expect(dto).not.toHaveProperty('updatedAt');
+  });
+
+  it('createCustomer creates CUSTOMER with greenPoints=0 and isEmailVerified=false', async () => {
+    const mockUser = { ...createMockUser(), greenPoints: 0, isEmailVerified: false };
+    const create = jest.fn().mockReturnValue(mockUser);
+    const save = jest.fn().mockResolvedValue(mockUser);
+    const service = new UsersService({ create, save } as unknown as Repository<User>);
+
+    const result = await service.createCustomer({
+      email: '  Dev.Customer1@PlantShop.Local  ',
+      fullName: '  Nguyen Van An  ',
+      passwordHash: '$2b$10$hash',
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      email: 'dev.customer1@plantshop.local',
+      fullName: 'Nguyen Van An',
+      passwordHash: '$2b$10$hash',
+      role: UserRole.CUSTOMER,
+      greenPoints: 0,
+      isEmailVerified: false,
+    });
+    expect(save).toHaveBeenCalledWith(mockUser);
+    expect(result).toBe(mockUser);
+  });
+
+  it('createCustomer maps PostgreSQL 23505 unique violation to 409 EMAIL_ALREADY_EXISTS and rethrows others', async () => {
+    const create = jest.fn().mockReturnValue({});
+    const duplicateError = new QueryFailedError('INSERT', [], {
+      code: '23505',
+    } as unknown as Error);
+    const save = jest.fn().mockRejectedValueOnce(duplicateError);
+    const service = new UsersService({ create, save } as unknown as Repository<User>);
+
+    let caught: unknown;
+    try {
+      await service.createCustomer({
+        email: 'dup@plantshop.vn',
+        fullName: 'Test',
+        passwordHash: 'hash',
+      });
+    } catch (error: unknown) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(AppException);
+    const appError = caught as AppException;
+    expect(appError.getStatus()).toBe(HttpStatus.CONFLICT);
+    expect(appError.errorCode).toBe(ERROR_CODES.EMAIL_ALREADY_EXISTS);
+
+    const otherError = new Error('db connection lost');
+    save.mockRejectedValueOnce(otherError);
+    await expect(
+      service.createCustomer({ email: 'a@b.vn', fullName: 'Test', passwordHash: 'hash' }),
+    ).rejects.toThrow('db connection lost');
+  });
+});
+
+describe('UsersController', () => {
+  it('getMe throws AppException (401 UNAUTHORIZED) when currentUser is missing and delegates otherwise', async () => {
+    const profile = { id: 'u1', email: 'a@b.vn' } as UserProfileResponseDto;
+    const usersService = { getProfile: jest.fn().mockResolvedValue(profile) };
+    const controller = new UsersController(usersService as unknown as UsersService);
+
+    let caught: unknown;
+    try {
+      await controller.getMe(undefined);
+    } catch (error: unknown) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(AppException);
+    expect((caught as AppException).getStatus()).toBe(HttpStatus.UNAUTHORIZED);
+
+    const result = await controller.getMe({
+      sub: 'u1',
+      email: 'a@b.vn',
+      role: UserRole.CUSTOMER,
+    });
+    expect(usersService.getProfile).toHaveBeenCalledWith('u1');
+    expect(result).toBe(profile);
   });
 });

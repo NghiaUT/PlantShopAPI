@@ -7,6 +7,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { CurrentUser, type JwtUserPayload } from '../../common/decorators/current-user.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { UserRole } from '../../common/enums/database.enums';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersService } from './users.service';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -18,7 +20,7 @@ import { ERROR_CODES } from '../../common/constants/error-codes';
  * Lưu ý phạm vi (`FR-006`, Out-of-Scope V1):
  * - Chỉ triển khai `GET /users/me` cho `CUSTOMER` và `ADMIN`.
  * - Không thêm `PATCH /users/me` trong V1.
- * - Ở `T-106`, `JwtAuthGuard` sẽ được gắn để xác thực Bearer token và nạp `request.user`.
+ * - Được bảo vệ bởi global `JwtAuthGuard` và `RolesGuard` (`T-106`).
  */
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -26,6 +28,7 @@ import { ERROR_CODES } from '../../common/constants/error-codes';
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
+  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
   @Get('me')
   @ApiOperation({ summary: 'Xem hồ sơ người dùng hiện tại' })
   @ApiOkResponse({ type: UserProfileResponseDto })
