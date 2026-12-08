@@ -12,14 +12,31 @@
 | **Phase hiện tại** | Phase 1 — Core MVP (Đang ở Stage 1.3: Users & Auth) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `5 / 33` (`T-101`..`T-105` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-106`** — Implement `AuthModule` cơ bản (`register`, `login`, Guards, local Rate Limit) |
+| **Tiến độ Implementation Tasks** | `6 / 33` (`T-101`..`T-106` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-107`** — Implement Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-08` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-08] — Hoàn thành Task T-106 (`AuthModule` cơ bản, Stateless JWT/Roles Guards & Local Rate Limit)
+- **Task đã xử lý:** `T-106` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/jwt`, `@nestjs/throttler`, `bcryptjs` (pure JS, không dùng `passport` vì Google OAuth P3 dùng `idToken`).
+  - `src/common/`: thêm `@Public()`, `@Roles()`, `@TransformEmail()`, `sha256Hex()`, `JwtAuthGuard` (stateless, không query DB), `RolesGuard`, và `src/common/guards/auth-guards.spec.ts`.
+  - `src/modules/auth/`: tạo `RefreshToken` entity, `RegisterDto`, `LoginDto`, `RegisterResponseDto`, `LoginResponseDto`, `AuthService` (`register`, `login`, `issueTokenPair` với `jti` duy nhất + lưu `SHA-256`), `AuthController` (`@Public()` + `@UseGuards(ThrottlerGuard)` cục bộ trên `register`/`login`), `AuthModule`, và `auth.service.spec.ts`.
+  - `src/modules/users/`, `src/modules/health/`, `src/app.module.ts`: thêm `UsersService.createCustomer` (bắt PG `23505` → `409 EMAIL_ALREADY_EXISTS`), gắn `@Roles(CUSTOMER, ADMIN)` trên `GET /users/me`, gắn `@Public()` trên `GET /health`, đăng ký `ThrottlerModule` (`10 req/phút`), `AuthModule` và `APP_GUARD` (`JwtAuthGuard` → `RolesGuard`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `71 passed, 71 total` tests; `95.21%` Stmts, `95.21%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Không dùng `passport`; dùng `bcryptjs` pure JS để tương thích sạch với `node:22-alpine`.
+  - Các kịch bản E2E/Integration cho Auth (Rate Limit `429`, Mass Assignment, Concurrent Refresh Token) sẽ viết cùng bộ Integration Tests P1 ở `T-118` sau khi hoàn tất `T-107`.
+- **Bước kế tiếp:** Thực hiện **`T-107`** (Implement Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron).
 
 ### [2026-12-08] — Hoàn thành Task T-105 (`UsersModule`: `User` entity & `GET /users/me`)
 - **Task đã xử lý:** `T-105` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
