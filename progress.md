@@ -9,17 +9,34 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn thành Stage 1.1–1.2, chuẩn bị Stage 1.3) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Đang ở Stage 1.3: Users & Auth) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `4 / 33` (`T-101`, `T-102`, `T-103`, `T-104` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-105`** — Implement `UsersModule` (`User` entity & `GET /users/me`) |
+| **Tiến độ Implementation Tasks** | `5 / 33` (`T-101`..`T-105` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-106`** — Implement `AuthModule` cơ bản (`register`, `login`, Guards, local Rate Limit) |
 | **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-07` |
+| **Cập nhật lần cuối** | `2026-12-08` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-08] — Hoàn thành Task T-105 (`UsersModule`: `User` entity & `GET /users/me`)
+- **Task đã xử lý:** `T-105` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/decorators/current-user.decorator.ts`: Tạo `JwtUserPayload`, `AuthenticatedRequest`, hàm thuần `extractCurrentUser` và `@CurrentUser()`.
+  - `src/modules/users/`: Tạo `entities/user.entity.ts` (`select: false` cho `passwordHash` và `emailVerifyTokenHash`), `dto/user-profile-response.dto.ts` (7 trường công khai), `users.service.ts` (`getProfile`, `findById`, `findByEmail`, `findByEmailWithPassword`, `toProfileDto`), `users.controller.ts` (`GET /api/v1/users/me`), `users.module.ts`, và `users.service.spec.ts`.
+  - `src/app.module.ts`: Đăng ký `UsersModule`.
+  - Hỗ trợ dev/Swagger: thêm `scripts/dev-sample-data.ts` (`npm run dev:sample-data`) để test sớm service và bật plugin `@nestjs/swagger` trong `nest-cli.json`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`4 passed, 4 total` suites; `39 passed, 39 total` tests; `89.02%` Stmts, `89.42%` Lines — đạt ngưỡng `>= 70%`; `users.service.ts` đạt `100%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `GET /api/v1/users/me` hiện kiểm tra `currentUser?.sub` và trả `401 UNAUTHORIZED` nếu chưa có `request.user`; cần gắn `JwtAuthGuard` ở `T-106`.
+  - Plugin `@nestjs/swagger` trong `nest-cli.json` tự quét metadata DTO/Entity khi build, luôn dùng DTO cho `@ApiOkResponse` để tránh lộ trường nhạy cảm.
+- **Bước kế tiếp:** Thực hiện **`T-106`** (Implement `AuthModule` cơ bản — `register`, `login`, Guards, local Rate Limit).
 
 ### [2026-12-07] — Audit & Xử lý 12 điểm nợ kỹ thuật nền tảng (/ponytail-audit) + Unit Tests Common/Config/Health
 - **Task đã xử lý:** Technical Debt Cleanup sau `T-101`..`T-104` (trước khi bước vào `T-105`)
