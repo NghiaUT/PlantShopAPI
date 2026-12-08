@@ -21,7 +21,8 @@
     "typeorm": "typeorm -d dist/database/data-source.js",
     "migration:run": "typeorm migration:run -d dist/database/data-source.js",
     "migration:revert": "typeorm migration:revert -d dist/database/data-source.js",
-    "migration:show": "typeorm migration:show -d dist/database/data-source.js"
+    "migration:show": "typeorm migration:show -d dist/database/data-source.js",
+    "dev:sample-data": "ts-node -r tsconfig-paths/register scripts/dev-sample-data.ts"
   },
   "jest": {
     "moduleFileExtensions": [
