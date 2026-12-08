@@ -9,17 +9,35 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Đang ở Stage 1.3: Users & Auth) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.3: Users & Auth; kế tiếp Stage 1.4: Categories & Uploads) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `6 / 33` (`T-101`..`T-106` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-107`** — Implement Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron |
+| **Tiến độ Implementation Tasks** | `7 / 33` (`T-101`..`T-107` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-108`** — Implement `CategoriesModule` (Public & Admin CRUD) |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-08` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-08] — Hoàn thành Task T-107 (Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron)
+- **Task đã xử lý:** `T-107` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/schedule` và đăng ký `ScheduleModule.forRoot()` trong `src/app.module.ts`.
+  - `src/modules/auth/`: tạo `dto/refresh-token.dto.ts`, bổ sung `RefreshResponseDto` & `LogoutResponseDto` trong `dto/auth-response.dto.ts`, triển khai `AuthService.refresh()` (1 transaction atomic `UPDATE ... SET revoked_at = NOW() ... RETURNING id, user_id`, guard `!userId`/`!user`, reuse detection thu hồi toàn bộ phiên user và commit trước khi ném `401 TOKEN_REUSE_DETECTED`) và `AuthService.logout()` (hard-delete idempotent theo `SHA-256`).
+  - `src/modules/auth/auth.controller.ts` & `auth.module.ts`: thêm `POST /api/v1/auth/refresh` và `POST /api/v1/auth/logout` (`@Public()`, `@HttpCode(200)`, không gắn `ThrottlerGuard`); đăng ký `RefreshTokenCleanupJob`.
+  - `src/modules/auth/jobs/refresh-token-cleanup.job.ts`: tạo Cron `0 3 * * *` xóa token quá hạn `> 7 ngày` kèm `try/catch` fail-safe.
+  - `src/modules/auth/auth.service.spec.ts`: hoàn thiện toàn bộ unit test cho `refresh`, `logout`, `AuthController` delegation và `RefreshTokenCleanupJob`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `78 passed, 78 total` tests; `95.7%` Stmts, `95.73%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Dùng `.returning('id, user_id')` dạng chuỗi trong `UpdateQueryBuilder` (vì TypeORM `0.3.20` dạng mảng map theo `propertyPath` `userId`, sẽ âm thầm bỏ qua `'user_id'`), kèm guard `!userId` tránh `where: { id: undefined }`.
+  - Kiểm thử concurrency `Promise.all` trên PostgreSQL thật cho `POST /auth/refresh` sẽ thực hiện ở `T-118`.
+- **Bước kế tiếp:** Thực hiện **`T-108`** (Implement `CategoriesModule` — Public & Admin CRUD).
 
 ### [2026-12-08] — Hoàn thành Task T-106 (`AuthModule` cơ bản, Stateless JWT/Roles Guards & Local Rate Limit)
 - **Task đã xử lý:** `T-106` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
