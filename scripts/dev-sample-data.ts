@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
 import { config as loadEnv } from 'dotenv';
 import { Client } from 'pg';
 import { UserRole } from '../src/common/enums/database.enums';
+import * as bcrypt from 'bcryptjs';
+import { sha256Hex } from '../src/common/utils/crypto.util';
 
 /**
  * Script dev nhẹ sinh dữ liệu mẫu trong PostgreSQL để test sớm các service
@@ -20,11 +21,7 @@ export interface DevSampleUser {
   googleId: string | null;
 }
 
-function sha256Hex(raw: string): string {
-  return createHash('sha256').update(raw).digest('hex');
-}
-
-const DUMMY_BCRYPT_HASH = '$2b$10$devSampleHashOnlyForEarlyServiceTesting000000000000000000';
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync('PlantShop@123', 10);
 
 export const DEV_SAMPLE_USERS: readonly DevSampleUser[] = [
   {

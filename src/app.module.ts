@@ -34,7 +34,6 @@ import { UsersModule } from './modules/users/users.module';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         ...buildTypeOrmOptions(config.getOrThrow('DATABASE_URL'), config.get<string>('NODE_ENV')),
-        autoLoadEntities: true,
       }),
     }),
   ],
