@@ -2,11 +2,17 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { type User } from '../users/entities/user.entity';
+import { DataSource, Repository } from 'typeorm';
+import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
-import { type LoginResponseDto, type RegisterResponseDto } from './dto/auth-response.dto';
+import {
+  type LoginResponseDto,
+  type LogoutResponseDto,
+  type RefreshResponseDto,
+  type RegisterResponseDto,
+} from './dto/auth-response.dto';
 import { type LoginDto } from './dto/login.dto';
+import { type RefreshTokenDto } from './dto/refresh-token.dto';
 import { type RegisterDto } from './dto/register.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -22,6 +28,9 @@ export interface IssuedTokenPair {
   refreshExpiresAt: Date;
 }
 
+type RefreshTxResult =
+  { status: 'ROTATED'; tokens: RefreshResponseDto } | { status: 'REUSE_DETECTED' };
+
 /**
  * Service xác thực (`T-106`, `FR-002`, `FR-003`, `BR-025`, `ADR-002`).
  * (`refresh`, `logout` và Cron dọn token sẽ triển khai ở `T-107`.)
@@ -35,6 +44,7 @@ export class AuthService {
     private readonly refreshTokenRepository: Repository<RefreshToken>,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly dataSource: DataSource,
   ) {}
 
   /**
@@ -98,6 +108,97 @@ export class AuthService {
       refreshToken,
       user: { id: user.id, fullName: user.fullName, email: user.email, role: user.role },
     };
+  }
+
+  /**
+   * Xoay vòng Refresh Token nguyên tử & phát hiện tái sử dụng (`POST /api/v1/auth/refresh`, `FR-004`, `NFR-005`).
+   */
+  async refresh(dto: RefreshTokenDto): Promise<RefreshResponseDto> {
+    const tokenHash = sha256Hex(dto.refreshToken);
+    const txResult = await this.dataSource.transaction<RefreshTxResult>(async (manager) => {
+      const userRepo = manager.getRepository(User);
+      const refreshRepo = manager.getRepository(RefreshToken);
+
+      const claimResult = await manager
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ revokedAt: () => 'NOW()' })
+        .where('token_hash = :tokenHash', { tokenHash })
+        .andWhere('revoked_at IS NULL')
+        .andWhere('expires_at > NOW()')
+        .returning('id, user_id')
+        .execute();
+      if (claimResult.affected === 1) {
+        // Trường hợp Refresh Token không hợp lệ hoặc là request đầu tiên commit thành công
+        const rows = claimResult.raw as Array<{ id: string; user_id: string }>;
+        const userId = rows[0]?.user_id;
+        if (!userId) {
+          throw new AppException({
+            statusCode: HttpStatus.UNAUTHORIZED,
+            errorCode: ERROR_CODES.INVALID_REFRESH_TOKEN,
+            message: 'Invalid Refresh Token',
+          });
+        }
+        const user = await userRepo.findOne({ where: { id: userId } });
+        if (!user) {
+          throw new AppException({
+            statusCode: HttpStatus.UNAUTHORIZED,
+            errorCode: ERROR_CODES.INVALID_REFRESH_TOKEN,
+            message: 'Invalid Refresh Token',
+          });
+        }
+        const { accessToken, refreshToken, refreshExpiresAt } = await this.issueTokenPair(user);
+        // Lưu refresh token mới
+        await refreshRepo.save(
+          refreshRepo.create({
+            userId: user.id,
+            tokenHash: sha256Hex(refreshToken),
+            expiresAt: refreshExpiresAt,
+            revokedAt: null,
+          }),
+        );
+
+        return { status: 'ROTATED' as const, tokens: { accessToken, refreshToken } };
+      }
+      // Tình huống refresh token trước đó đã được sử dụng -> token reuse detect.
+      const exisingRefreshToken = await refreshRepo.findOne({ where: { tokenHash } });
+      if (exisingRefreshToken && exisingRefreshToken.revokedAt !== null) {
+        // Detect được reuse hoặc thua race. -> Thu hồi toàn bộ phiên
+        // UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = :userId AND revoked_at IS NULL
+        await manager
+          .createQueryBuilder()
+          .update(RefreshToken)
+          .set({ revokedAt: () => 'NOW()' })
+          .where('user_id = :userId', { userId: exisingRefreshToken.userId })
+          .andWhere('revoked_at IS NULL')
+          .execute();
+        // Lỗi sẽ được throw ngoài transaction
+        return { status: 'REUSE_DETECTED' };
+      }
+
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        errorCode: ERROR_CODES.INVALID_REFRESH_TOKEN,
+        message: 'Invalid Refresh Token',
+      });
+    });
+
+    if (txResult.status === 'REUSE_DETECTED')
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        errorCode: ERROR_CODES.TOKEN_REUSE_DETECTED,
+        message: 'Token reuse detected',
+      });
+    return txResult.tokens;
+  }
+
+  /**
+   * Đăng xuất idempotent (`POST /api/v1/auth/logout`, `FR-005`, `NFR-005`).
+   */
+  async logout(dto: RefreshTokenDto): Promise<LogoutResponseDto> {
+    const tokenHash = sha256Hex(dto.refreshToken);
+    await this.refreshTokenRepository.delete({ tokenHash });
+    return { loggedOut: true };
   }
 
   /**

@@ -11,8 +11,14 @@ import {
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
 import { AuthService } from './auth.service';
-import { LoginResponseDto, RegisterResponseDto } from './dto/auth-response.dto';
+import {
+  LoginResponseDto,
+  LogoutResponseDto,
+  RefreshResponseDto,
+  RegisterResponseDto,
+} from './dto/auth-response.dto';
 import { LoginDto } from './dto/login.dto';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 
 /**
@@ -49,5 +55,27 @@ export class AuthController {
   @ApiTooManyRequestsResponse({ description: 'Vượt quá 10 request/phút/IP (TOO_MANY_REQUESTS)' })
   login(@Body() dto: LoginDto): Promise<LoginResponseDto> {
     return this.authService.login(dto);
+  }
+
+  @Public()
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Làm mới cặp token bằng Refresh Token (Atomic Rotation)' })
+  @ApiOkResponse({ type: RefreshResponseDto })
+  @ApiUnauthorizedResponse({
+    description:
+      'Token không hợp lệ hoặc phát hiện reuse (INVALID_REFRESH_TOKEN / TOKEN_REUSE_DETECTED)',
+  })
+  refresh(@Body() dto: RefreshTokenDto): Promise<RefreshResponseDto> {
+    return this.authService.refresh(dto);
+  }
+
+  @Public()
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Đăng xuất và xóa cứng Refresh Token (Idempotent)' })
+  @ApiOkResponse({ type: LogoutResponseDto })
+  logout(@Body() dto: RefreshTokenDto): Promise<LogoutResponseDto> {
+    return this.authService.logout(dto);
   }
 }

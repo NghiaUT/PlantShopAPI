@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { type ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -7,20 +7,28 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import * as bcrypt from 'bcryptjs';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { getMetadataArgsStorage, type Repository } from 'typeorm';
+import { getMetadataArgsStorage, type DataSource, type Repository } from 'typeorm';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
 import { UserRole } from '../../common/enums/database.enums';
 import { AppException } from '../../common/exceptions/app.exception';
 import { sha256Hex } from '../../common/utils/crypto.util';
-import { type User } from '../users/entities/user.entity';
+import { User } from '../users/entities/user.entity';
 import { type UsersService } from '../users/users.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { AuthUserSummaryDto, LoginResponseDto, RegisterResponseDto } from './dto/auth-response.dto';
+import {
+  AuthUserSummaryDto,
+  LoginResponseDto,
+  LogoutResponseDto,
+  RefreshResponseDto,
+  RegisterResponseDto,
+} from './dto/auth-response.dto';
 import { LoginDto } from './dto/login.dto';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
+import { RefreshTokenCleanupJob } from './jobs/refresh-token-cleanup.job';
 
 function createMockUser(overrides: Partial<User> = {}): User {
   const now = new Date('2026-12-08T00:00:00.000Z');
@@ -131,7 +139,7 @@ describe('Auth Entities & DTOs', () => {
     expect(validateSync(emptyPassword).length).toBeGreaterThan(0);
   });
 
-  it('instantiates RegisterResponseDto, AuthUserSummaryDto, and LoginResponseDto', () => {
+  it('instantiates RegisterResponseDto, AuthUserSummaryDto, LoginResponseDto and RefreshResponseDto', () => {
     const registerDto = new RegisterResponseDto();
     registerDto.id = '10000000-0000-4000-8000-000000000002';
     registerDto.email = 'customer@plantshop.vn';
@@ -153,8 +161,110 @@ describe('Auth Entities & DTOs', () => {
 
     expect(registerDto.role).toBe(UserRole.CUSTOMER);
     expect(loginDto.user.email).toBe('customer@plantshop.vn');
+
+    const refreshDto = plainToInstance(RefreshTokenDto, { refreshToken: 'raw.refresh.token' });
+    expect(validateSync(refreshDto)).toHaveLength(0);
+    expect(
+      validateSync(plainToInstance(RefreshTokenDto, { refreshToken: '' })).length,
+    ).toBeGreaterThan(0);
+
+    const refreshRes = new RefreshResponseDto();
+    refreshRes.accessToken = 'new.access';
+    refreshRes.refreshToken = 'new.refresh';
+    expect(refreshRes.refreshToken).toBe('new.refresh');
+
+    const logoutRes = new LogoutResponseDto();
+    logoutRes.loggedOut = true;
+    expect(logoutRes.loggedOut).toBe(true);
   });
 });
+
+type UpdateSetArg = Record<string, () => string>;
+
+interface QueryBuilderMock {
+  update: jest.Mock<QueryBuilderMock, [unknown]>;
+  set: jest.Mock<QueryBuilderMock, [UpdateSetArg]>;
+  where: jest.Mock<QueryBuilderMock, [string, Record<string, unknown>?]>;
+  andWhere: jest.Mock<QueryBuilderMock, [string, Record<string, unknown>?]>;
+  returning: jest.Mock<QueryBuilderMock, [string | string[]]>;
+  delete: jest.Mock<QueryBuilderMock, []>;
+  from: jest.Mock<QueryBuilderMock, [unknown]>;
+  execute: jest.Mock<Promise<{ affected?: number; raw?: unknown }>, []>;
+}
+
+function createQueryBuilderMock(): QueryBuilderMock {
+  const qb: QueryBuilderMock = {
+    update: jest.fn<QueryBuilderMock, [unknown]>(),
+    set: jest.fn<QueryBuilderMock, [UpdateSetArg]>(),
+    where: jest.fn<QueryBuilderMock, [string, Record<string, unknown>?]>(),
+    andWhere: jest.fn<QueryBuilderMock, [string, Record<string, unknown>?]>(),
+    returning: jest.fn<QueryBuilderMock, [string | string[]]>(),
+    delete: jest.fn<QueryBuilderMock, []>(),
+    from: jest.fn<QueryBuilderMock, [unknown]>(),
+    execute: jest.fn<Promise<{ affected?: number; raw?: unknown }>, []>(),
+  };
+  qb.update.mockReturnValue(qb);
+  qb.set.mockReturnValue(qb);
+  qb.where.mockReturnValue(qb);
+  qb.andWhere.mockReturnValue(qb);
+  qb.returning.mockReturnValue(qb);
+  qb.delete.mockReturnValue(qb);
+  qb.from.mockReturnValue(qb);
+  return qb;
+}
+
+interface RefreshTxSetup {
+  userRepo: { findOne: jest.Mock<Promise<User | null>, [unknown]> };
+  refreshRepo: {
+    create: jest.Mock<RefreshToken, [Partial<RefreshToken>]>;
+    save: jest.Mock<Promise<RefreshToken>, [RefreshToken]>;
+    findOne: jest.Mock<Promise<RefreshToken | null>, [unknown]>;
+  };
+  manager: {
+    getRepository: jest.Mock<unknown, [unknown]>;
+    createQueryBuilder: jest.Mock<QueryBuilderMock, []>;
+  };
+  txState: { committed: boolean };
+}
+
+function setupRefreshTx(
+  dataSource: { transaction: jest.Mock },
+  qbQueue: QueryBuilderMock[],
+): RefreshTxSetup {
+  const userRepo = {
+    findOne: jest.fn<Promise<User | null>, [unknown]>(),
+  };
+  const refreshRepo = {
+    create: jest.fn<RefreshToken, [Partial<RefreshToken>]>(
+      (data: Partial<RefreshToken>) => data as RefreshToken,
+    ),
+    save: jest.fn<Promise<RefreshToken>, [RefreshToken]>((entity: RefreshToken) =>
+      Promise.resolve(entity),
+    ),
+    findOne: jest.fn<Promise<RefreshToken | null>, [unknown]>(),
+  };
+  const manager = {
+    getRepository: jest.fn<unknown, [unknown]>((entity: unknown) =>
+      entity === User ? userRepo : refreshRepo,
+    ),
+    createQueryBuilder: jest.fn<QueryBuilderMock, []>(() => {
+      const nextQb = qbQueue.shift();
+      if (!nextQb) {
+        throw new Error('Unexpected createQueryBuilder() call');
+      }
+      return nextQb;
+    }),
+  };
+  const txState = { committed: false };
+  dataSource.transaction.mockImplementation(
+    async (cb: (entityManager: typeof manager) => Promise<unknown>) => {
+      const result = await cb(manager);
+      txState.committed = true;
+      return result;
+    },
+  );
+  return { userRepo, refreshRepo, manager, txState };
+}
 
 describe('AuthService', () => {
   const setup = () => {
@@ -169,6 +279,10 @@ describe('AuthService', () => {
     const refreshTokenRepository = {
       create: jest.fn((data: Partial<RefreshToken>) => data as RefreshToken),
       save: jest.fn((entity: RefreshToken) => Promise.resolve(entity)),
+      delete: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    const dataSource = {
+      transaction: jest.fn(),
     };
     const jwtService = new JwtService();
     const configService = createConfigMock();
@@ -177,8 +291,9 @@ describe('AuthService', () => {
       refreshTokenRepository as unknown as Repository<RefreshToken>,
       jwtService,
       configService,
+      dataSource as unknown as DataSource,
     );
-    return { service, usersService, refreshTokenRepository, jwtService };
+    return { service, usersService, refreshTokenRepository, dataSource, jwtService };
   };
 
   it('register normalizes email, hashes password with bcryptjs, and returns 6 fields', async () => {
@@ -346,6 +461,8 @@ describe('AuthController', () => {
     const authService = {
       register: jest.fn().mockResolvedValue({ id: 'u1' }),
       login: jest.fn().mockResolvedValue({ accessToken: 'a', refreshToken: 'r' }),
+      refresh: jest.fn().mockResolvedValue({ accessToken: 'a2', refreshToken: 'r2' }),
+      logout: jest.fn().mockResolvedValue({ loggedOut: true }),
     };
     const controller = new AuthController(authService as unknown as AuthService);
 
@@ -363,5 +480,270 @@ describe('AuthController', () => {
     const loginDto = { email: 'a@b.com', password: 'Password123' };
     await controller.login(loginDto);
     expect(authService.login).toHaveBeenCalledWith(loginDto);
+
+    for (const methodName of ['refresh', 'logout'] as const) {
+      const handler = Object.getOwnPropertyDescriptor(AuthController.prototype, methodName)
+        ?.value as object;
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBe(true);
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
+    }
+
+    await controller.refresh({ refreshToken: 'raw.r' });
+    expect(authService.refresh).toHaveBeenCalledWith({ refreshToken: 'raw.r' });
+
+    await controller.logout({ refreshToken: 'raw.r' });
+    expect(authService.logout).toHaveBeenCalledWith({ refreshToken: 'raw.r' });
+  });
+});
+
+describe('T-107 RefreshTokenCleanupJob & AuthService', () => {
+  const setupAuth = () => {
+    const usersService = {
+      findByEmail: jest.fn(),
+      findByEmailWithPassword: jest.fn(),
+      createCustomer: jest.fn(),
+    };
+    const refreshTokenRepository = {
+      create: jest.fn((data: Partial<RefreshToken>) => data as RefreshToken),
+      save: jest.fn((entity: RefreshToken) => Promise.resolve(entity)),
+      delete: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    const dataSource = {
+      transaction: jest.fn(),
+    };
+    const jwtService = new JwtService();
+    const configService = createConfigMock();
+    const service = new AuthService(
+      usersService as unknown as UsersService,
+      refreshTokenRepository as unknown as Repository<RefreshToken>,
+      jwtService,
+      configService,
+      dataSource as unknown as DataSource,
+    );
+    return { service, refreshTokenRepository, dataSource, jwtService };
+  };
+
+  it('registers RefreshTokenCleanupJob with daily 03:00 cron schedule', () => {
+    expect(RefreshTokenCleanupJob).toBeDefined();
+    const handler = Object.getOwnPropertyDescriptor(
+      RefreshTokenCleanupJob.prototype,
+      'handleCleanup',
+    )?.value as object;
+    expect(Reflect.getMetadata('SCHEDULE_CRON_OPTIONS', handler)).toEqual({
+      cronTime: '0 3 * * *',
+    });
+  });
+
+  it('AuthService.refresh rotates token atomically (affected=1), saves new SHA-256 hash, and returns token pair', async () => {
+    const { service, dataSource, jwtService } = setupAuth();
+    const user = createMockUser();
+    const claimQb = createQueryBuilderMock();
+    claimQb.execute.mockResolvedValue({ affected: 1, raw: [{ id: 'rt-1', user_id: user.id }] });
+
+    const { userRepo, refreshRepo, txState } = setupRefreshTx(dataSource, [claimQb]);
+    userRepo.findOne.mockResolvedValue(user);
+
+    const result = await service.refresh({ refreshToken: 'old.refresh.token' });
+
+    expect(claimQb.update).toHaveBeenCalledWith(RefreshToken);
+    const setArg = claimQb.set.mock.calls[0][0];
+    expect(setArg.revokedAt()).toBe('NOW()');
+    expect(claimQb.where).toHaveBeenCalledWith('token_hash = :tokenHash', {
+      tokenHash: sha256Hex('old.refresh.token'),
+    });
+    expect(claimQb.andWhere).toHaveBeenNthCalledWith(1, 'revoked_at IS NULL');
+    expect(claimQb.andWhere).toHaveBeenNthCalledWith(2, 'expires_at > NOW()');
+    expect(claimQb.returning).toHaveBeenCalledWith('id, user_id');
+
+    expect(userRepo.findOne).toHaveBeenCalledWith({ where: { id: user.id } });
+    expect(refreshRepo.create).toHaveBeenCalledWith({
+      userId: user.id,
+      tokenHash: sha256Hex(result.refreshToken),
+      expiresAt: expect.any(Date) as Date,
+      revokedAt: null,
+    });
+    expect(refreshRepo.save).toHaveBeenCalledTimes(1);
+    expect(result.refreshToken).not.toBe('old.refresh.token');
+
+    const accessPayload = await jwtService.verifyAsync<{ sub: string; email: string }>(
+      result.accessToken,
+      { secret: 'test-access-secret' },
+    );
+    expect(accessPayload.sub).toBe(user.id);
+    expect(accessPayload.email).toBe(user.email);
+
+    const refreshPayload = await jwtService.verifyAsync<{ sub: string; jti: string }>(
+      result.refreshToken,
+      { secret: 'test-refresh-secret' },
+    );
+    expect(refreshPayload.sub).toBe(user.id);
+    expect(refreshPayload.jti).toEqual(expect.any(String));
+    expect(txState.committed).toBe(true);
+  });
+
+  it('AuthService.refresh throws 401 INVALID_REFRESH_TOKEN when user_id is missing or user is deleted (affected=1)', async () => {
+    const { service, dataSource } = setupAuth();
+    const user = createMockUser();
+
+    const missingUserIdQb = createQueryBuilderMock();
+    missingUserIdQb.execute.mockResolvedValue({ affected: 1, raw: [{ id: 'rt-1' }] });
+    const txA = setupRefreshTx(dataSource, [missingUserIdQb]);
+
+    await expectAppError(
+      () => service.refresh({ refreshToken: 'old.refresh.token' }),
+      HttpStatus.UNAUTHORIZED,
+      ERROR_CODES.INVALID_REFRESH_TOKEN,
+    );
+    expect(txA.userRepo.findOne).not.toHaveBeenCalled();
+    expect(txA.txState.committed).toBe(false);
+
+    const deletedUserQb = createQueryBuilderMock();
+    deletedUserQb.execute.mockResolvedValue({
+      affected: 1,
+      raw: [{ id: 'rt-1', user_id: user.id }],
+    });
+    const txB = setupRefreshTx(dataSource, [deletedUserQb]);
+    txB.userRepo.findOne.mockResolvedValue(null);
+
+    await expectAppError(
+      () => service.refresh({ refreshToken: 'old.refresh.token' }),
+      HttpStatus.UNAUTHORIZED,
+      ERROR_CODES.INVALID_REFRESH_TOKEN,
+    );
+    expect(txB.userRepo.findOne).toHaveBeenCalledWith({ where: { id: user.id } });
+    expect(txB.refreshRepo.save).not.toHaveBeenCalled();
+    expect(txB.txState.committed).toBe(false);
+  });
+
+  it('AuthService.refresh revokes all active user sessions, commits transaction, then throws 401 TOKEN_REUSE_DETECTED', async () => {
+    const { service, dataSource } = setupAuth();
+    const user = createMockUser();
+    const tokenHash = sha256Hex('reused.refresh.token');
+
+    const claimQb = createQueryBuilderMock();
+    claimQb.execute.mockResolvedValue({ affected: 0, raw: [] });
+    const revokeAllQb = createQueryBuilderMock();
+    revokeAllQb.execute.mockResolvedValue({ affected: 2 });
+
+    const { refreshRepo, txState } = setupRefreshTx(dataSource, [claimQb, revokeAllQb]);
+    refreshRepo.findOne.mockResolvedValue({
+      id: 'rt-1',
+      userId: user.id,
+      tokenHash,
+      expiresAt: new Date('2026-12-09T00:00:00.000Z'),
+      revokedAt: new Date('2026-12-08T00:00:00.000Z'),
+    } as RefreshToken);
+
+    await expectAppError(
+      () => service.refresh({ refreshToken: 'reused.refresh.token' }),
+      HttpStatus.UNAUTHORIZED,
+      ERROR_CODES.TOKEN_REUSE_DETECTED,
+    );
+
+    expect(revokeAllQb.update).toHaveBeenCalledWith(RefreshToken);
+    const setArg = revokeAllQb.set.mock.calls[0][0];
+    expect(setArg.revokedAt()).toBe('NOW()');
+    expect(revokeAllQb.where).toHaveBeenCalledWith('user_id = :userId', { userId: user.id });
+    expect(revokeAllQb.andWhere).toHaveBeenCalledWith('revoked_at IS NULL');
+    expect(revokeAllQb.execute).toHaveBeenCalledTimes(1);
+    expect(txState.committed).toBe(true);
+    expect(refreshRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('AuthService.refresh throws 401 INVALID_REFRESH_TOKEN when token is missing or expired (affected=0, revokedAt=null)', async () => {
+    const { service, dataSource } = setupAuth();
+    const user = createMockUser();
+    const tokenHash = sha256Hex('expired.or.missing.token');
+
+    const claimQbA = createQueryBuilderMock();
+    claimQbA.execute.mockResolvedValue({ affected: 0, raw: [] });
+    const txA = setupRefreshTx(dataSource, [claimQbA]);
+    txA.refreshRepo.findOne.mockResolvedValue(null);
+
+    await expectAppError(
+      () => service.refresh({ refreshToken: 'expired.or.missing.token' }),
+      HttpStatus.UNAUTHORIZED,
+      ERROR_CODES.INVALID_REFRESH_TOKEN,
+    );
+    expect(txA.manager.createQueryBuilder).toHaveBeenCalledTimes(1);
+    expect(txA.txState.committed).toBe(false);
+
+    const claimQbB = createQueryBuilderMock();
+    claimQbB.execute.mockResolvedValue({ affected: 0, raw: [] });
+    const txB = setupRefreshTx(dataSource, [claimQbB]);
+    txB.refreshRepo.findOne.mockResolvedValue({
+      id: 'rt-2',
+      userId: user.id,
+      tokenHash,
+      revokedAt: null,
+      expiresAt: new Date('2020-01-01T00:00:00.000Z'),
+    } as RefreshToken);
+
+    await expectAppError(
+      () => service.refresh({ refreshToken: 'expired.or.missing.token' }),
+      HttpStatus.UNAUTHORIZED,
+      ERROR_CODES.INVALID_REFRESH_TOKEN,
+    );
+    expect(txB.manager.createQueryBuilder).toHaveBeenCalledTimes(1);
+    expect(txB.txState.committed).toBe(false);
+  });
+
+  it('AuthService.logout hard-deletes token by SHA-256 hash and returns { loggedOut: true } idempotently', async () => {
+    const { service, refreshTokenRepository } = setupAuth();
+    refreshTokenRepository.delete
+      .mockResolvedValueOnce({ affected: 1 })
+      .mockResolvedValueOnce({ affected: 0 });
+
+    const first = await service.logout({ refreshToken: 'raw.refresh.token' });
+    const second = await service.logout({ refreshToken: 'raw.refresh.token' });
+
+    const expectedHash = sha256Hex('raw.refresh.token');
+    expect(refreshTokenRepository.delete).toHaveBeenNthCalledWith(1, { tokenHash: expectedHash });
+    expect(refreshTokenRepository.delete).toHaveBeenNthCalledWith(2, { tokenHash: expectedHash });
+    expect(first).toEqual({ loggedOut: true });
+    expect(second).toEqual({ loggedOut: true });
+  });
+
+  it('RefreshTokenCleanupJob.handleCleanup deletes expired tokens (> 7 days) and catches DB errors safely', async () => {
+    const qb = createQueryBuilderMock();
+    const repo = {
+      createQueryBuilder: jest.fn(() => qb),
+    };
+    const job = new RefreshTokenCleanupJob(repo as unknown as Repository<RefreshToken>);
+
+    const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    try {
+      qb.execute.mockResolvedValueOnce({ affected: 3 }).mockResolvedValueOnce({});
+
+      await job.handleCleanup();
+      await job.handleCleanup();
+
+      expect(qb.delete).toHaveBeenCalledTimes(2);
+      expect(qb.from).toHaveBeenCalledWith(RefreshToken);
+      expect(qb.where).toHaveBeenCalledWith("expires_at < NOW() - INTERVAL '7 days'");
+      expect(qb.execute).toHaveBeenCalledTimes(2);
+      expect(logSpy).toHaveBeenNthCalledWith(
+        1,
+        '[Refresh Cleanup] Số bản ghi đã xóa :3 bản ghi Refresh Token',
+      );
+      expect(logSpy).toHaveBeenNthCalledWith(
+        2,
+        '[Refresh Cleanup] Số bản ghi đã xóa :0 bản ghi Refresh Token',
+      );
+
+      const dbError = new Error('DB down');
+      qb.execute.mockRejectedValueOnce(dbError).mockRejectedValueOnce('raw failure');
+
+      await expect(job.handleCleanup()).resolves.toBeUndefined();
+      await expect(job.handleCleanup()).resolves.toBeUndefined();
+
+      expect(errorSpy).toHaveBeenNthCalledWith(1, 'Refresh token cleanup failed', dbError.stack);
+      expect(errorSpy).toHaveBeenNthCalledWith(2, 'Refresh token cleanup failed', 'raw failure');
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 });

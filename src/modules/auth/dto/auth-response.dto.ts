@@ -55,3 +55,22 @@ export class LoginResponseDto {
   @ApiProperty({ type: AuthUserSummaryDto })
   user: AuthUserSummaryDto;
 }
+
+/**
+ * DTO phản hồi cho `POST /api/v1/auth/refresh` (`FR-004`, `api-specification.md`).
+ */
+export class RefreshResponseDto {
+  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  accessToken: string;
+
+  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  refreshToken: string;
+}
+
+/**
+ * DTO phản hồi cho `POST /api/v1/auth/logout` (`FR-005`, `api-specification.md`).
+ */
+export class LogoutResponseDto {
+  @ApiProperty({ example: true })
+  loggedOut: boolean;
+}

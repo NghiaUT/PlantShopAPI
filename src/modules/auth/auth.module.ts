@@ -5,6 +5,7 @@ import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { RefreshToken } from './entities/refresh-token.entity';
+import { RefreshTokenCleanupJob } from './jobs/refresh-token-cleanup.job';
 
 /**
  * Module xác thực (`T-106`, mở rộng ở `T-107` và Phase 3).
@@ -13,7 +14,7 @@ import { RefreshToken } from './entities/refresh-token.entity';
 @Module({
   imports: [TypeOrmModule.forFeature([RefreshToken]), UsersModule, JwtModule.register({})],
   controllers: [AuthController],
-  providers: [AuthService],
+  providers: [AuthService, RefreshTokenCleanupJob],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}
