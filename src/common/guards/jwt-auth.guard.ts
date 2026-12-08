@@ -6,6 +6,7 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthenticatedRequest, JwtUserPayload } from '../decorators/current-user.decorator';
 import { AppException } from '../exceptions/app.exception';
 import { ERROR_CODES } from '../constants/error-codes';
+import { UserRole } from '../enums/database.enums';
 
 /**
  * Global Guard xác thực JWT stateless (`T-106`, `FR-003`, `NFR-004`, `ADR-002`).
@@ -42,6 +43,19 @@ export class JwtAuthGuard implements CanActivate {
     try {
       payload = await this.jwtService.verifyAsync<JwtUserPayload>(token, { secret });
     } catch {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        errorCode: ERROR_CODES.UNAUTHORIZED,
+        message: 'Invalid Access Token',
+      });
+    }
+    const isValidPayload =
+      typeof payload.sub === 'string' &&
+      payload.sub.length > 0 &&
+      typeof payload.email === 'string' &&
+      Object.values(UserRole).includes(payload.role);
+
+    if (!isValidPayload) {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,

@@ -137,6 +137,18 @@ describe('Auth Entities & DTOs', () => {
       password: '',
     });
     expect(validateSync(emptyPassword).length).toBeGreaterThan(0);
+
+    const tooLongPassword = plainToInstance(LoginDto, {
+      email: 'admin@plantshop.vn',
+      password: 'a'.repeat(73),
+    });
+    expect(validateSync(tooLongPassword).length).toBeGreaterThan(0);
+
+    const tooLongEmail = plainToInstance(LoginDto, {
+      email: `${'a'.repeat(245)}@plantshop.vn`,
+      password: 'Password123',
+    });
+    expect(validateSync(tooLongEmail).length).toBeGreaterThan(0);
   });
 
   it('instantiates RegisterResponseDto, AuthUserSummaryDto, LoginResponseDto and RefreshResponseDto', () => {
@@ -296,14 +308,14 @@ describe('AuthService', () => {
     return { service, usersService, refreshTokenRepository, dataSource, jwtService };
   };
 
-  it('register normalizes email, hashes password with bcryptjs, and returns 6 fields', async () => {
+  it('register hashes password with bcryptjs, delegates to UsersService, and returns 6 fields', async () => {
     const { service, usersService } = setup();
     const createdUser = createMockUser({ email: 'newuser@plantshop.vn' });
     usersService.findByEmail.mockResolvedValue(null);
     usersService.createCustomer.mockResolvedValue(createdUser);
 
     const result = await service.register({
-      email: '  NewUser@PlantShop.VN  ',
+      email: 'newuser@plantshop.vn',
       password: 'PlantShop@123',
       fullName: '  Nguyen Van An  ',
     });
@@ -317,7 +329,7 @@ describe('AuthService', () => {
 
     expect(result).toEqual({
       id: createdUser.id,
-      email: 'newuser@plantshop.vn',
+      email: createdUser.email,
       fullName: createdUser.fullName,
       role: UserRole.CUSTOMER,
       greenPoints: 0,

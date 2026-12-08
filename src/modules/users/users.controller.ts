@@ -1,4 +1,4 @@
-import { Controller, Get, HttpStatus } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -11,8 +11,6 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/database.enums';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersService } from './users.service';
-import { AppException } from '../../common/exceptions/app.exception';
-import { ERROR_CODES } from '../../common/constants/error-codes';
 
 /**
  * Controller cho tài nguyên người dùng (`GET /api/v1/users/me`).
@@ -33,13 +31,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Xem hồ sơ người dùng hiện tại' })
   @ApiOkResponse({ type: UserProfileResponseDto })
   @ApiUnauthorizedResponse({ description: 'Thiếu hoặc không hợp lệ access token (UNAUTHORIZED)' })
-  async getMe(@CurrentUser() currentUser?: JwtUserPayload): Promise<UserProfileResponseDto> {
-    if (!currentUser?.sub)
-      throw new AppException({
-        statusCode: HttpStatus.UNAUTHORIZED,
-        errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Unauthorized',
-      });
+  async getMe(@CurrentUser() currentUser: JwtUserPayload): Promise<UserProfileResponseDto> {
     return this.usersService.getProfile(currentUser.sub);
   }
 }

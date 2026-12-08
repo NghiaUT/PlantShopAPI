@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
   validateSync,
@@ -83,10 +84,12 @@ export class EnvironmentVariables {
 
   @IsString()
   @IsNotEmpty()
+  @Matches(/^\d+(ms|s|m|h|d|w|y)?$/)
   JWT_ACCESS_EXPIRES: string = '15m';
 
   @IsString()
   @IsNotEmpty()
+  @Matches(/^\d+(ms|s|m|h|d|w|y)?$/)
   JWT_REFRESH_EXPIRES: string = '1d';
 
   @IsString()
@@ -165,5 +168,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
     const errMessage = formatValidationErrors(errors);
     throw new Error(errMessage);
   }
+  if (validatedConfig.JWT_ACCESS_SECRET === validatedConfig.JWT_REFRESH_SECRET)
+    throw new Error('JWT access and refresh secret must be distinguished');
   return validatedConfig;
 }

@@ -133,6 +133,29 @@ describe('JwtAuthGuard', () => {
     );
   });
 
+  it.each([
+    { sub: 'user-1', jti: 'j1' },
+    { sub: '', email: 'customer@plantshop.vn', role: UserRole.CUSTOMER },
+    { sub: 'user-1', email: 123, role: UserRole.CUSTOMER },
+    { sub: 'user-1', email: 'customer@plantshop.vn', role: 'SUPERADMIN' },
+  ])(
+    'throws AppException (401 UNAUTHORIZED) when decoded payload has invalid claims: %p',
+    async (decodedPayload) => {
+      const verifyAsync = jest.fn().mockResolvedValue(decodedPayload);
+      const { guard } = createGuard(false, verifyAsync);
+      const request: AuthenticatedRequest & { headers?: { authorization?: string } } = {
+        headers: { authorization: 'Bearer valid.jwt.token' },
+      };
+
+      await expectAppError(
+        () => guard.canActivate(createGuardContext(request)),
+        HttpStatus.UNAUTHORIZED,
+        ERROR_CODES.UNAUTHORIZED,
+      );
+      expect(request.user).toBeUndefined();
+    },
+  );
+
   it('attaches { sub, email, role } to request.user without querying DB on valid token', async () => {
     const decoded = {
       sub: 'user-1',

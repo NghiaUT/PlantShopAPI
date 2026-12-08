@@ -51,8 +51,7 @@ export class AuthService {
    * Đăng ký tài khoản `CUSTOMER` bằng email & mật khẩu (`POST /api/v1/auth/register`).
    */
   async register(dto: RegisterDto): Promise<RegisterResponseDto> {
-    const email = dto.email.trim().toLowerCase();
-    const existUser = await this.usersService.findByEmail(email);
+    const existUser = await this.usersService.findByEmail(dto.email);
     if (existUser)
       throw new AppException({
         statusCode: HttpStatus.CONFLICT,
@@ -62,13 +61,13 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(dto.password, this.SALT_ROUNDS);
     // Lỗi đã được catch ở createCustomer
     const newUser = await this.usersService.createCustomer({
-      email,
+      email: dto.email,
       fullName: dto.fullName.trim(),
       passwordHash,
     });
     return {
       id: newUser.id,
-      email,
+      email: newUser.email,
       fullName: newUser.fullName,
       role: newUser.role,
       greenPoints: newUser.greenPoints,

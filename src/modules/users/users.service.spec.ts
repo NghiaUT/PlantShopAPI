@@ -247,19 +247,10 @@ describe('UsersService', () => {
 });
 
 describe('UsersController', () => {
-  it('getMe throws AppException (401 UNAUTHORIZED) when currentUser is missing and delegates otherwise', async () => {
+  it('getMe delegates currentUser.sub to usersService.getProfile and returns profile DTO', async () => {
     const profile = { id: 'u1', email: 'a@b.vn' } as UserProfileResponseDto;
     const usersService = { getProfile: jest.fn().mockResolvedValue(profile) };
     const controller = new UsersController(usersService as unknown as UsersService);
-
-    let caught: unknown;
-    try {
-      await controller.getMe(undefined);
-    } catch (error: unknown) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(AppException);
-    expect((caught as AppException).getStatus()).toBe(HttpStatus.UNAUTHORIZED);
 
     const result = await controller.getMe({
       sub: 'u1',
