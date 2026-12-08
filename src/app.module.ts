@@ -7,19 +7,21 @@ import { TransformResponseInterceptor } from './common/interceptors/transform-re
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildTypeOrmOptions } from './config/typeorm.config';
+import { UsersModule } from './modules/users/users.module';
 
 /**
  * Root Module của PlantShop API.
  *
  * 1. Import `ConfigModule` từ `@nestjs/config` và `validateEnv` từ `./config/env.validation`.
  * 2. Đăng ký `ConfigModule.forRoot({ isGlobal: true, validate: validateEnv })` trong mảng `imports`.
- * Các module tiếp theo (`UsersModule` ở T-105, `AuthModule` ở T-106, ...) sẽ được import ở các task sau.
+ * Các module tiếp theo (`AuthModule` ở T-106, ...) sẽ được import ở các task sau.
  *
  */
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     HealthModule,
+    UsersModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
