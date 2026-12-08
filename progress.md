@@ -21,6 +21,24 @@
 
 ## 2. Session Log (Mới nhất lên trên)
 
+### [2026-12-08] — Audit & Siết chặt bảo mật Auth/Env sau T-107 (`/ponytail-audit`)
+- **Task đã xử lý:** Security & Quality Audit sau Stage 1.3 (`T-105`..`T-107`, trước khi bước vào `T-108`)
+- **Thay đổi chính:**
+  - `src/common/guards/jwt-auth.guard.ts` & `src/common/guards/auth-guards.spec.ts`: Kiểm tra hợp lệ `sub`, `email`, `role` (`UserRole`) sau `verifyAsync` để chặn token sai cấu trúc hoặc refresh token lọt vào guard; bổ sung 4 test case table-driven.
+  - `src/config/env.validation.ts` & `src/config/env.validation.spec.ts`: Chặn khởi động khi `JWT_ACCESS_SECRET === JWT_REFRESH_SECRET` và kiểm tra định dạng duration (`@Matches(/^\d+(ms|s|m|h|d|w|y)?$/)`) cho `JWT_ACCESS_EXPIRES` / `JWT_REFRESH_EXPIRES`; bổ sung unit test tương ứng.
+  - `src/modules/auth/dto/login.dto.ts`, `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.service.spec.ts`: Thêm `@MaxLength(72)` cho `LoginDto.password` (chặn bcrypt cắt chuỗi > 72 byte) và `@MaxLength(255)` cho `LoginDto.email`; bỏ chuẩn hóa email lặp ở `AuthService.register`; cập nhật & bổ sung unit test.
+  - `src/modules/users/users.controller.ts` & `src/modules/users/users.service.spec.ts`: Bỏ kiểm tra `if (!currentUser?.sub)` thừa và unused imports trong `UsersController.getMe`, đồng bộ unit test.
+  - `scripts/dev-sample-data.ts`, `package.json`, `Dockerfile`, `src/app.module.ts`: Dùng `bcrypt.hashSync('PlantShop@123', 10)` và tái sử dụng `sha256Hex` từ `src/common/utils/crypto.util.ts`; mở rộng `lint`/`lint:fix` cho `scripts/**/*.ts`; xóa `# TODO(T-102)` trong `Dockerfile` và bỏ `autoLoadEntities: true` trùng lặp trong `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint` (`src`, `test`, `scripts`): Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `84 passed, 84 total` tests; `95.71%` Stmts, `95.74%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Tài khoản mẫu từ `npm run dev:sample-data` hiện dùng mật khẩu `PlantShop@123` để đăng nhập thử `POST /api/v1/auth/login` (Admin/Customer) trước khi có Seed chính thức ở `T-116`.
+  - Integration/E2E tests trên PostgreSQL thật (`IT-01` concurrent refresh, `429` rate limit, `RefreshTokenCleanupJob` SQL) giữ nguyên kế hoạch triển khai ở `T-118`.
+- **Bước kế tiếp:** Thực hiện **`T-108`** (Implement `CategoriesModule` — Public & Admin CRUD).
+
 ### [2026-12-08] — Hoàn thành Task T-107 (Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron)
 - **Task đã xử lý:** `T-107` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
 - **Thay đổi chính:**
