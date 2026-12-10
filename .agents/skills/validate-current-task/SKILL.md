@@ -1,0 +1,98 @@
+---
+name: validate-current-task
+description: >-
+  Use this skill when the user asks to validate, review, or verify the codebase
+  against the current task in the PlantShop API repository (the task the user
+  names, e.g. "validate T-108", or otherwise the "Task tiếp theo" on the
+  progress.md dashboard) before marking it done. Read-only: checks the code
+  matches the task, runs format/lint/build/test:cov, hunts logic flaws in
+  rounds from 6 fixed angles, ranks findings Critical/Threat/Minor/Info, stops
+  early at 5 Critical, and drafts updates for progress.md and task.md.
+---
+
+# Validate Current Task (PlantShop API)
+
+Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện tại, chạy kiểm chứng compile/test, săn lỗi logic theo nhiều vòng quét, xếp hạng mức độ và đề xuất cập nhật `progress.md` / `docs/planning/task.md`.
+
+> **Nguồn chuẩn (theo `AGENTS.md`):** `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > mã nguồn hiện tại. Code lệch tài liệu là lỗi của code, trừ khi tài liệu tự mâu thuẫn — khi đó ghi nhận và hỏi người dùng.
+
+> **Cấm tuyệt đối (Read-only):**
+> - Không sửa, tạo, xóa bất kỳ file nào trong repo (kể cả `progress.md`, `docs/planning/task.md`, file báo cáo).
+> - Không chạy `npm run format`, `lint:fix`, `npm install`, migration, `git add`/`commit`/`stash`/`checkout`.
+> - Chỉ báo cáo kết quả đã trực tiếp quan sát từ output lệnh; không suy diễn số liệu coverage.
+
+---
+
+## Bước 1 — Xác định task & Kiểm tra khớp codebase (Gate)
+
+1. **Xác định task:** Nếu người dùng chỉ định mã task (vd `T-108`) thì dùng mã đó; nếu không, lấy dòng `Task tiếp theo (Next Unblocked)` trong **Live Status Dashboard** của `progress.md`. Đọc thêm Session Log gần nhất để nắm lưu ý/blocker.
+2. Đọc dòng của task trong `docs/planning/task.md`: `Trạng thái`, `Refs`, `Depends on`, `Acceptance Criteria`. (Nếu task đã `[x]`, vẫn validate như một lần re-check và ghi rõ điều đó trong báo cáo.)
+3. **Codebase KHÔNG khớp task** khi có ít nhất một điều kiện sau:
+   - (a) Có task trong `Depends on` chưa `[x]`.
+   - (b) Không tìm thấy file/module chính của task theo cấu trúc `src/` trong `docs/architecture/architecture.md` (vd `T-108` thiếu `src/modules/categories/`).
+   - (c) Còn dấu vết chưa hoàn thiện của task trong `src/` hoặc `test/`: `TODO(T-xxx)`, `throw new Error('Not implemented')` trong file của task, hoặc `it.todo(` trong spec của task. Lệnh gợi ý:
+     ```powershell
+     git grep -n --untracked -e "TODO(T-xxx)" -e "Not implemented" -e "it.todo(" -- src test
+     ```
+4. Nếu không khớp → **xuất báo cáo Gate** (mẫu ở [references/severity-and-report.md](./references/severity-and-report.md) mục 3) liệt kê chính xác cái thiếu/còn dở kèm `file:line`, rồi **thoát**, không chạy các bước sau.
+
+## Bước 2 — Thu thập ngữ cảnh & xác định phạm vi review
+
+1. Đọc đúng các mục liên quan tới `Refs` trong `functional-requirements.md`, `business-rules.md` (kể cả Error Code Registry), `non-functional-requirements.md`, `data-model.md`, `api-specification.md`, `technical-decisions.md`, `implementation-plan.md` (Out-of-Scope V1), `test-plan.md`.
+2. **Phạm vi review logic:**
+   - Module chính của task (entity, DTO, controller, service, job, pure service, spec).
+   - `src/app.module.ts` và các file `src/common/*` mà task dùng hoặc sửa.
+   - Migration/entity liên quan tới bảng của task.
+   - Module khác gọi tới hoặc bị task gọi (vd `T-110` → `categories`, `uploads`).
+   - Dùng `git status --short` và `git diff` để biết file nào vừa đổi, nhưng không giới hạn review chỉ trong diff.
+
+## Bước 3 — Kiểm chứng compile & test (bắt buộc)
+
+Chạy toàn repo (trên Windows PowerShell dùng `npm.cmd` nếu `npm` bị chặn ExecutionPolicy):
+
+1. `npm.cmd run format:check`
+2. `npm.cmd run lint`
+3. `npm.cmd run build`
+4. `npm.cmd run test:cov`
+
+- Bất kỳ lệnh nào fail, hoặc `lines`/`statements` < `70%`, hoặc có file nghiệp vụ bị loại khỏi `collectCoverageFrom` → ghi **🔴 Critical** (góc quét `BUILD`), kèm trích output lỗi. Vẫn tiếp tục Bước 4 nếu tổng Critical < 5.
+- `npm.cmd run test:e2e` / `docker compose` **chỉ** chạy khi Acceptance Criteria của task yêu cầu (vd `T-118`, `T-209`, `T-306`), và **phải hỏi người dùng trước** (cần PostgreSQL/Docker đang chạy). Nếu không chạy, ghi rõ "Chưa chạy" trong báo cáo.
+
+## Bước 4 — Săn lỗi logic theo vòng quét (lặp Bước 4 ↔ 5)
+
+Đọc [references/review-angles.md](./references/review-angles.md) và [references/severity-and-report.md](./references/severity-and-report.md) trước khi quét.
+
+Quét lần lượt theo **6 góc cố định**, mỗi vòng một góc:
+
+| Vòng | Góc quét | Mã |
+| :---: | :--- | :--- |
+| 1 | Acceptance Criteria & API contract | `AC` |
+| 2 | Security & phân quyền | `SEC` |
+| 3 | Concurrency & transaction | `CONC` |
+| 4 | Validation/DTO & error codes | `VAL` |
+| 5 | Data model / entity vs migration | `DATA` |
+| 6 | Tests & coverage | `TEST` |
+
+- Mỗi phát hiện ghi vào sổ lỗi với: ID (`C-1`, `T-1`, `M-1`, `I-1`), mức độ, góc quét, `file:line`, mô tả, bằng chứng (đoạn code/output), dẫn chiếu `FR`/`BR`/`NFR`/`ADR`/AC, gợi ý fix.
+- Một lỗi chỉ ghi một lần (lỗi trùng ở góc khác thì bổ sung góc vào lỗi cũ, không đếm lại).
+- Chỉ ghi lỗi có bằng chứng cụ thể trong code; nghi ngờ chưa chứng minh được thì ghi ⚪ Info.
+
+## Bước 5 — Vòng lặp Critical & Điều kiện dừng
+
+Sau mỗi vòng quét:
+1. **Nếu tổng 🔴 Critical ≥ 5 → DỪNG NGAY** (Bước 7), không quét thêm góc nào.
+2. Nếu vòng vừa rồi phát hiện Critical mới → ghi lại, quay lại Bước 4 với góc kế tiếp và **đọc lại các vùng code lân cận của lỗi Critical** (lỗi Critical thường đi theo cụm: cùng hàm, cùng luồng transaction, cùng DTO).
+3. Kết thúc vòng lặp khi **đã quét đủ 6 góc VÀ vòng cuối không phát sinh Critical mới**. Nếu vòng 6 vẫn ra Critical mới, chạy thêm **đúng 1 vòng xác nhận** tập trung vào vùng code của các Critical mới (vẫn tôn trọng ngưỡng dừng ≥ 5).
+
+## Bước 6 — Báo cáo & Đề xuất cập nhật `progress.md` / `task.md`
+
+Xuất báo cáo trực tiếp trong câu trả lời theo mẫu ở [references/severity-and-report.md](./references/severity-and-report.md) mục 4 (không tạo file):
+- **0 Critical** → đề xuất đánh `[x]` cho task trong `docs/planning/task.md`, bản nháp Session Log đúng template mục 3 của `progress.md` (kèm số liệu lint/build/test:cov thật) và Dashboard mới (task tiếp theo, tiến độ `x / 33`, ngày cập nhật).
+- **Có Critical** → **không** đề xuất `[x]`; chỉ đề xuất ghi vào ô `Blockers / Open Decisions` của Dashboard và checklist fix theo thứ tự ưu tiên.
+- Kết thúc bằng câu nhắc: người dùng tự áp dụng cập nhật; có thể chạy lại skill sau khi sửa.
+
+## Bước 7 — Dừng sớm khi Critical ≥ 5
+
+- Dừng quét ngay khi ghi nhận Critical thứ 5.
+- Vẫn xuất báo cáo đầy đủ những gì đã tìm (5 Critical + Threat/Minor/Info đã ghi), với banner **`⛔ DỪNG SỚM — chưa quét các góc: ...`**.
+- Đề xuất ghi Blocker vào `progress.md`, khuyên sửa các Critical rồi chạy lại skill. Không tiếp tục phiên làm việc tự động.
