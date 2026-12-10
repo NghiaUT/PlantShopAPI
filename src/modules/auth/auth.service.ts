@@ -33,7 +33,6 @@ type RefreshTxResult =
 
 /**
  * Service xác thực (`T-106`, `FR-002`, `FR-003`, `BR-025`, `ADR-002`).
- * (`refresh`, `logout` và Cron dọn token sẽ triển khai ở `T-107`.)
  */
 @Injectable()
 export class AuthService {
@@ -160,15 +159,15 @@ export class AuthService {
         return { status: 'ROTATED' as const, tokens: { accessToken, refreshToken } };
       }
       // Tình huống refresh token trước đó đã được sử dụng -> token reuse detect.
-      const exisingRefreshToken = await refreshRepo.findOne({ where: { tokenHash } });
-      if (exisingRefreshToken && exisingRefreshToken.revokedAt !== null) {
+      const existingRefreshToken = await refreshRepo.findOne({ where: { tokenHash } });
+      if (existingRefreshToken && existingRefreshToken.revokedAt !== null) {
         // Detect được reuse hoặc thua race. -> Thu hồi toàn bộ phiên
         // UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = :userId AND revoked_at IS NULL
         await manager
           .createQueryBuilder()
           .update(RefreshToken)
           .set({ revokedAt: () => 'NOW()' })
-          .where('user_id = :userId', { userId: exisingRefreshToken.userId })
+          .where('user_id = :userId', { userId: existingRefreshToken.userId })
           .andWhere('revoked_at IS NULL')
           .execute();
         // Lỗi sẽ được throw ngoài transaction

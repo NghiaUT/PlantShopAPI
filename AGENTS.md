@@ -52,6 +52,9 @@ Mỗi khi được giao thực hiện một task (ví dụ `T-106`), Agent **b�
 
 - **Quy tắc Git (Commit, PR, Safety):** Tuân thủ nghiêm ngặt [.agents/rules/git-convention.md](./.agents/rules/git-convention.md). Tuyệt đối không `git add -A` mù quáng, không commit bí mật/credentials, không amend/force-push/push/commit khi chưa có sự đồng ý của người dùng.
 - **Workflow Git:** Khi cần phân tích working tree, chia atomic commit, tạo commit message hoặc mô tả PR, kích hoạt và làm theo [.agents/skills/git-workflow/SKILL.md](./.agents/skills/git-workflow/SKILL.md).
+- **Workflow Scaffold Task (khi người dùng muốn tự code):** Khi người dùng yêu cầu lên kế hoạch và scaffold khung thư mục/file kèm `TODO` cho task tiếp theo (hoặc một task `T-xxx` cụ thể) để tự điền logic, kích hoạt và làm theo [.agents/skills/scaffold-next-task/SKILL.md](./.agents/skills/scaffold-next-task/SKILL.md).
+- **Workflow Validate Task (trước khi đánh dấu `[x]`):** Khi người dùng yêu cầu kiểm định/review codebase với task hiện tại (task được chỉ định hoặc `Task tiếp theo` trên Dashboard của `progress.md`), kích hoạt và làm theo [.agents/skills/validate-current-task/SKILL.md](./.agents/skills/validate-current-task/SKILL.md) (chỉ đọc, không sửa code).
+- **Workflow Implement Test Suite (viết bộ test bám sát `test-plan.md`):** Khi người dùng yêu cầu viết/hoàn thiện unit test (`src/**/*.spec.ts`) hoặc integration/e2e test (`test/*.e2e-spec.ts`) cho task hiện tại, module hoặc file chỉ định, kích hoạt và làm theo [.agents/skills/implement-test-suite/SKILL.md](./.agents/skills/implement-test-suite/SKILL.md) (chỉ sửa file test, không sửa `src/`, không tự chạy `test:e2e` hay Docker/PostgreSQL).
 
 ---
 

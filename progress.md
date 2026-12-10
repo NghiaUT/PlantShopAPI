@@ -9,17 +9,49 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.3: Users & Auth; kế tiếp Stage 1.4: Categories & Uploads) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.4: Categories & Uploads; kế tiếp Stage 1.5: Products, Search & Recommendations) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `7 / 33` (`T-101`..`T-107` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-108`** — Implement `CategoriesModule` (Public & Admin CRUD) |
+| **Tiến độ Implementation Tasks** | `9 / 33` (`T-101`..`T-109` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-110`** — Implement `ProductsModule` Admin CRUD & Stock Delta |
 | **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-08` |
+| **Cập nhật lần cuối** | `2026-12-10` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-10] — Hoàn thành Task T-109 (`UploadsModule` & Static `/uploads/*`)
+- **Task đã xử lý:** `T-109` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/uploads/`: Tạo `uploads.constants.ts` (`MAX_PRODUCT_IMAGE_SIZE_BYTES = 5MB`, `PRODUCT_IMAGE_KEY_REGEX`), `utils/image-magic-bytes.util.ts` (`detectAllowedImageExtension` kiểm tra magic bytes JPEG/PNG/WebP), `dto/upload-product-image-response.dto.ts`, `uploads.service.ts` (`saveProductImage` với `randomUUID()` + `flag: 'wx'`, `buildPublicUrl`, `isValidProductImageKey`, `productImageExists`), `uploads.controller.ts` (`POST /api/v1/uploads/products`, `@Roles(UserRole.ADMIN)`, `FileInterceptor` 5MB, Swagger `multipart/form-data`), `uploads.module.ts` (export `UploadsService`), và 33 unit tests trong `uploads.service.spec.ts`.
+  - `src/app.module.ts` & `.prettierignore`: Đăng ký `UploadsModule`; bổ sung `!src/modules/uploads/` trong `.prettierignore` để Prettier không bỏ qua thư mục module.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`9 passed, 9 total` suites; `155 passed, 155 total` tests; `96.79%` Stmts, `96.82%` Lines — đạt ngưỡng `>= 70%`; `modules/uploads/**` đạt `100%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `UploadsModule` đã export `UploadsService` (`isValidProductImageKey`, `productImageExists`, `buildPublicUrl`) để `ProductsModule` (`T-110`, `T-111`) tái sử dụng trực tiếp.
+- **Bước kế tiếp:** Thực hiện **`T-110`** (Implement `ProductsModule` Admin CRUD & Stock Delta).
+
+### [2026-12-10] — Hoàn thành Task T-108 (`CategoriesModule` Public & Admin CRUD + `vietnamese-text.util`)
+- **Task đã xử lý:** `T-108` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/utils/vietnamese-text.util.ts` & `vietnamese-text.util.spec.ts`: Thêm `normalizeVietnameseText` (bỏ dấu, `đ`/`Đ -> d`, trim/gom khoảng trắng) và `slugifyVietnamese` (kebab-case không dấu) kèm 11 table-driven unit tests.
+  - `src/modules/categories/`: Tạo `Category` entity, `CreateCategoryDto`, `UpdateCategoryDto`, `CategoryResponseDto`/`AdminCategoryResponseDto`/`DeleteCategoryResponseDto`, `CategoriesService` (Public list active không phân trang, Admin CRUD đầy đủ, bắt PG `23505` → `409 CATEGORY_SLUG_EXISTS`, PG `23503` → `409 CATEGORY_IN_USE`), `CategoriesController` (`@Public()`), `AdminCategoriesController` (`@Roles(UserRole.ADMIN)` + `AppParseUUIDPipe`), `CategoriesModule`, và 27 unit tests trong `categories.service.spec.ts`.
+  - `src/app.module.ts`: Đăng ký `CategoriesModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`8 passed, 8 total` suites; `122 passed, 122 total` tests; `96.46%` Stmts, `96.49%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `CategoriesModule` đã export `CategoriesService` (`findById`) để `ProductsModule` (`T-110`) tái sử dụng kiểm tra `categoryId`.
+  - `vietnamese-text.util.ts` sẽ bổ sung `escapeIlikePattern` ở `T-111`.
+- **Bước kế tiếp:** Thực hiện **`T-109`** (Implement `UploadsModule` & Static `/uploads/*`).
 
 ### [2026-12-08] — Audit & Siết chặt bảo mật Auth/Env sau T-107 (`/ponytail-audit`)
 - **Task đã xử lý:** Security & Quality Audit sau Stage 1.3 (`T-105`..`T-107`, trước khi bước vào `T-108`)

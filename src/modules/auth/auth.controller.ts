@@ -27,7 +27,7 @@ import { RegisterDto } from './dto/register.dto';
  * Lưu ý (`NFR-002`, `ADR-003`):
  * - Gắn `@UseGuards(ThrottlerGuard)` CỤC BỘ trên `register` và `login` (10 req/phút/IP),
  *   không bật global rate limit để tránh ảnh hưởng test concurrency.
- * - `refresh` & `logout` sẽ bổ sung ở `T-107`; `google` & `verify-email` ở Phase 3.
+ * - `google` & `verify-email` ở Phase 3.
  */
 @ApiTags('Auth')
 @Controller('auth')
