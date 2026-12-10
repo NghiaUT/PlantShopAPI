@@ -12,6 +12,7 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildTypeOrmOptions } from './config/typeorm.config';
 import { AuthModule } from './modules/auth/auth.module';
+import { CategoriesModule } from './modules/categories/categories.module';
 import { UsersModule } from './modules/users/users.module';
 
 /**
@@ -19,7 +20,7 @@ import { UsersModule } from './modules/users/users.module';
  *
  * 1. Import `ConfigModule` từ `@nestjs/config` và `validateEnv` từ `./config/env.validation`.
  * 2. Đăng ký `ConfigModule.forRoot({ isGlobal: true, validate: validateEnv })` trong mảng `imports`.
- * Các module tiếp theo (`CategoriesModule` ở T-108, ...) sẽ được import ở các task sau.
+ * Các module tiếp theo (`UploadsModule` ở T-109, `ProductsModule` ở T-110, ...) sẽ được import ở các task sau.
  *
  */
 @Module({
@@ -30,6 +31,7 @@ import { UsersModule } from './modules/users/users.module';
     HealthModule,
     UsersModule,
     AuthModule,
+    CategoriesModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
