@@ -9,17 +9,34 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.4: Categories & Uploads; kế tiếp Stage 1.5: Products, Search & Recommendations) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Đang ở Stage 1.5: Products, Search & Recommendations — hoàn tất Admin CRUD & Stock Delta) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `9 / 33` (`T-101`..`T-109` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-110`** — Implement `ProductsModule` Admin CRUD & Stock Delta |
+| **Tiến độ Implementation Tasks** | `10 / 33` (`T-101`..`T-110` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-111`** — Implement `ProductsModule` Public Search, Filter & Detail (+ Phụ kiện `US-12`) |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-10` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-10] — Hoàn thành Task T-110 (`ProductsModule` Admin CRUD & Stock Delta)
+- **Task đã xử lý:** `T-110` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/`: thêm `@TransformString()` (`src/common/decorators/transform-string.decorator.ts`, áp dụng chuẩn hóa trim trên các DTO Auth/Categories/Products) và bổ sung `escapeIlikePattern` trong `src/common/utils/vietnamese-text.util.ts` kèm unit tests.
+  - `src/modules/products/`: tạo `products.constants.ts`, entities `Product` & `ProductImage`, DTOs (`AdminProductsQueryDto` dùng `@TransformBoolean()`, `CreateProductDto`, `UpdateProductDto` chặn `stock`/`productType` & `null` ở trường core, `AdjustProductStockDto`, `ProductResponseDto`), helper `utils/product-attributes.util.ts` (ma trận `BR-009` + `buildProductSearchText`), `ProductsService` (Admin list/detail, create với `stock=0` & kiểm tra `imageKeys` trên volume, update dùng `repository.update` tránh lost update `stock`/`avgRating`/`ratingCount`, bắt PG `23503` → `404`, `adjustStock` atomic `stock + delta >= 0`), `AdminProductsController` (`@Roles(UserRole.ADMIN)` + `AppParseUUIDPipe` + Swagger đầy đủ), `ProductsModule` (export `ProductsService`), và bộ unit tests (`product-attributes.util.spec.ts`, `products.service.spec.ts`).
+  - `src/app.module.ts`: đăng ký `ProductsModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`11 passed, 11 total` suites; `218 passed, 218 total` tests; `97.39%` Stmts, `97.58%` Lines — đạt ngưỡng `>= 70%`; `modules/products/**` đạt `98.73%` Stmts / `98.63%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `escapeIlikePattern` đã sẵn sàng trong `src/common/utils/vietnamese-text.util.ts` để `T-111` tái sử dụng trực tiếp cho `GET /api/v1/products?q=`.
+  - Hook sự kiện `product.restocked` trong `ProductsService.adjustStock()` sẽ kích hoạt ở Phase 2 (`T-205`).
+- **Bước kế tiếp:** Thực hiện **`T-111`** (Implement `ProductsModule` Public Search, Filter & Detail + Phụ kiện `US-12`).
 
 ### [2026-12-10] — Hoàn thành Task T-109 (`UploadsModule` & Static `/uploads/*`)
 - **Task đã xử lý:** `T-109` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
