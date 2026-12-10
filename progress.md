@@ -9,17 +9,32 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Đang triển khai Stage 1.4: Categories & Uploads; đã xong `T-108`) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.4: Categories & Uploads; kế tiếp Stage 1.5: Products, Search & Recommendations) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `8 / 33` (`T-101`..`T-108` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-109`** — Implement `UploadsModule` & Static `/uploads/*` |
+| **Tiến độ Implementation Tasks** | `9 / 33` (`T-101`..`T-109` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-110`** — Implement `ProductsModule` Admin CRUD & Stock Delta |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-10` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-10] — Hoàn thành Task T-109 (`UploadsModule` & Static `/uploads/*`)
+- **Task đã xử lý:** `T-109` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/uploads/`: Tạo `uploads.constants.ts` (`MAX_PRODUCT_IMAGE_SIZE_BYTES = 5MB`, `PRODUCT_IMAGE_KEY_REGEX`), `utils/image-magic-bytes.util.ts` (`detectAllowedImageExtension` kiểm tra magic bytes JPEG/PNG/WebP), `dto/upload-product-image-response.dto.ts`, `uploads.service.ts` (`saveProductImage` với `randomUUID()` + `flag: 'wx'`, `buildPublicUrl`, `isValidProductImageKey`, `productImageExists`), `uploads.controller.ts` (`POST /api/v1/uploads/products`, `@Roles(UserRole.ADMIN)`, `FileInterceptor` 5MB, Swagger `multipart/form-data`), `uploads.module.ts` (export `UploadsService`), và 33 unit tests trong `uploads.service.spec.ts`.
+  - `src/app.module.ts` & `.prettierignore`: Đăng ký `UploadsModule`; bổ sung `!src/modules/uploads/` trong `.prettierignore` để Prettier không bỏ qua thư mục module.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`9 passed, 9 total` suites; `155 passed, 155 total` tests; `96.79%` Stmts, `96.82%` Lines — đạt ngưỡng `>= 70%`; `modules/uploads/**` đạt `100%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `UploadsModule` đã export `UploadsService` (`isValidProductImageKey`, `productImageExists`, `buildPublicUrl`) để `ProductsModule` (`T-110`, `T-111`) tái sử dụng trực tiếp.
+- **Bước kế tiếp:** Thực hiện **`T-110`** (Implement `ProductsModule` Admin CRUD & Stock Delta).
 
 ### [2026-12-10] — Hoàn thành Task T-108 (`CategoriesModule` Public & Admin CRUD + `vietnamese-text.util`)
 - **Task đã xử lý:** `T-108` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
