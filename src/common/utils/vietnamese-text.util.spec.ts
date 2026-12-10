@@ -1,4 +1,8 @@
-import { normalizeVietnameseText, slugifyVietnamese } from './vietnamese-text.util';
+import {
+  escapeIlikePattern,
+  normalizeVietnameseText,
+  slugifyVietnamese,
+} from './vietnamese-text.util';
 
 describe('vietnamese-text.util (T-108)', () => {
   describe('normalizeVietnameseText', () => {
@@ -67,6 +71,43 @@ describe('vietnamese-text.util (T-108)', () => {
       },
     ])('nên $name', ({ input, expected }) => {
       expect(slugifyVietnamese(input)).toBe(expected);
+    });
+  });
+
+  describe('escapeIlikePattern (T-110)', () => {
+    it.each([
+      {
+        name: 'escape ký tự "%" thành "\\%" (NFR-011)',
+        input: '50% off',
+        expected: '50\\% off',
+      },
+      {
+        name: 'escape ký tự "_" thành "\\_" (NFR-011)',
+        input: 'cay_canh_mini',
+        expected: 'cay\\_canh\\_mini',
+      },
+      {
+        name: 'escape ký tự "\\" thành "\\\\" trước khi escape wildcard (NFR-011)',
+        input: 'a\\b%c_d',
+        expected: 'a\\\\b\\%c\\_d',
+      },
+      {
+        name: 'kết hợp được với normalizeVietnameseText khi tìm kiếm sản phẩm không dấu (ADR-012)',
+        input: normalizeVietnameseText('  Đất_Trồng 100%  '),
+        expected: 'dat\\_trong 100\\%',
+      },
+      {
+        name: 'giữ nguyên chuỗi chữ và số thông thường không chứa wildcard',
+        input: 'monstera deliciosa 123',
+        expected: 'monstera deliciosa 123',
+      },
+      {
+        name: 'giữ nguyên chuỗi rỗng',
+        input: '',
+        expected: '',
+      },
+    ])('nên $name', ({ input, expected }) => {
+      expect(escapeIlikePattern(input)).toBe(expected);
     });
   });
 });

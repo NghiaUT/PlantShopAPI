@@ -1,0 +1,13 @@
+/**
+ * Các hằng số giới hạn nghiệp vụ cho `ProductsModule` (`T-110`, `FR-015`, `BR-002`, `BR-009`).
+ */
+export const PRODUCT_PRICE_MIN = 1_000;
+export const PRODUCT_PRICE_MAX = 50_000_000;
+export const PRODUCT_IMAGES_MIN = 1;
+export const PRODUCT_IMAGES_MAX = 10;
+export const WATERING_INTERVAL_MIN = 1;
+export const WATERING_INTERVAL_MAX = 30;
+export const CARE_TIPS_MAX_ITEMS = 20;
+export const PRODUCT_NAME_MAX_LENGTH = 200;
+export const SCIENTIFIC_NAME_MAX_LENGTH = 200;
+export const TOXICITY_NOTE_MAX_LENGTH = 500;
