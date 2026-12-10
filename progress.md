@@ -9,17 +9,34 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.3: Users & Auth; kế tiếp Stage 1.4: Categories & Uploads) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Đang triển khai Stage 1.4: Categories & Uploads; đã xong `T-108`) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `7 / 33` (`T-101`..`T-107` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-108`** — Implement `CategoriesModule` (Public & Admin CRUD) |
+| **Tiến độ Implementation Tasks** | `8 / 33` (`T-101`..`T-108` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-109`** — Implement `UploadsModule` & Static `/uploads/*` |
 | **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-08` |
+| **Cập nhật lần cuối** | `2026-12-10` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-10] — Hoàn thành Task T-108 (`CategoriesModule` Public & Admin CRUD + `vietnamese-text.util`)
+- **Task đã xử lý:** `T-108` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/utils/vietnamese-text.util.ts` & `vietnamese-text.util.spec.ts`: Thêm `normalizeVietnameseText` (bỏ dấu, `đ`/`Đ -> d`, trim/gom khoảng trắng) và `slugifyVietnamese` (kebab-case không dấu) kèm 11 table-driven unit tests.
+  - `src/modules/categories/`: Tạo `Category` entity, `CreateCategoryDto`, `UpdateCategoryDto`, `CategoryResponseDto`/`AdminCategoryResponseDto`/`DeleteCategoryResponseDto`, `CategoriesService` (Public list active không phân trang, Admin CRUD đầy đủ, bắt PG `23505` → `409 CATEGORY_SLUG_EXISTS`, PG `23503` → `409 CATEGORY_IN_USE`), `CategoriesController` (`@Public()`), `AdminCategoriesController` (`@Roles(UserRole.ADMIN)` + `AppParseUUIDPipe`), `CategoriesModule`, và 27 unit tests trong `categories.service.spec.ts`.
+  - `src/app.module.ts`: Đăng ký `CategoriesModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`8 passed, 8 total` suites; `122 passed, 122 total` tests; `96.46%` Stmts, `96.49%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `CategoriesModule` đã export `CategoriesService` (`findById`) để `ProductsModule` (`T-110`) tái sử dụng kiểm tra `categoryId`.
+  - `vietnamese-text.util.ts` sẽ bổ sung `escapeIlikePattern` ở `T-111`.
+- **Bước kế tiếp:** Thực hiện **`T-109`** (Implement `UploadsModule` & Static `/uploads/*`).
 
 ### [2026-12-08] — Audit & Siết chặt bảo mật Auth/Env sau T-107 (`/ponytail-audit`)
 - **Task đã xử lý:** Security & Quality Audit sau Stage 1.3 (`T-105`..`T-107`, trước khi bước vào `T-108`)
