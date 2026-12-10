@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
 import { IsBoolean, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { TransformString } from '../../../common/decorators/transform-string.decorator';
 
 /**
  * DTO tạo mới danh mục (`POST /api/v1/admin/categories`, `T-108`, `FR-010`, `BR-008`).
@@ -19,7 +19,7 @@ export class CreateCategoryDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @TransformString()
   name: string;
 
   @ApiPropertyOptional({

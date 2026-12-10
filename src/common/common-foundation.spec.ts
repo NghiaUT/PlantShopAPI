@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IsBoolean, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer';
+import { plainToInstance, Type } from 'class-transformer';
 import { lastValueFrom, of } from 'rxjs';
 import { ERROR_CODES } from './constants/error-codes';
 import {
@@ -21,6 +21,7 @@ import {
   isVnpayIpnPath,
 } from './decorators/bypass-envelope.decorator';
 import { TransformBoolean } from './decorators/transform-boolean.decorator';
+import { TransformString } from './decorators/transform-string.decorator';
 import { PaginationQueryDto } from './dto/pagination-query.dto';
 import { AppException } from './exceptions/app.exception';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
@@ -39,6 +40,13 @@ class BooleanFilterDto {
 class ChildDto {
   @IsString()
   name!: string;
+}
+
+class TrimmedStringDto {
+  @TransformString()
+  @IsOptional()
+  @IsString()
+  label?: unknown;
 }
 
 class ParentDto {
@@ -147,6 +155,13 @@ describe('Common Foundation', () => {
       await expect(
         pipe.transform({ child: { name: 123 } }, { type: 'body', metatype: ParentDto }),
       ).rejects.toBeInstanceOf(AppException);
+    });
+
+    it('trims strings and preserves non-strings with TransformString', () => {
+      expect(plainToInstance(TrimmedStringDto, { label: '  Monstera  ' }).label).toBe('Monstera');
+      expect(plainToInstance(TrimmedStringDto, { label: null }).label).toBeNull();
+      expect(plainToInstance(TrimmedStringDto, { label: 123 }).label).toBe(123);
+      expect(plainToInstance(TrimmedStringDto, {}).label).toBeUndefined();
     });
   });
 
