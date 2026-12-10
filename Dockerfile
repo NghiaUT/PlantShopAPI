@@ -1,5 +1,3 @@
-# TODO(T-102): Hoàn thiện multi-stage Dockerfile cho PlantShop API
-
 # --- Stage 1: Builder ---
 FROM node:22-alpine AS builder
 WORKDIR /app

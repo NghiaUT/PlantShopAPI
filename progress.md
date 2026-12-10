@@ -9,17 +9,87 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn thành Stage 1.1–1.2, chuẩn bị Stage 1.3) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.3: Users & Auth; kế tiếp Stage 1.4: Categories & Uploads) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `4 / 33` (`T-101`, `T-102`, `T-103`, `T-104` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-105`** — Implement `UsersModule` (`User` entity & `GET /users/me`) |
+| **Tiến độ Implementation Tasks** | `7 / 33` (`T-101`..`T-107` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-108`** — Implement `CategoriesModule` (Public & Admin CRUD) |
 | **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-07` |
+| **Cập nhật lần cuối** | `2026-12-08` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-08] — Audit & Siết chặt bảo mật Auth/Env sau T-107 (`/ponytail-audit`)
+- **Task đã xử lý:** Security & Quality Audit sau Stage 1.3 (`T-105`..`T-107`, trước khi bước vào `T-108`)
+- **Thay đổi chính:**
+  - `src/common/guards/jwt-auth.guard.ts` & `src/common/guards/auth-guards.spec.ts`: Kiểm tra hợp lệ `sub`, `email`, `role` (`UserRole`) sau `verifyAsync` để chặn token sai cấu trúc hoặc refresh token lọt vào guard; bổ sung 4 test case table-driven.
+  - `src/config/env.validation.ts` & `src/config/env.validation.spec.ts`: Chặn khởi động khi `JWT_ACCESS_SECRET === JWT_REFRESH_SECRET` và kiểm tra định dạng duration (`@Matches(/^\d+(ms|s|m|h|d|w|y)?$/)`) cho `JWT_ACCESS_EXPIRES` / `JWT_REFRESH_EXPIRES`; bổ sung unit test tương ứng.
+  - `src/modules/auth/dto/login.dto.ts`, `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.service.spec.ts`: Thêm `@MaxLength(72)` cho `LoginDto.password` (chặn bcrypt cắt chuỗi > 72 byte) và `@MaxLength(255)` cho `LoginDto.email`; bỏ chuẩn hóa email lặp ở `AuthService.register`; cập nhật & bổ sung unit test.
+  - `src/modules/users/users.controller.ts` & `src/modules/users/users.service.spec.ts`: Bỏ kiểm tra `if (!currentUser?.sub)` thừa và unused imports trong `UsersController.getMe`, đồng bộ unit test.
+  - `scripts/dev-sample-data.ts`, `package.json`, `Dockerfile`, `src/app.module.ts`: Dùng `bcrypt.hashSync('PlantShop@123', 10)` và tái sử dụng `sha256Hex` từ `src/common/utils/crypto.util.ts`; mở rộng `lint`/`lint:fix` cho `scripts/**/*.ts`; xóa `# TODO(T-102)` trong `Dockerfile` và bỏ `autoLoadEntities: true` trùng lặp trong `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint` (`src`, `test`, `scripts`): Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `84 passed, 84 total` tests; `95.71%` Stmts, `95.74%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Tài khoản mẫu từ `npm run dev:sample-data` hiện dùng mật khẩu `PlantShop@123` để đăng nhập thử `POST /api/v1/auth/login` (Admin/Customer) trước khi có Seed chính thức ở `T-116`.
+  - Integration/E2E tests trên PostgreSQL thật (`IT-01` concurrent refresh, `429` rate limit, `RefreshTokenCleanupJob` SQL) giữ nguyên kế hoạch triển khai ở `T-118`.
+- **Bước kế tiếp:** Thực hiện **`T-108`** (Implement `CategoriesModule` — Public & Admin CRUD).
+
+### [2026-12-08] — Hoàn thành Task T-107 (Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron)
+- **Task đã xử lý:** `T-107` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/schedule` và đăng ký `ScheduleModule.forRoot()` trong `src/app.module.ts`.
+  - `src/modules/auth/`: tạo `dto/refresh-token.dto.ts`, bổ sung `RefreshResponseDto` & `LogoutResponseDto` trong `dto/auth-response.dto.ts`, triển khai `AuthService.refresh()` (1 transaction atomic `UPDATE ... SET revoked_at = NOW() ... RETURNING id, user_id`, guard `!userId`/`!user`, reuse detection thu hồi toàn bộ phiên user và commit trước khi ném `401 TOKEN_REUSE_DETECTED`) và `AuthService.logout()` (hard-delete idempotent theo `SHA-256`).
+  - `src/modules/auth/auth.controller.ts` & `auth.module.ts`: thêm `POST /api/v1/auth/refresh` và `POST /api/v1/auth/logout` (`@Public()`, `@HttpCode(200)`, không gắn `ThrottlerGuard`); đăng ký `RefreshTokenCleanupJob`.
+  - `src/modules/auth/jobs/refresh-token-cleanup.job.ts`: tạo Cron `0 3 * * *` xóa token quá hạn `> 7 ngày` kèm `try/catch` fail-safe.
+  - `src/modules/auth/auth.service.spec.ts`: hoàn thiện toàn bộ unit test cho `refresh`, `logout`, `AuthController` delegation và `RefreshTokenCleanupJob`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `78 passed, 78 total` tests; `95.7%` Stmts, `95.73%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Dùng `.returning('id, user_id')` dạng chuỗi trong `UpdateQueryBuilder` (vì TypeORM `0.3.20` dạng mảng map theo `propertyPath` `userId`, sẽ âm thầm bỏ qua `'user_id'`), kèm guard `!userId` tránh `where: { id: undefined }`.
+  - Kiểm thử concurrency `Promise.all` trên PostgreSQL thật cho `POST /auth/refresh` sẽ thực hiện ở `T-118`.
+- **Bước kế tiếp:** Thực hiện **`T-108`** (Implement `CategoriesModule` — Public & Admin CRUD).
+
+### [2026-12-08] — Hoàn thành Task T-106 (`AuthModule` cơ bản, Stateless JWT/Roles Guards & Local Rate Limit)
+- **Task đã xử lý:** `T-106` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/jwt`, `@nestjs/throttler`, `bcryptjs` (pure JS, không dùng `passport` vì Google OAuth P3 dùng `idToken`).
+  - `src/common/`: thêm `@Public()`, `@Roles()`, `@TransformEmail()`, `sha256Hex()`, `JwtAuthGuard` (stateless, không query DB), `RolesGuard`, và `src/common/guards/auth-guards.spec.ts`.
+  - `src/modules/auth/`: tạo `RefreshToken` entity, `RegisterDto`, `LoginDto`, `RegisterResponseDto`, `LoginResponseDto`, `AuthService` (`register`, `login`, `issueTokenPair` với `jti` duy nhất + lưu `SHA-256`), `AuthController` (`@Public()` + `@UseGuards(ThrottlerGuard)` cục bộ trên `register`/`login`), `AuthModule`, và `auth.service.spec.ts`.
+  - `src/modules/users/`, `src/modules/health/`, `src/app.module.ts`: thêm `UsersService.createCustomer` (bắt PG `23505` → `409 EMAIL_ALREADY_EXISTS`), gắn `@Roles(CUSTOMER, ADMIN)` trên `GET /users/me`, gắn `@Public()` trên `GET /health`, đăng ký `ThrottlerModule` (`10 req/phút`), `AuthModule` và `APP_GUARD` (`JwtAuthGuard` → `RolesGuard`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `71 passed, 71 total` tests; `95.21%` Stmts, `95.21%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Không dùng `passport`; dùng `bcryptjs` pure JS để tương thích sạch với `node:22-alpine`.
+  - Các kịch bản E2E/Integration cho Auth (Rate Limit `429`, Mass Assignment, Concurrent Refresh Token) sẽ viết cùng bộ Integration Tests P1 ở `T-118` sau khi hoàn tất `T-107`.
+- **Bước kế tiếp:** Thực hiện **`T-107`** (Implement Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron).
+
+### [2026-12-08] — Hoàn thành Task T-105 (`UsersModule`: `User` entity & `GET /users/me`)
+- **Task đã xử lý:** `T-105` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/decorators/current-user.decorator.ts`: Tạo `JwtUserPayload`, `AuthenticatedRequest`, hàm thuần `extractCurrentUser` và `@CurrentUser()`.
+  - `src/modules/users/`: Tạo `entities/user.entity.ts` (`select: false` cho `passwordHash` và `emailVerifyTokenHash`), `dto/user-profile-response.dto.ts` (7 trường công khai), `users.service.ts` (`getProfile`, `findById`, `findByEmail`, `findByEmailWithPassword`, `toProfileDto`), `users.controller.ts` (`GET /api/v1/users/me`), `users.module.ts`, và `users.service.spec.ts`.
+  - `src/app.module.ts`: Đăng ký `UsersModule`.
+  - Hỗ trợ dev/Swagger: thêm `scripts/dev-sample-data.ts` (`npm run dev:sample-data`) để test sớm service và bật plugin `@nestjs/swagger` trong `nest-cli.json`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`4 passed, 4 total` suites; `39 passed, 39 total` tests; `89.02%` Stmts, `89.42%` Lines — đạt ngưỡng `>= 70%`; `users.service.ts` đạt `100%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `GET /api/v1/users/me` hiện kiểm tra `currentUser?.sub` và trả `401 UNAUTHORIZED` nếu chưa có `request.user`; cần gắn `JwtAuthGuard` ở `T-106`.
+  - Plugin `@nestjs/swagger` trong `nest-cli.json` tự quét metadata DTO/Entity khi build, luôn dùng DTO cho `@ApiOkResponse` để tránh lộ trường nhạy cảm.
+- **Bước kế tiếp:** Thực hiện **`T-106`** (Implement `AuthModule` cơ bản — `register`, `login`, Guards, local Rate Limit).
 
 ### [2026-12-07] — Audit & Xử lý 12 điểm nợ kỹ thuật nền tảng (/ponytail-audit) + Unit Tests Common/Config/Health
 - **Task đã xử lý:** Technical Debt Cleanup sau `T-101`..`T-104` (trước khi bước vào `T-105`)

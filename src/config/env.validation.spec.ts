@@ -56,4 +56,38 @@ describe('validateEnv', () => {
       }),
     ).toThrow(/DATABASE_URL.*AUTO_SEED/s);
   });
+
+  it('rejects identical JWT_ACCESS_SECRET and JWT_REFRESH_SECRET', () => {
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        JWT_ACCESS_SECRET: 'same-secret',
+        JWT_REFRESH_SECRET: 'same-secret',
+      }),
+    ).toThrow('JWT access and refresh secret must be distinguished');
+  });
+
+  it('validates JWT_ACCESS_EXPIRES and JWT_REFRESH_EXPIRES duration format', () => {
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        JWT_ACCESS_EXPIRES: '15min',
+      }),
+    ).toThrow(/JWT_ACCESS_EXPIRES/);
+
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        JWT_REFRESH_EXPIRES: '1day',
+      }),
+    ).toThrow(/JWT_REFRESH_EXPIRES/);
+
+    const valid = validateEnv({
+      ...baseEnv,
+      JWT_ACCESS_EXPIRES: '900s',
+      JWT_REFRESH_EXPIRES: '7d',
+    });
+    expect(valid.JWT_ACCESS_EXPIRES).toBe('900s');
+    expect(valid.JWT_REFRESH_EXPIRES).toBe('7d');
+  });
 });
