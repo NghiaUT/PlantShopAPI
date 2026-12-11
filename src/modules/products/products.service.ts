@@ -14,8 +14,10 @@ import {
   PublicProductDetailResponseDto,
   PublicProductListItemResponseDto,
   RecommendedAccessoriesResponseDto,
+  RecommendedPlantResponseDto,
 } from './dto/product-response.dto';
 import { PublicProductsQueryDto } from './dto/public-products-query.dto';
+import { RecommendPlantsDto } from './dto/recommend-plants.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductImage } from './entities/product-image.entity';
 import { Product } from './entities/product.entity';
@@ -32,7 +34,12 @@ import {
 } from './utils/product-attributes.util';
 import { isForeignKeyViolation } from '../../common/utils/postgres-errors.util';
 import { ProductType } from '../../common/enums/database.enums';
-import { ProductSortOption, RECOMMENDED_ACCESSORIES_LIMIT } from './products.constants';
+import {
+  ProductSortOption,
+  RECOMMENDED_ACCESSORIES_LIMIT,
+  RECOMMENDED_PLANTS_LIMIT,
+} from './products.constants';
+import { PlantMatchScoringService } from './services/plant-match-scoring.service';
 
 /**
  * Service quản lý sản phẩm & tồn kho.
@@ -45,6 +52,7 @@ export class ProductsService {
     private readonly dataSource: DataSource,
     private readonly categoriesService: CategoriesService,
     private readonly uploadsService: UploadsService,
+    private readonly plantMatchScoringService: PlantMatchScoringService,
   ) {}
 
   /**
@@ -504,15 +512,7 @@ export class ProductsService {
    * Xem chi tiết sản phẩm khả dụng kèm gợi ý phụ kiện đi kèm (`GET /api/v1/products/:id`, `T-111`, `FR-013`, `BR-001`, `BR-011`, `US-12`).
    */
   async findOnePublic(id: string): Promise<PublicProductDetailResponseDto> {
-    const createActiveProductQb = () =>
-      this.productRepository
-        .createQueryBuilder('product')
-        .innerJoin('product.category', 'category')
-        .leftJoinAndSelect('product.images', 'image')
-        .where('product.isActive = :isActive', { isActive: true })
-        .andWhere('category.isActive = :categoryActive', { categoryActive: true });
-
-    const product = await createActiveProductQb()
+    const product = await this.createActiveProductQb()
       .andWhere('product.id = :id', { id })
       .orderBy('image.sortOrder', 'ASC')
       .getOne();
@@ -531,7 +531,7 @@ export class ProductsService {
     if (product.productType === ProductType.PLANT) {
       const potsQuery =
         product.size != null
-          ? createActiveProductQb()
+          ? this.createActiveProductQb()
               .andWhere('product.productType = :productType', {
                 productType: ProductType.POT,
               })
@@ -545,7 +545,7 @@ export class ProductsService {
 
       const soilsQuery =
         product.soilType != null
-          ? createActiveProductQb()
+          ? this.createActiveProductQb()
               .andWhere('product.productType = :productType', {
                 productType: ProductType.SOIL_FERTILIZER,
               })
@@ -634,5 +634,44 @@ export class ProductsService {
       recommendedAccessories,
       createdAt: product.createdAt,
     };
+  }
+
+  /**
+   * Gợi ý tối đa 10 cây cảnh phù hợp với điều kiện không gian sống (`POST /api/v1/products/recommend`, `T-112`, `FR-014`, `BR-001`, `BR-010`, `US-10`).
+   */
+  async recommendPlants(dto: RecommendPlantsDto): Promise<RecommendedPlantResponseDto[]> {
+    const qb = this.createActiveProductQb()
+      .andWhere('product.productType = :productType', {
+        productType: ProductType.PLANT,
+      })
+      .andWhere('product.stock > 0');
+    if (dto.hasPets === true) {
+      qb.andWhere('product.isPetFriendly = true');
+    }
+    const candidates = await qb.getMany();
+
+    // Gọi PlantMatchScoringService để chấm điểm
+    const matchingPlants = this.plantMatchScoringService.rankPlants(
+      candidates,
+      dto,
+      RECOMMENDED_PLANTS_LIMIT,
+    );
+
+    return matchingPlants.map((matchingPlant) => ({
+      ...this.toPublicListItemDto(matchingPlant.plant),
+      wateringIntervalDays: matchingPlant.plant.wateringIntervalDays,
+      matchScore: matchingPlant.matchScore,
+      reasons: matchingPlant.reasons,
+      warnings: matchingPlant.warnings,
+    }));
+  }
+
+  private createActiveProductQb() {
+    return this.productRepository
+      .createQueryBuilder('product')
+      .innerJoin('product.category', 'category')
+      .leftJoinAndSelect('product.images', 'image')
+      .where('product.isActive = :isActive', { isActive: true })
+      .andWhere('category.isActive = :categoryActive', { categoryActive: true });
   }
 }

@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
@@ -13,14 +13,14 @@ import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import {
   PublicProductDetailResponseDto,
   PublicProductListItemResponseDto,
+  RecommendedPlantResponseDto,
 } from './dto/product-response.dto';
 import { PublicProductsQueryDto } from './dto/public-products-query.dto';
+import { RecommendPlantsDto } from './dto/recommend-plants.dto';
 import { ProductsService } from './products.service';
 
 /**
- * Public Controller cho sản phẩm (`GET /api/v1/products*`, `T-111`, `FR-012`, `FR-013`, `BR-001`, `BR-011`).
- *
- * Lưu ý: Endpoint `POST /api/v1/products/recommend` (`US-10`) sẽ được bổ sung ở `T-112`.
+ * Public Controller cho sản phẩm (`GET /api/v1/products*`, `POST /api/v1/products/recommend`, `T-111`, `T-112`, `FR-012`..`FR-014`).
  */
 @ApiTags('Products')
 @Controller('products')
@@ -38,6 +38,16 @@ export class ProductsController {
     @Query() query: PublicProductsQueryDto,
   ): Promise<PaginatedResponseData<PublicProductListItemResponseDto>> {
     return this.productsService.findAllPublic(query);
+  }
+
+  @Public()
+  @Post('recommend')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Gợi ý tối đa 10 cây cảnh phù hợp với điều kiện không gian sống' })
+  @ApiOkResponse({ type: RecommendedPlantResponseDto, isArray: true })
+  @ApiBadRequestResponse({ description: 'Dữ liệu đầu vào không hợp lệ (VALIDATION_ERROR)' })
+  recommend(@Body() dto: RecommendPlantsDto): Promise<RecommendedPlantResponseDto[]> {
+    return this.productsService.recommendPlants(dto);
   }
 
   @Public()

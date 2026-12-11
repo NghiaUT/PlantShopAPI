@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { HttpStatus } from '@nestjs/common';
-import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { HTTP_CODE_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
@@ -33,12 +33,18 @@ import { AdjustProductStockDto } from './dto/adjust-product-stock.dto';
 import { AdminProductsQueryDto } from './dto/admin-products-query.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { PublicProductsQueryDto } from './dto/public-products-query.dto';
+import { RecommendPlantsDto } from './dto/recommend-plants.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductImage } from './entities/product-image.entity';
 import { Product } from './entities/product.entity';
-import { ProductSortOption, RECOMMENDED_ACCESSORIES_LIMIT } from './products.constants';
+import {
+  ProductSortOption,
+  RECOMMENDED_ACCESSORIES_LIMIT,
+  RECOMMENDED_PLANTS_LIMIT,
+} from './products.constants';
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
+import { PlantMatchScoringService } from './services/plant-match-scoring.service';
 
 const PRODUCT_ID = '30000000-0000-4000-8000-000000000001';
 const CATEGORY_ID = '20000000-0000-4000-8000-000000000001';
@@ -155,6 +161,7 @@ interface MockProductsDeps {
   dataSource: Partial<DataSource>;
   categoriesService: Partial<CategoriesService>;
   uploadsService: Partial<UploadsService>;
+  plantMatchScoringService: Partial<PlantMatchScoringService>;
 }
 
 function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
@@ -174,18 +181,23 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
     productImageExists: jest.fn().mockResolvedValue(true),
     buildPublicUrl: jest.fn((key: string) => `http://localhost:3000/uploads/${key}`),
   };
+  const defaultPlantMatchScoringService: Partial<PlantMatchScoringService> =
+    new PlantMatchScoringService();
 
   const productRepository = { ...defaultProductRepo, ...overrides.productRepository };
   const productImageRepository = { ...defaultImageRepo, ...overrides.productImageRepository };
   const dataSource = { ...defaultDataSource, ...overrides.dataSource };
   const categoriesService = { ...defaultCategoriesService, ...overrides.categoriesService };
   const uploadsService = { ...defaultUploadsService, ...overrides.uploadsService };
+  const plantMatchScoringService =
+    overrides.plantMatchScoringService ?? defaultPlantMatchScoringService;
 
   const service = new ProductsService(
     productRepository as unknown as Repository<Product>,
     dataSource as unknown as DataSource,
     categoriesService as unknown as CategoriesService,
     uploadsService as unknown as UploadsService,
+    plantMatchScoringService as unknown as PlantMatchScoringService,
   );
 
   return {
@@ -195,6 +207,7 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
     dataSource,
     categoriesService,
     uploadsService,
+    plantMatchScoringService,
   };
 }
 
@@ -1823,6 +1836,227 @@ describe('ProductsModule Public Search, Filter & Detail (T-111)', () => {
 
       expect(await controller.findOne(PRODUCT_ID)).toBe(detail);
       expect(productsService.findOnePublic).toHaveBeenCalledWith(PRODUCT_ID);
+    });
+  });
+});
+
+describe('ProductsModule Recommendations (T-112)', () => {
+  describe('RecommendPlantsDto validation (FR-014)', () => {
+    const pipe = createGlobalValidationPipe();
+
+    it.each([
+      {
+        lightRequirement: LightRequirement.LOW_LIGHT,
+        hasPets: true,
+        wateringIntervalDays: 1,
+      },
+      {
+        lightRequirement: LightRequirement.MEDIUM_LIGHT,
+        hasPets: false,
+        wateringIntervalDays: 15,
+      },
+      {
+        lightRequirement: LightRequirement.BRIGHT_LIGHT,
+        hasPets: true,
+        wateringIntervalDays: 30,
+      },
+    ])(
+      'nên chấp nhận payload hợp lệ (light=$lightRequirement, hasPets=$hasPets, days=$wateringIntervalDays)',
+      async (payload) => {
+        const parsed = (await pipe.transform(payload, {
+          type: 'body',
+          metatype: RecommendPlantsDto,
+        })) as RecommendPlantsDto;
+
+        expect(parsed).toEqual(expect.objectContaining(payload));
+      },
+    );
+
+    it.each([
+      { label: 'thiếu toàn bộ trường', payload: {} },
+      {
+        label: 'lightRequirement sai enum',
+        payload: { lightRequirement: 'FULL_SUN', hasPets: false, wateringIntervalDays: 5 },
+      },
+      {
+        label: 'hasPets là chuỗi "true"',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: 'true',
+          wateringIntervalDays: 5,
+        },
+      },
+      {
+        label: 'hasPets là số 1',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: 1,
+          wateringIntervalDays: 5,
+        },
+      },
+      {
+        label: 'wateringIntervalDays = 0 (< 1)',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: false,
+          wateringIntervalDays: 0,
+        },
+      },
+      {
+        label: 'wateringIntervalDays = -3',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: false,
+          wateringIntervalDays: -3,
+        },
+      },
+      {
+        label: 'wateringIntervalDays = 31 (> 30)',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: false,
+          wateringIntervalDays: 31,
+        },
+      },
+      {
+        label: 'wateringIntervalDays số thực 5.5',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: false,
+          wateringIntervalDays: 5.5,
+        },
+      },
+      {
+        label: 'wateringIntervalDays chuỗi "5"',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: false,
+          wateringIntervalDays: '5',
+        },
+      },
+      {
+        label: 'field ngoài whitelist (stock)',
+        payload: {
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          hasPets: false,
+          wateringIntervalDays: 5,
+          stock: 99,
+        },
+      },
+    ])(
+      'nên từ chối payload không hợp lệ ($label) với 400 VALIDATION_ERROR',
+      async ({ payload }) => {
+        await expectAppError(
+          () => pipe.transform(payload, { type: 'body', metatype: RecommendPlantsDto }),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+      },
+    );
+  });
+
+  describe('ProductsService.recommendPlants (FR-014, BR-001, BR-010)', () => {
+    it('nên truy vấn ứng viên PLANT khả dụng, stock > 0, lọc isPetFriendly = true khi hasPets = true, gọi rankPlants và map đúng DTO', async () => {
+      const candidate = createMockProduct({
+        isPetFriendly: true,
+        images: [
+          createMockProductImage({ id: 'img-2', key: IMAGE_KEY_2, sortOrder: 2 }),
+          createMockProductImage({ id: 'img-0', key: IMAGE_KEY_1, sortOrder: 0 }),
+        ],
+      });
+      const qb = createPublicProductQueryBuilderMock({ getManyResult: [candidate] });
+      const rankPlants = jest.fn().mockReturnValue([
+        {
+          plant: candidate,
+          matchScore: 100,
+          reasons: ['Phù hợp ánh sáng', 'Chu kỳ tưới phù hợp'],
+          warnings: [],
+        },
+      ]);
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+        plantMatchScoringService: { rankPlants } as unknown as PlantMatchScoringService,
+      });
+
+      const dto: RecommendPlantsDto = {
+        lightRequirement: LightRequirement.MEDIUM_LIGHT,
+        hasPets: true,
+        wateringIntervalDays: 5,
+      };
+      const result = await service.recommendPlants(dto);
+
+      expect(qb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
+      expect(qb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
+      expect(qb.where).toHaveBeenCalledWith('product.isActive = :isActive', { isActive: true });
+      expect(qb.andWhere).toHaveBeenCalledWith('category.isActive = :categoryActive', {
+        categoryActive: true,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('product.productType = :productType', {
+        productType: ProductType.PLANT,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('product.stock > 0');
+      expect(qb.andWhere).toHaveBeenCalledWith('product.isPetFriendly = true');
+      expect(rankPlants).toHaveBeenCalledWith([candidate], dto, RECOMMENDED_PLANTS_LIMIT);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toEqual(
+        expect.objectContaining({
+          id: candidate.id,
+          name: candidate.name,
+          wateringIntervalDays: candidate.wateringIntervalDays,
+          thumbnailUrl: `http://localhost:3000/uploads/${IMAGE_KEY_1}`,
+          matchScore: 100,
+          reasons: ['Phù hợp ánh sáng', 'Chu kỳ tưới phù hợp'],
+          warnings: [],
+        }),
+      );
+      expect(result[0]).not.toHaveProperty('isActive');
+      expect(result[0]).not.toHaveProperty('searchText');
+      expect(result[0]).not.toHaveProperty('updatedAt');
+    });
+
+    it('nên không lọc isPetFriendly = true khi hasPets = false và trả về [] khi không có ứng viên', async () => {
+      const qb = createPublicProductQueryBuilderMock({ getManyResult: [] });
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+      });
+
+      const result = await service.recommendPlants({
+        lightRequirement: LightRequirement.LOW_LIGHT,
+        hasPets: false,
+        wateringIntervalDays: 7,
+      });
+
+      expect(qb.andWhere).not.toHaveBeenCalledWith('product.isPetFriendly = true');
+      expect(result).toEqual([]);
+    });
+  });
+
+  describe('ProductsController.recommend metadata & delegation (T-112)', () => {
+    it('nên gắn @Public() và @HttpCode(200) trên POST /products/recommend, không gắn @Roles, và ủy quyền đúng tới ProductsService.recommendPlants', async () => {
+      const recommendDesc = Object.getOwnPropertyDescriptor(
+        ProductsController.prototype,
+        'recommend',
+      );
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, recommendDesc?.value as object)).toBe(true);
+      expect(Reflect.getMetadata(ROLES_KEY, recommendDesc?.value as object)).toBeUndefined();
+      expect(Reflect.getMetadata(HTTP_CODE_METADATA, recommendDesc?.value as object)).toBe(
+        HttpStatus.OK,
+      );
+
+      const expected = [{ id: PRODUCT_ID, matchScore: 100 }];
+      const productsService = {
+        recommendPlants: jest.fn().mockResolvedValue(expected),
+      };
+      const controller = new ProductsController(productsService as unknown as ProductsService);
+      const dto: RecommendPlantsDto = {
+        lightRequirement: LightRequirement.BRIGHT_LIGHT,
+        hasPets: false,
+        wateringIntervalDays: 4,
+      };
+
+      expect(await controller.recommend(dto)).toBe(expected);
+      expect(productsService.recommendPlants).toHaveBeenCalledWith(dto);
     });
   });
 });

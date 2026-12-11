@@ -12,6 +12,8 @@ export const PRODUCT_NAME_MAX_LENGTH = 200;
 export const SCIENTIFIC_NAME_MAX_LENGTH = 200;
 export const TOXICITY_NOTE_MAX_LENGTH = 500;
 export const RECOMMENDED_ACCESSORIES_LIMIT = 4;
+export const RECOMMENDED_PLANTS_LIMIT = 10;
+export const DEFAULT_PET_WARNING_MESSAGE = 'Không an toàn cho thú cưng';
 
 /**
  * Các tùy chọn sắp xếp danh sách sản phẩm công khai (`T-111`, `FR-012`).

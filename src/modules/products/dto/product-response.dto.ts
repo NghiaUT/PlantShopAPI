@@ -323,3 +323,26 @@ export class PublicProductDetailResponseDto {
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: Date;
 }
+
+/**
+ * DTO phần tử gợi ý cây cảnh theo không gian sống (`POST /api/v1/products/recommend`, `T-112`, `FR-014`, `BR-010`, `US-10`).
+ */
+export class RecommendedPlantResponseDto extends PublicProductListItemResponseDto {
+  @ApiProperty({ type: Number, nullable: true, example: 5 })
+  wateringIntervalDays: number | null;
+
+  @ApiProperty({ example: 100, minimum: 1, maximum: 100 })
+  matchScore: number;
+
+  @ApiProperty({
+    type: [String],
+    example: ['Phù hợp ánh sáng', 'Chu kỳ tưới phù hợp'],
+  })
+  reasons: string[];
+
+  @ApiProperty({
+    type: [String],
+    example: [],
+  })
+  warnings: string[];
+}
