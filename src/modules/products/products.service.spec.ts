@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { HttpStatus } from '@nestjs/common';
+import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
@@ -22,6 +23,7 @@ import {
   UserRole,
 } from '../../common/enums/database.enums';
 import { AppException } from '../../common/exceptions/app.exception';
+import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { createGlobalValidationPipe } from '../../common/pipes/validation.pipe';
 import { CategoriesService } from '../categories/categories.service';
 import { type Category } from '../categories/entities/category.entity';
@@ -30,9 +32,12 @@ import { AdminProductsController } from './admin-products.controller';
 import { AdjustProductStockDto } from './dto/adjust-product-stock.dto';
 import { AdminProductsQueryDto } from './dto/admin-products-query.dto';
 import { CreateProductDto } from './dto/create-product.dto';
+import { PublicProductsQueryDto } from './dto/public-products-query.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductImage } from './entities/product-image.entity';
 import { Product } from './entities/product.entity';
+import { ProductSortOption, RECOMMENDED_ACCESSORIES_LIMIT } from './products.constants';
+import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
 
 const PRODUCT_ID = '30000000-0000-4000-8000-000000000001';
@@ -381,7 +386,8 @@ describe('ProductsService (T-110)', () => {
       expect(qb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
       expect(qb.andWhere).not.toHaveBeenCalled();
       expect(qb.orderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
-      expect(qb.addOrderBy).toHaveBeenCalledWith('image.sortOrder', 'ASC');
+      expect(qb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      expect(qb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
       expect(qb.skip).toHaveBeenCalledWith(0);
       expect(qb.take).toHaveBeenCalledWith(20);
       expect(result.meta).toEqual({
@@ -946,5 +952,877 @@ describe('AdminProductsController & auth metadata (T-110)', () => {
     const stockDto: AdjustProductStockDto = { delta: 5 };
     expect(await controller.adjustStock(PRODUCT_ID, stockDto)).toBe(stockRes);
     expect(productsService.adjustStock).toHaveBeenCalledWith(PRODUCT_ID, stockDto);
+  });
+});
+
+interface PublicProductQueryBuilderMock {
+  innerJoin: jest.Mock;
+  leftJoinAndSelect: jest.Mock;
+  where: jest.Mock;
+  andWhere: jest.Mock;
+  orderBy: jest.Mock;
+  addOrderBy: jest.Mock;
+  skip: jest.Mock;
+  take: jest.Mock;
+  limit: jest.Mock;
+  getManyAndCount: jest.Mock;
+  getOne: jest.Mock;
+  getMany: jest.Mock;
+}
+
+function createPublicProductQueryBuilderMock(
+  overrides: {
+    getManyAndCountResult?: [Product[], number];
+    getOneResult?: Product | null;
+    getManyResult?: Product[];
+  } = {},
+): PublicProductQueryBuilderMock {
+  const qb: PublicProductQueryBuilderMock = {
+    innerJoin: jest.fn().mockReturnThis(),
+    leftJoinAndSelect: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
+    skip: jest.fn().mockReturnThis(),
+    take: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    getManyAndCount: jest.fn().mockResolvedValue(overrides.getManyAndCountResult ?? [[], 0]),
+    getOne: jest.fn().mockResolvedValue(overrides.getOneResult ?? null),
+    getMany: jest.fn().mockResolvedValue(overrides.getManyResult ?? []),
+  };
+  return qb;
+}
+
+describe('ProductsModule Public Search, Filter & Detail (T-111)', () => {
+  describe('PublicProductsQueryDto validation & transforms (FR-012, NFR-003)', () => {
+    const pipe = createGlobalValidationPipe();
+
+    it('nên đặt giá trị mặc định page=1, limit=20, sort=newest và undefined cho các filter tùy chọn khi query rỗng', async () => {
+      const parsed = (await pipe.transform(
+        {},
+        { type: 'query', metatype: PublicProductsQueryDto },
+      )) as PublicProductsQueryDto;
+
+      expect(parsed.page).toBe(1);
+      expect(parsed.limit).toBe(20);
+      expect(parsed.sort).toBe(ProductSortOption.NEWEST);
+      expect(parsed.q).toBeUndefined();
+      expect(parsed.categoryId).toBeUndefined();
+      expect(parsed.productType).toBeUndefined();
+      expect(parsed.minPrice).toBeUndefined();
+      expect(parsed.maxPrice).toBeUndefined();
+      expect(parsed.lightRequirement).toBeUndefined();
+      expect(parsed.careLevel).toBeUndefined();
+      expect(parsed.isPetFriendly).toBeUndefined();
+    });
+
+    it('nên parse và trim đầy đủ cả 11 trường hợp lệ trong PublicProductsQueryDto', async () => {
+      const parsed = (await pipe.transform(
+        {
+          q: '  Cây Trầu Bà Lá Xẻ  ',
+          categoryId: CATEGORY_ID,
+          productType: ProductType.PLANT,
+          minPrice: '100000',
+          maxPrice: '500000',
+          lightRequirement: LightRequirement.MEDIUM_LIGHT,
+          careLevel: CareLevel.EASY,
+          isPetFriendly: 'false',
+          sort: ProductSortOption.PRICE_ASC,
+          page: '2',
+          limit: '15',
+        },
+        { type: 'query', metatype: PublicProductsQueryDto },
+      )) as PublicProductsQueryDto;
+
+      expect(parsed.q).toBe('Cây Trầu Bà Lá Xẻ');
+      expect(parsed.categoryId).toBe(CATEGORY_ID);
+      expect(parsed.productType).toBe(ProductType.PLANT);
+      expect(parsed.minPrice).toBe(100_000);
+      expect(parsed.maxPrice).toBe(500_000);
+      expect(parsed.lightRequirement).toBe(LightRequirement.MEDIUM_LIGHT);
+      expect(parsed.careLevel).toBe(CareLevel.EASY);
+      expect(parsed.isPetFriendly).toBe(false);
+      expect(parsed.sort).toBe(ProductSortOption.PRICE_ASC);
+      expect(parsed.page).toBe(2);
+      expect(parsed.limit).toBe(15);
+    });
+
+    it.each([
+      { input: 'true', expected: true, type: 'string' },
+      { input: 'false', expected: false, type: 'string' },
+      { input: true, expected: true, type: 'bool' },
+      { input: false, expected: false, type: 'bool' },
+    ])(
+      'nên parse isPetFriendly=$input (kiểu $type) -> $expected qua @TransformBoolean (NFR-003)',
+      async ({ input, expected }) => {
+        const parsed = (await pipe.transform(
+          { isPetFriendly: input },
+          { type: 'query', metatype: PublicProductsQueryDto },
+        )) as PublicProductsQueryDto;
+
+        expect(parsed.isPetFriendly).toBe(expected);
+      },
+    );
+
+    it.each(['yes', 'no', '1', '0', '', 'TRUE', 'False', 1, 0, ['true', 'false']])(
+      'nên từ chối isPetFriendly=%p với 400 VALIDATION_ERROR',
+      async (invalidValue) => {
+        await expectAppError(
+          () =>
+            pipe.transform(
+              { isPetFriendly: invalidValue },
+              { type: 'query', metatype: PublicProductsQueryDto },
+            ),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+      },
+    );
+
+    it.each(Object.values(ProductType))(
+      'nên chấp nhận productType=%s hợp lệ',
+      async (productType) => {
+        const parsed = (await pipe.transform(
+          { productType },
+          { type: 'query', metatype: PublicProductsQueryDto },
+        )) as PublicProductsQueryDto;
+
+        expect(parsed.productType).toBe(productType);
+      },
+    );
+
+    it.each(Object.values(LightRequirement))(
+      'nên chấp nhận lightRequirement=%s hợp lệ',
+      async (lightRequirement) => {
+        const parsed = (await pipe.transform(
+          { lightRequirement },
+          { type: 'query', metatype: PublicProductsQueryDto },
+        )) as PublicProductsQueryDto;
+
+        expect(parsed.lightRequirement).toBe(lightRequirement);
+      },
+    );
+
+    it.each(Object.values(CareLevel))('nên chấp nhận careLevel=%s hợp lệ', async (careLevel) => {
+      const parsed = (await pipe.transform(
+        { careLevel },
+        { type: 'query', metatype: PublicProductsQueryDto },
+      )) as PublicProductsQueryDto;
+
+      expect(parsed.careLevel).toBe(careLevel);
+    });
+
+    it.each(Object.values(ProductSortOption))('nên chấp nhận sort=%s hợp lệ', async (sort) => {
+      const parsed = (await pipe.transform(
+        { sort },
+        { type: 'query', metatype: PublicProductsQueryDto },
+      )) as PublicProductsQueryDto;
+
+      expect(parsed.sort).toBe(sort);
+    });
+
+    it.each([
+      { name: 'q rỗng', input: { q: '' }, check: (dto: PublicProductsQueryDto) => dto.q === '' },
+      {
+        name: 'q chỉ có khoảng trắng -> trim thành rỗng',
+        input: { q: '   ' },
+        check: (dto: PublicProductsQueryDto) => dto.q === '',
+      },
+      {
+        name: 'q đúng 200 ký tự',
+        input: { q: 'a'.repeat(200) },
+        check: (dto: PublicProductsQueryDto) => dto.q?.length === 200,
+      },
+      {
+        name: 'q 200 ký tự có khoảng trắng đầu/cuối -> trim còn 200 ký tự',
+        input: { q: `  ${'a'.repeat(200)}  ` },
+        check: (dto: PublicProductsQueryDto) => dto.q?.length === 200,
+      },
+      {
+        name: 'minPrice = "" -> bỏ qua (undefined)',
+        input: { minPrice: '' },
+        check: (dto: PublicProductsQueryDto) => dto.minPrice === undefined,
+      },
+      {
+        name: 'maxPrice = "" -> bỏ qua (undefined)',
+        input: { maxPrice: '' },
+        check: (dto: PublicProductsQueryDto) => dto.maxPrice === undefined,
+      },
+      {
+        name: 'minPrice = "" & maxPrice = "" -> bỏ qua cả hai (undefined)',
+        input: { minPrice: '', maxPrice: '' },
+        check: (dto: PublicProductsQueryDto) =>
+          dto.minPrice === undefined && dto.maxPrice === undefined,
+      },
+      {
+        name: 'minPrice = 1000 & maxPrice = 50000000',
+        input: { minPrice: '1000', maxPrice: '50000000' },
+        check: (dto: PublicProductsQueryDto) =>
+          dto.minPrice === 1000 && dto.maxPrice === 50_000_000,
+      },
+      {
+        name: 'page=1, limit=1 (biên nhỏ nhất)',
+        input: { page: '1', limit: '1' },
+        check: (dto: PublicProductsQueryDto) => dto.page === 1 && dto.limit === 1,
+      },
+      {
+        name: 'page=10, limit=50 (biên lớn nhất)',
+        input: { page: '10', limit: '50' },
+        check: (dto: PublicProductsQueryDto) => dto.page === 10 && dto.limit === 50,
+      },
+    ])('nên chấp nhận giá trị biên hợp lệ: $name', async ({ input, check }) => {
+      const parsed = (await pipe.transform(input, {
+        type: 'query',
+        metatype: PublicProductsQueryDto,
+      })) as PublicProductsQueryDto;
+
+      expect(check(parsed)).toBe(true);
+    });
+
+    it.each([
+      { label: 'q vượt 200 ký tự', payload: { q: 'a'.repeat(201) } },
+      { label: 'q không phải string (number)', payload: { q: 123 } },
+      { label: 'q dạng mảng (trùng query key)', payload: { q: ['cay', 'chau'] } },
+      { label: 'categoryId không phải UUID', payload: { categoryId: 'not-a-uuid' } },
+      { label: 'categoryId quá ngắn', payload: { categoryId: '123' } },
+      { label: 'categoryId rỗng', payload: { categoryId: '' } },
+      { label: 'productType sai enum FLOWER', payload: { productType: 'FLOWER' } },
+      { label: 'productType chữ thường', payload: { productType: 'plant' } },
+      { label: 'productType rỗng', payload: { productType: '' } },
+      { label: 'lightRequirement sai enum', payload: { lightRequirement: 'HIGH_LIGHT' } },
+      { label: 'lightRequirement chữ thường', payload: { lightRequirement: 'low_light' } },
+      { label: 'lightRequirement rỗng', payload: { lightRequirement: '' } },
+      { label: 'careLevel sai enum', payload: { careLevel: 'EXPERT' } },
+      { label: 'careLevel chữ thường', payload: { careLevel: 'easy' } },
+      { label: 'careLevel rỗng', payload: { careLevel: '' } },
+      { label: 'sort sai enum', payload: { sort: 'oldest' } },
+      { label: 'sort viết hoa', payload: { sort: 'NEWEST' } },
+      { label: 'sort rỗng', payload: { sort: '' } },
+      { label: 'minPrice = -1', payload: { minPrice: '-1' } },
+      { label: 'minPrice = -50000', payload: { minPrice: '-50000' } },
+      { label: 'minPrice = 0 (< PRODUCT_PRICE_MIN)', payload: { minPrice: '0' } },
+      { label: 'minPrice = 999 (< PRODUCT_PRICE_MIN)', payload: { minPrice: '999' } },
+      { label: 'minPrice = 50000001 (> PRODUCT_PRICE_MAX)', payload: { minPrice: '50000001' } },
+      { label: 'minPrice vượt int4 (9999999999)', payload: { minPrice: '9999999999' } },
+      { label: 'minPrice số thực', payload: { minPrice: '100.5' } },
+      { label: 'minPrice chuỗi chữ', payload: { minPrice: 'abc' } },
+      { label: 'minPrice NaN', payload: { minPrice: 'NaN' } },
+      { label: 'minPrice Infinity', payload: { minPrice: 'Infinity' } },
+      { label: 'minPrice mảng', payload: { minPrice: ['1000', '2000'] } },
+      { label: 'maxPrice = -1', payload: { maxPrice: '-1' } },
+      { label: 'maxPrice = 0 (< PRODUCT_PRICE_MIN)', payload: { maxPrice: '0' } },
+      { label: 'maxPrice = 999 (< PRODUCT_PRICE_MIN)', payload: { maxPrice: '999' } },
+      { label: 'maxPrice = 50000001 (> PRODUCT_PRICE_MAX)', payload: { maxPrice: '50000001' } },
+      { label: 'maxPrice vượt int4 (9999999999)', payload: { maxPrice: '9999999999' } },
+      { label: 'maxPrice số thực', payload: { maxPrice: '250000.75' } },
+      { label: 'maxPrice chuỗi chữ', payload: { maxPrice: 'xyz' } },
+      { label: 'maxPrice Infinity', payload: { maxPrice: 'Infinity' } },
+      { label: 'page = 0', payload: { page: '0' } },
+      { label: 'page = -1', payload: { page: '-1' } },
+      { label: 'page số thực', payload: { page: '1.5' } },
+      { label: 'page chuỗi chữ', payload: { page: 'abc' } },
+      { label: 'limit = 0', payload: { limit: '0' } },
+      { label: 'limit = -5', payload: { limit: '-5' } },
+      { label: 'limit = 51 (> MAX_LIMIT)', payload: { limit: '51' } },
+      { label: 'limit số thực', payload: { limit: '10.5' } },
+      { label: 'limit chuỗi chữ', payload: { limit: 'abc' } },
+      { label: 'field ngoài whitelist: isActive', payload: { isActive: 'false' } },
+      { label: 'field ngoài whitelist: stock', payload: { stock: '5' } },
+      { label: 'field ngoài whitelist: hasPets', payload: { hasPets: 'true' } },
+      { label: 'field ngoài whitelist: unknownField', payload: { unknownField: 'x' } },
+    ])(
+      'nên từ chối payload không hợp lệ ($label) với 400 VALIDATION_ERROR',
+      async ({ payload }) => {
+        const error = await expectAppError(
+          () => pipe.transform(payload, { type: 'query', metatype: PublicProductsQueryDto }),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+        expect(Array.isArray(error.details)).toBe(true);
+      },
+    );
+  });
+
+  describe('ProductsService.findAllPublic (FR-012, BR-001, NFR-011)', () => {
+    it('nên luôn lọc sản phẩm khả dụng (BR-001), join images và tính đúng meta phân trang', async () => {
+      const qb = createPublicProductQueryBuilderMock({
+        getManyAndCountResult: [[createMockProduct()], 21],
+      });
+      const { service, productRepository } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+      });
+
+      const result = await service.findAllPublic({
+        page: 2,
+        limit: 10,
+        sort: ProductSortOption.NEWEST,
+      });
+
+      expect(productRepository.createQueryBuilder).toHaveBeenCalledWith('product');
+      expect(qb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
+      expect(qb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
+      expect(qb.where).toHaveBeenCalledWith('product.isActive = true');
+      expect(qb.andWhere).toHaveBeenCalledWith('category.isActive = true');
+      expect(qb.orderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
+      expect(qb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      expect(qb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      expect(qb.skip).toHaveBeenCalledWith(10);
+      expect(qb.take).toHaveBeenCalledWith(10);
+      expect(result.meta).toEqual({
+        page: 2,
+        limit: 10,
+        totalItems: 21,
+        totalPages: 3,
+      });
+      expect(result.data).toHaveLength(1);
+    });
+
+    it('nên trả meta totalPages=0 và data=[] khi không có sản phẩm phù hợp', async () => {
+      const qb = createPublicProductQueryBuilderMock({ getManyAndCountResult: [[], 0] });
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+      });
+
+      const result = await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+      });
+
+      expect(result).toEqual({
+        data: [],
+        meta: { page: 1, limit: 20, totalItems: 0, totalPages: 0 },
+      });
+    });
+
+    it('nên ném 400 VALIDATION_ERROR (details field minPrice) khi minPrice > maxPrice mà không query DB', async () => {
+      const createQueryBuilder = jest.fn();
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder },
+      });
+
+      const error = await expectAppError(
+        () =>
+          service.findAllPublic({
+            page: 1,
+            limit: 20,
+            sort: ProductSortOption.NEWEST,
+            minPrice: 500_000,
+            maxPrice: 100_000,
+          }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+
+      expect(createQueryBuilder).not.toHaveBeenCalled();
+      expect(error.details).toEqual([{ field: 'minPrice', message: expect.any(String) as string }]);
+    });
+
+    it('nên cho phép minPrice === maxPrice, minPrice = 0 và maxPrice = 0', async () => {
+      const qbEqual = createPublicProductQueryBuilderMock();
+      const qbZeroMin = createPublicProductQueryBuilderMock();
+      const qbZeroMax = createPublicProductQueryBuilderMock();
+      const { service } = createProductsService({
+        productRepository: {
+          createQueryBuilder: jest
+            .fn()
+            .mockReturnValueOnce(qbEqual)
+            .mockReturnValueOnce(qbZeroMin)
+            .mockReturnValueOnce(qbZeroMax),
+        },
+      });
+
+      await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+        minPrice: 250_000,
+        maxPrice: 250_000,
+      });
+      expect(qbEqual.andWhere).toHaveBeenCalledWith('product.price >= :minPrice', {
+        minPrice: 250_000,
+      });
+      expect(qbEqual.andWhere).toHaveBeenCalledWith('product.price <= :maxPrice', {
+        maxPrice: 250_000,
+      });
+
+      await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+        minPrice: 0,
+      });
+      expect(qbZeroMin.andWhere).toHaveBeenCalledWith('product.price >= :minPrice', {
+        minPrice: 0,
+      });
+
+      await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+        maxPrice: 0,
+      });
+      expect(qbZeroMax.andWhere).toHaveBeenCalledWith('product.price <= :maxPrice', {
+        maxPrice: 0,
+      });
+    });
+
+    it('nên tìm kiếm q không dấu (đ -> d), escape %, _, \\ với ILIKE ESCAPE, và bỏ qua q chỉ gồm khoảng trắng', async () => {
+      const qbWithQ = createPublicProductQueryBuilderMock();
+      const qbBlankQ = createPublicProductQueryBuilderMock();
+      const { service } = createProductsService({
+        productRepository: {
+          createQueryBuilder: jest.fn().mockReturnValueOnce(qbWithQ).mockReturnValueOnce(qbBlankQ),
+        },
+      });
+
+      await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+        q: '  Đất_trồng 50%\\cao cấp  ',
+      });
+      expect(qbWithQ.andWhere).toHaveBeenCalledWith("product.searchText ILIKE :q ESCAPE '\\'", {
+        q: '%dat\\_trong 50\\%\\\\cao cap%',
+      });
+
+      await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+        q: '   ',
+      });
+      expect(qbBlankQ.andWhere).not.toHaveBeenCalledWith(
+        "product.searchText ILIKE :q ESCAPE '\\'",
+        expect.anything(),
+      );
+    });
+
+    it('nên áp dụng bộ lọc categoryId và productType khi được truyền', async () => {
+      const qb = createPublicProductQueryBuilderMock();
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+      });
+
+      await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+        categoryId: CATEGORY_ID,
+        productType: ProductType.POT,
+      });
+
+      expect(qb.andWhere).toHaveBeenCalledWith('product.categoryId = :categoryId', {
+        categoryId: CATEGORY_ID,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('product.productType = :productType', {
+        productType: ProductType.POT,
+      });
+    });
+
+    it.each([
+      {
+        name: 'chỉ có lightRequirement',
+        filter: { lightRequirement: LightRequirement.LOW_LIGHT },
+        expectedCalls: [
+          ['product.productType = :plantType', { plantType: ProductType.PLANT }],
+          [
+            'product.lightRequirement = :lightRequirement',
+            { lightRequirement: LightRequirement.LOW_LIGHT },
+          ],
+        ],
+      },
+      {
+        name: 'chỉ có careLevel',
+        filter: { careLevel: CareLevel.HARD },
+        expectedCalls: [
+          ['product.productType = :plantType', { plantType: ProductType.PLANT }],
+          ['product.careLevel = :careLevel', { careLevel: CareLevel.HARD }],
+        ],
+      },
+      {
+        name: 'chỉ có isPetFriendly = true',
+        filter: { isPetFriendly: true },
+        expectedCalls: [
+          ['product.productType = :plantType', { plantType: ProductType.PLANT }],
+          ['product.isPetFriendly = :isPetFriendly', { isPetFriendly: true }],
+        ],
+      },
+      {
+        name: 'chỉ có isPetFriendly = false (falsy vẫn lọc)',
+        filter: { isPetFriendly: false },
+        expectedCalls: [
+          ['product.productType = :plantType', { plantType: ProductType.PLANT }],
+          ['product.isPetFriendly = :isPetFriendly', { isPetFriendly: false }],
+        ],
+      },
+      {
+        name: 'kết hợp cả 3 bộ lọc chăm sóc',
+        filter: {
+          lightRequirement: LightRequirement.BRIGHT_LIGHT,
+          careLevel: CareLevel.MEDIUM,
+          isPetFriendly: true,
+        },
+        expectedCalls: [
+          ['product.productType = :plantType', { plantType: ProductType.PLANT }],
+          [
+            'product.lightRequirement = :lightRequirement',
+            { lightRequirement: LightRequirement.BRIGHT_LIGHT },
+          ],
+          ['product.careLevel = :careLevel', { careLevel: CareLevel.MEDIUM }],
+          ['product.isPetFriendly = :isPetFriendly', { isPetFriendly: true }],
+        ],
+      },
+      {
+        name: 'productType=POT kèm isPetFriendly=true vẫn giữ cả 2 điều kiện để trả rỗng',
+        filter: { productType: ProductType.POT, isPetFriendly: true },
+        expectedCalls: [
+          ['product.productType = :productType', { productType: ProductType.POT }],
+          ['product.productType = :plantType', { plantType: ProductType.PLANT }],
+          ['product.isPetFriendly = :isPetFriendly', { isPetFriendly: true }],
+        ],
+      },
+    ])(
+      'nên ép productType = PLANT khi có bộ lọc chăm sóc ($name)',
+      async ({ filter, expectedCalls }) => {
+        const qb = createPublicProductQueryBuilderMock();
+        const { service } = createProductsService({
+          productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+        });
+
+        await service.findAllPublic({
+          page: 1,
+          limit: 20,
+          sort: ProductSortOption.NEWEST,
+          ...filter,
+        });
+
+        for (const [clause, params] of expectedCalls) {
+          expect(qb.andWhere).toHaveBeenCalledWith(clause, params);
+        }
+      },
+    );
+
+    it.each([
+      {
+        sort: ProductSortOption.NEWEST,
+        expectedOrderBy: ['product.createdAt', 'DESC'],
+        expectedAddOrderBy: [] as Array<[string, 'ASC' | 'DESC']>,
+      },
+      {
+        sort: ProductSortOption.PRICE_ASC,
+        expectedOrderBy: ['product.price', 'ASC'],
+        expectedAddOrderBy: [['product.createdAt', 'DESC']] as Array<[string, 'ASC' | 'DESC']>,
+      },
+      {
+        sort: ProductSortOption.PRICE_DESC,
+        expectedOrderBy: ['product.price', 'DESC'],
+        expectedAddOrderBy: [['product.createdAt', 'DESC']] as Array<[string, 'ASC' | 'DESC']>,
+      },
+      {
+        sort: ProductSortOption.RATING_DESC,
+        expectedOrderBy: ['product.avgRating', 'DESC'],
+        expectedAddOrderBy: [['product.createdAt', 'DESC']] as Array<[string, 'ASC' | 'DESC']>,
+      },
+    ])(
+      'nên sắp xếp đúng theo sort=$sort và không orderBy cột bảng con image.sortOrder',
+      async ({ sort, expectedOrderBy, expectedAddOrderBy }) => {
+        const qb = createPublicProductQueryBuilderMock();
+        const { service } = createProductsService({
+          productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+        });
+
+        await service.findAllPublic({ page: 1, limit: 20, sort });
+
+        expect(qb.orderBy).toHaveBeenCalledWith(...expectedOrderBy);
+        for (const call of expectedAddOrderBy) {
+          expect(qb.addOrderBy).toHaveBeenCalledWith(...call);
+        }
+        expect(qb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+        expect(qb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      },
+    );
+
+    it('nên dùng mặc định newest (createdAt DESC) khi sort bị bỏ trống', async () => {
+      const qb = createPublicProductQueryBuilderMock();
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+      });
+
+      await service.findAllPublic({ page: 1, limit: 20 } as PublicProductsQueryDto);
+
+      expect(qb.orderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
+    });
+
+    it('nên trả thumbnailUrl từ ảnh có sortOrder nhỏ nhất (hoặc null) và ẩn searchText/isActive/updatedAt', async () => {
+      const productWithUnsortedImages = createMockProduct({
+        images: [
+          createMockProductImage({ id: 'img-2', key: IMAGE_KEY_2, sortOrder: 2 }),
+          createMockProductImage({ id: 'img-0', key: IMAGE_KEY_1, sortOrder: 0 }),
+          createMockProductImage({
+            id: 'img-1',
+            key: 'products/770e8400-e29b-41d4-a716-446655440002.webp',
+            sortOrder: 1,
+          }),
+        ],
+      });
+      const productWithoutImages = createMockProduct({
+        id: '30000000-0000-4000-8000-000000000002',
+        images: [],
+      });
+      const qb = createPublicProductQueryBuilderMock({
+        getManyAndCountResult: [[productWithUnsortedImages, productWithoutImages], 2],
+      });
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+      });
+
+      const result = await service.findAllPublic({
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+      });
+
+      expect(result.data[0].thumbnailUrl).toBe(`http://localhost:3000/uploads/${IMAGE_KEY_1}`);
+      expect(result.data[1].thumbnailUrl).toBeNull();
+      expect(result.data[0]).not.toHaveProperty('isActive');
+      expect(result.data[0]).not.toHaveProperty('searchText');
+      expect(result.data[0]).not.toHaveProperty('updatedAt');
+    });
+  });
+
+  describe('ProductsService.findOnePublic (FR-013, BR-001, BR-011)', () => {
+    it('nên lọc theo sản phẩm khả dụng (BR-001) và ném 404 NOT_FOUND khi không tìm thấy hoặc bị ẩn', async () => {
+      const mainQb = createPublicProductQueryBuilderMock({ getOneResult: null });
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(mainQb) },
+      });
+
+      await expectAppError(
+        () => service.findOnePublic(PRODUCT_ID),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+
+      expect(mainQb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
+      expect(mainQb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
+      expect(mainQb.where).toHaveBeenCalledWith('product.isActive = :isActive', { isActive: true });
+      expect(mainQb.andWhere).toHaveBeenCalledWith('category.isActive = :categoryActive', {
+        categoryActive: true,
+      });
+      expect(mainQb.andWhere).toHaveBeenCalledWith('product.id = :id', { id: PRODUCT_ID });
+    });
+
+    it('nên trả chi tiết PLANT với images sắp xếp theo sortOrder ASC và recommendedAccessories (tối đa 4 POT + 4 SOIL, stock > 0, không gợi ý MEDICINE, không nhúng reviews)', async () => {
+      const plant = createMockProduct({
+        productType: ProductType.PLANT,
+        size: ProductSize.MEDIUM,
+        soilType: SoilType.WELL_DRAINING,
+        images: [
+          createMockProductImage({ id: 'img-2', key: IMAGE_KEY_2, sortOrder: 2 }),
+          createMockProductImage({ id: 'img-0', key: IMAGE_KEY_1, sortOrder: 0 }),
+        ],
+      });
+      const potItem = createMockProduct({
+        id: '30000000-0000-4000-8000-000000000010',
+        productType: ProductType.POT,
+        size: ProductSize.MEDIUM,
+        soilType: null,
+        lightRequirement: null,
+        careLevel: null,
+        isPetFriendly: null,
+        stock: 5,
+      });
+      const soilItem = createMockProduct({
+        id: '30000000-0000-4000-8000-000000000011',
+        productType: ProductType.SOIL_FERTILIZER,
+        size: null,
+        soilType: SoilType.WELL_DRAINING,
+        lightRequirement: null,
+        careLevel: null,
+        isPetFriendly: null,
+        stock: 8,
+      });
+
+      const mainQb = createPublicProductQueryBuilderMock({ getOneResult: plant });
+      const potsQb = createPublicProductQueryBuilderMock({ getManyResult: [potItem] });
+      const soilsQb = createPublicProductQueryBuilderMock({ getManyResult: [soilItem] });
+      const createQueryBuilder = jest
+        .fn()
+        .mockReturnValueOnce(mainQb)
+        .mockReturnValueOnce(potsQb)
+        .mockReturnValueOnce(soilsQb);
+
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder },
+      });
+
+      const result = await service.findOnePublic(PRODUCT_ID);
+
+      expect(createQueryBuilder).toHaveBeenCalledTimes(3);
+
+      expect(potsQb.where).toHaveBeenCalledWith('product.isActive = :isActive', { isActive: true });
+      expect(potsQb.andWhere).toHaveBeenCalledWith('category.isActive = :categoryActive', {
+        categoryActive: true,
+      });
+      expect(potsQb.andWhere).toHaveBeenCalledWith('product.productType = :productType', {
+        productType: ProductType.POT,
+      });
+      expect(potsQb.andWhere).toHaveBeenCalledWith('product.size = :size', {
+        size: ProductSize.MEDIUM,
+      });
+      expect(potsQb.andWhere).toHaveBeenCalledWith('product.stock > 0');
+      expect(potsQb.orderBy).toHaveBeenCalledWith('product.avgRating', 'DESC');
+      expect(potsQb.addOrderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
+      expect(potsQb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      expect(potsQb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      expect(potsQb.take).toHaveBeenCalledWith(RECOMMENDED_ACCESSORIES_LIMIT);
+      expect(potsQb.limit).not.toHaveBeenCalled();
+
+      expect(soilsQb.where).toHaveBeenCalledWith('product.isActive = :isActive', {
+        isActive: true,
+      });
+      expect(soilsQb.andWhere).toHaveBeenCalledWith('category.isActive = :categoryActive', {
+        categoryActive: true,
+      });
+      expect(soilsQb.andWhere).toHaveBeenCalledWith('product.productType = :productType', {
+        productType: ProductType.SOIL_FERTILIZER,
+      });
+      expect(soilsQb.andWhere).toHaveBeenCalledWith('product.soilType = :soilType', {
+        soilType: SoilType.WELL_DRAINING,
+      });
+      expect(soilsQb.andWhere).toHaveBeenCalledWith('product.stock > 0');
+      expect(soilsQb.orderBy).toHaveBeenCalledWith('product.avgRating', 'DESC');
+      expect(soilsQb.addOrderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
+      expect(soilsQb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      expect(soilsQb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
+      expect(soilsQb.take).toHaveBeenCalledWith(RECOMMENDED_ACCESSORIES_LIMIT);
+      expect(soilsQb.limit).not.toHaveBeenCalled();
+
+      expect(potsQb.andWhere).not.toHaveBeenCalledWith('product.productType = :productType', {
+        productType: ProductType.MEDICINE,
+      });
+      expect(soilsQb.andWhere).not.toHaveBeenCalledWith('product.productType = :productType', {
+        productType: ProductType.MEDICINE,
+      });
+
+      expect(result.images.map((img) => img.sortOrder)).toEqual([0, 2]);
+      expect(result.images[0].url).toBe(`http://localhost:3000/uploads/${IMAGE_KEY_1}`);
+      expect(result.recommendedAccessories.pots).toHaveLength(1);
+      expect(result.recommendedAccessories.pots[0].id).toBe(potItem.id);
+      expect(result.recommendedAccessories.soils).toHaveLength(1);
+      expect(result.recommendedAccessories.soils[0].id).toBe(soilItem.id);
+      expect(result).not.toHaveProperty('reviews');
+      expect(result).not.toHaveProperty('isActive');
+      expect(result).not.toHaveProperty('searchText');
+      expect(result).not.toHaveProperty('updatedAt');
+    });
+
+    it('nên bỏ qua query phụ kiện tương ứng khi PLANT có size = null hoặc soilType = null', async () => {
+      const plantNoSize = createMockProduct({
+        productType: ProductType.PLANT,
+        size: null,
+        soilType: SoilType.STANDARD,
+      });
+      const soilItem = createMockProduct({
+        id: '30000000-0000-4000-8000-000000000012',
+        productType: ProductType.SOIL_FERTILIZER,
+      });
+      const qb1 = createPublicProductQueryBuilderMock({ getOneResult: plantNoSize });
+      const soilsQb = createPublicProductQueryBuilderMock({ getManyResult: [soilItem] });
+      const createQb1 = jest.fn().mockReturnValueOnce(qb1).mockReturnValueOnce(soilsQb);
+
+      const { service: service1 } = createProductsService({
+        productRepository: { createQueryBuilder: createQb1 },
+      });
+      const res1 = await service1.findOnePublic(PRODUCT_ID);
+      expect(createQb1).toHaveBeenCalledTimes(2);
+      expect(res1.recommendedAccessories.pots).toEqual([]);
+      expect(res1.recommendedAccessories.soils).toHaveLength(1);
+
+      const plantNoSoil = createMockProduct({
+        productType: ProductType.PLANT,
+        size: ProductSize.SMALL,
+        soilType: null,
+      });
+      const potItem = createMockProduct({
+        id: '30000000-0000-4000-8000-000000000013',
+        productType: ProductType.POT,
+      });
+      const qb2 = createPublicProductQueryBuilderMock({ getOneResult: plantNoSoil });
+      const potsQb = createPublicProductQueryBuilderMock({ getManyResult: [potItem] });
+      const createQb2 = jest.fn().mockReturnValueOnce(qb2).mockReturnValueOnce(potsQb);
+
+      const { service: service2 } = createProductsService({
+        productRepository: { createQueryBuilder: createQb2 },
+      });
+      const res2 = await service2.findOnePublic(PRODUCT_ID);
+      expect(createQb2).toHaveBeenCalledTimes(2);
+      expect(res2.recommendedAccessories.pots).toHaveLength(1);
+      expect(res2.recommendedAccessories.soils).toEqual([]);
+    });
+
+    it.each([ProductType.POT, ProductType.SOIL_FERTILIZER, ProductType.MEDICINE])(
+      'nên trả recommendedAccessories: { pots: [], soils: [] } và chỉ query 1 lần khi productType=%s',
+      async (productType) => {
+        const nonPlant = createMockProduct({
+          productType,
+          images: undefined as unknown as ProductImage[],
+        });
+        const mainQb = createPublicProductQueryBuilderMock({ getOneResult: nonPlant });
+        const createQueryBuilder = jest.fn().mockReturnValue(mainQb);
+        const { service } = createProductsService({
+          productRepository: { createQueryBuilder },
+        });
+
+        const result = await service.findOnePublic(PRODUCT_ID);
+
+        expect(createQueryBuilder).toHaveBeenCalledTimes(1);
+        expect(result.images).toEqual([]);
+        expect(result.recommendedAccessories).toEqual({ pots: [], soils: [] });
+      },
+    );
+  });
+
+  describe('ProductsController metadata & delegation (T-111)', () => {
+    it('nên gắn @Public() trên cả 2 routes (không lặp ở class), không gắn @Roles, dùng AppParseUUIDPipe cho :id và ủy quyền đúng tới ProductsService', async () => {
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, ProductsController)).toBeUndefined();
+      expect(Reflect.getMetadata(ROLES_KEY, ProductsController)).toBeUndefined();
+
+      const findAllDesc = Object.getOwnPropertyDescriptor(ProductsController.prototype, 'findAll');
+      const findOneDesc = Object.getOwnPropertyDescriptor(ProductsController.prototype, 'findOne');
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, findAllDesc?.value as object)).toBe(true);
+      expect(Reflect.getMetadata(ROLES_KEY, findAllDesc?.value as object)).toBeUndefined();
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, findOneDesc?.value as object)).toBe(true);
+      expect(Reflect.getMetadata(ROLES_KEY, findOneDesc?.value as object)).toBeUndefined();
+
+      const routeArgs = Reflect.getMetadata(
+        ROUTE_ARGS_METADATA,
+        ProductsController,
+        'findOne',
+      ) as Record<string, { pipes?: unknown[] }>;
+      const paramPipes = Object.values(routeArgs).flatMap((arg) => arg.pipes ?? []);
+      expect(paramPipes).toContain(AppParseUUIDPipe);
+
+      const paginated = { data: [], meta: { page: 1, limit: 20, totalItems: 0, totalPages: 0 } };
+      const detail = { id: PRODUCT_ID };
+      const productsService = {
+        findAllPublic: jest.fn().mockResolvedValue(paginated),
+        findOnePublic: jest.fn().mockResolvedValue(detail),
+      };
+      const controller = new ProductsController(productsService as unknown as ProductsService);
+
+      const query: PublicProductsQueryDto = {
+        page: 1,
+        limit: 20,
+        sort: ProductSortOption.NEWEST,
+      };
+      expect(await controller.findAll(query)).toBe(paginated);
+      expect(productsService.findAllPublic).toHaveBeenCalledWith(query);
+
+      expect(await controller.findOne(PRODUCT_ID)).toBe(detail);
+      expect(productsService.findOnePublic).toHaveBeenCalledWith(PRODUCT_ID);
+    });
   });
 });

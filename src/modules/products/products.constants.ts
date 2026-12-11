@@ -11,3 +11,14 @@ export const CARE_TIPS_MAX_ITEMS = 20;
 export const PRODUCT_NAME_MAX_LENGTH = 200;
 export const SCIENTIFIC_NAME_MAX_LENGTH = 200;
 export const TOXICITY_NOTE_MAX_LENGTH = 500;
+export const RECOMMENDED_ACCESSORIES_LIMIT = 4;
+
+/**
+ * Các tùy chọn sắp xếp danh sách sản phẩm công khai (`T-111`, `FR-012`).
+ */
+export enum ProductSortOption {
+  NEWEST = 'newest',
+  PRICE_ASC = 'price_asc',
+  PRICE_DESC = 'price_desc',
+  RATING_DESC = 'rating_desc',
+}

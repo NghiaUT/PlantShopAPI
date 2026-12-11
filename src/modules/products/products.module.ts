@@ -5,6 +5,7 @@ import { UploadsModule } from '../uploads/uploads.module';
 import { AdminProductsController } from './admin-products.controller';
 import { ProductImage } from './entities/product-image.entity';
 import { Product } from './entities/product.entity';
+import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
 
 /**
@@ -12,7 +13,7 @@ import { ProductsService } from './products.service';
  */
 @Module({
   imports: [TypeOrmModule.forFeature([Product, ProductImage]), CategoriesModule, UploadsModule],
-  controllers: [AdminProductsController],
+  controllers: [ProductsController, AdminProductsController],
   providers: [ProductsService],
   exports: [ProductsService],
 })

@@ -11,7 +11,11 @@ import {
   AdjustProductStockResponseDto,
   AdminProductListItemResponseDto,
   AdminProductResponseDto,
+  PublicProductDetailResponseDto,
+  PublicProductListItemResponseDto,
+  RecommendedAccessoriesResponseDto,
 } from './dto/product-response.dto';
+import { PublicProductsQueryDto } from './dto/public-products-query.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductImage } from './entities/product-image.entity';
 import { Product } from './entities/product.entity';
@@ -27,13 +31,11 @@ import {
   validateAndNormalizeUpdateAttributes,
 } from './utils/product-attributes.util';
 import { isForeignKeyViolation } from '../../common/utils/postgres-errors.util';
+import { ProductType } from '../../common/enums/database.enums';
+import { ProductSortOption, RECOMMENDED_ACCESSORIES_LIMIT } from './products.constants';
 
 /**
- * Service quản lý sản phẩm & tồn kho cho Admin (`T-110`, `FR-015`, `BR-009`, `NFR-007`, `NFR-009`, `NFR-011`).
- *
- * Lưu ý phạm vi:
- * - Các luồng Public (`GET /products`, `GET /products/:id`, `POST /products/recommend`) sẽ mở rộng ở `T-111` và `T-112`.
- * - Không có xóa cứng sản phẩm (Out-of-Scope V1); ẩn sản phẩm bằng `isActive = false`.
+ * Service quản lý sản phẩm & tồn kho.
  */
 @Injectable()
 export class ProductsService {
@@ -79,7 +81,6 @@ export class ProductsService {
     // Phân trang và sorting
     queryBuilder
       .orderBy('product.createdAt', 'DESC')
-      .addOrderBy('image.sortOrder', 'ASC')
       .skip((page - 1) * limit)
       .take(limit);
 
@@ -377,6 +378,261 @@ export class ProductsService {
       images: imageResponseDto,
       createdAt: product.createdAt,
       updatedAt: product.updatedAt,
+    };
+  }
+
+  /**
+   * Tìm kiếm & lọc danh sách sản phẩm khả dụng cho khách (`GET /api/v1/products`, `T-111`, `FR-012`, `BR-001`, `NFR-003`, `NFR-011`).
+   */
+  async findAllPublic(
+    query: PublicProductsQueryDto,
+  ): Promise<PaginatedResponseData<PublicProductListItemResponseDto>> {
+    const {
+      q,
+      categoryId,
+      productType,
+      minPrice,
+      maxPrice,
+      lightRequirement,
+      careLevel,
+      isPetFriendly,
+      sort,
+      page,
+      limit,
+    } = query;
+
+    if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        errorCode: ERROR_CODES.VALIDATION_ERROR,
+        message: 'minPrice must be less than or equal to maxPrice',
+        details: [
+          { field: 'minPrice', message: 'minPrice must be less than or equal to maxPrice' },
+        ],
+      });
+    }
+
+    const qb = this.productRepository
+      .createQueryBuilder('product')
+      .innerJoin('product.category', 'category')
+      .leftJoinAndSelect('product.images', 'image')
+      .where('product.isActive = true')
+      .andWhere('category.isActive = true');
+
+    if (categoryId !== undefined) {
+      qb.andWhere('product.categoryId = :categoryId', { categoryId });
+    }
+
+    if (productType !== undefined) {
+      qb.andWhere('product.productType = :productType', { productType });
+    }
+
+    if (minPrice !== undefined) {
+      qb.andWhere('product.price >= :minPrice', { minPrice });
+    }
+
+    if (maxPrice !== undefined) {
+      qb.andWhere('product.price <= :maxPrice', { maxPrice });
+    }
+
+    if (q !== undefined) {
+      const normalizedQuery = normalizeVietnameseText(q);
+
+      if (normalizedQuery) {
+        const escapedQuery = escapeIlikePattern(normalizedQuery);
+
+        qb.andWhere(`product.searchText ILIKE :q ESCAPE '\\'`, {
+          q: `%${escapedQuery}%`,
+        });
+      }
+    }
+
+    // Nếu có bất kỳ trường thuộc tính nào không undefined, thêm vào và kiểm tra sau
+    if (lightRequirement !== undefined || careLevel !== undefined || isPetFriendly !== undefined) {
+      qb.andWhere('product.productType = :plantType', { plantType: ProductType.PLANT });
+
+      if (lightRequirement !== undefined) {
+        qb.andWhere('product.lightRequirement = :lightRequirement', { lightRequirement });
+      }
+
+      if (careLevel !== undefined) {
+        qb.andWhere('product.careLevel = :careLevel', { careLevel });
+      }
+
+      if (isPetFriendly !== undefined) {
+        qb.andWhere('product.isPetFriendly = :isPetFriendly', { isPetFriendly });
+      }
+    }
+
+    // Sắp xếp theo thứ tự sort
+    switch (sort) {
+      case ProductSortOption.PRICE_ASC: {
+        qb.orderBy('product.price', 'ASC').addOrderBy('product.createdAt', 'DESC');
+        break;
+      }
+      case ProductSortOption.PRICE_DESC: {
+        qb.orderBy('product.price', 'DESC').addOrderBy('product.createdAt', 'DESC');
+        break;
+      }
+      case ProductSortOption.RATING_DESC: {
+        qb.orderBy('product.avgRating', 'DESC').addOrderBy('product.createdAt', 'DESC');
+        break;
+      }
+      case ProductSortOption.NEWEST:
+      default: {
+        qb.orderBy('product.createdAt', 'DESC');
+        break;
+      }
+    }
+
+    const [products, totalProducts] = await qb
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+    return {
+      data: products.map((product) => this.toPublicListItemDto(product)),
+      meta: {
+        totalItems: totalProducts,
+        totalPages: Math.ceil(totalProducts / limit),
+        page,
+        limit,
+      },
+    };
+  }
+
+  /**
+   * Xem chi tiết sản phẩm khả dụng kèm gợi ý phụ kiện đi kèm (`GET /api/v1/products/:id`, `T-111`, `FR-013`, `BR-001`, `BR-011`, `US-12`).
+   */
+  async findOnePublic(id: string): Promise<PublicProductDetailResponseDto> {
+    const createActiveProductQb = () =>
+      this.productRepository
+        .createQueryBuilder('product')
+        .innerJoin('product.category', 'category')
+        .leftJoinAndSelect('product.images', 'image')
+        .where('product.isActive = :isActive', { isActive: true })
+        .andWhere('category.isActive = :categoryActive', { categoryActive: true });
+
+    const product = await createActiveProductQb()
+      .andWhere('product.id = :id', { id })
+      .orderBy('image.sortOrder', 'ASC')
+      .getOne();
+
+    if (!product) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        errorCode: ERROR_CODES.NOT_FOUND,
+        message: `Product #${id} can not be found`,
+      });
+    }
+
+    let pots: Product[] = [];
+    let soils: Product[] = [];
+
+    if (product.productType === ProductType.PLANT) {
+      const potsQuery =
+        product.size != null
+          ? createActiveProductQb()
+              .andWhere('product.productType = :productType', {
+                productType: ProductType.POT,
+              })
+              .andWhere('product.size = :size', { size: product.size })
+              .andWhere('product.stock > 0')
+              .orderBy('product.avgRating', 'DESC')
+              .addOrderBy('product.createdAt', 'DESC')
+              .take(RECOMMENDED_ACCESSORIES_LIMIT)
+              .getMany()
+          : Promise.resolve<Product[]>([]);
+
+      const soilsQuery =
+        product.soilType != null
+          ? createActiveProductQb()
+              .andWhere('product.productType = :productType', {
+                productType: ProductType.SOIL_FERTILIZER,
+              })
+              .andWhere('product.soilType = :soilType', {
+                soilType: product.soilType,
+              })
+              .andWhere('product.stock > 0')
+              .orderBy('product.avgRating', 'DESC')
+              .addOrderBy('product.createdAt', 'DESC')
+              .take(RECOMMENDED_ACCESSORIES_LIMIT)
+              .getMany()
+          : Promise.resolve<Product[]>([]);
+
+      [pots, soils] = await Promise.all([potsQuery, soilsQuery]);
+    }
+
+    return this.toPublicDetailDto(product, {
+      pots: pots.map((pot) => this.toPublicListItemDto(pot)),
+      soils: soils.map((soil) => this.toPublicListItemDto(soil)),
+    });
+  }
+
+  /**
+   * Ánh xạ `Product` entity sang DTO phần tử danh sách công khai (`T-111`).
+   */
+  toPublicListItemDto(product: Product): PublicProductListItemResponseDto {
+    const thumbnailKey = (product.images ?? []).reduce<ProductImage | undefined>(
+      (min, img) => (!min || img.sortOrder < min.sortOrder ? img : min),
+      undefined,
+    )?.key;
+
+    return {
+      id: product.id,
+      categoryId: product.categoryId,
+      name: product.name,
+      scientificName: product.scientificName,
+      productType: product.productType,
+      price: product.price,
+      stock: product.stock,
+      size: product.size,
+      soilType: product.soilType,
+      lightRequirement: product.lightRequirement,
+      careLevel: product.careLevel,
+      isPetFriendly: product.isPetFriendly,
+      avgRating: product.avgRating,
+      ratingCount: product.ratingCount,
+      thumbnailUrl: thumbnailKey ? this.uploadsService.buildPublicUrl(thumbnailKey) : null,
+      createdAt: product.createdAt,
+    };
+  }
+
+  /**
+   * Ánh xạ `Product` entity sang DTO chi tiết công khai (`T-111`).
+   */
+  toPublicDetailDto(
+    product: Product,
+    recommendedAccessories: RecommendedAccessoriesResponseDto,
+  ): PublicProductDetailResponseDto {
+    return {
+      id: product.id,
+      categoryId: product.categoryId,
+      name: product.name,
+      scientificName: product.scientificName,
+      description: product.description,
+      productType: product.productType,
+      price: product.price,
+      stock: product.stock,
+      size: product.size,
+      soilType: product.soilType,
+      lightRequirement: product.lightRequirement,
+      wateringIntervalDays: product.wateringIntervalDays,
+      careLevel: product.careLevel,
+      isPetFriendly: product.isPetFriendly,
+      toxicityNote: product.toxicityNote,
+      careTips: product.careTips,
+      avgRating: product.avgRating,
+      ratingCount: product.ratingCount,
+      images: [...(product.images ?? [])]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((image) => ({
+          id: image.id,
+          key: image.key,
+          url: this.uploadsService.buildPublicUrl(image.key),
+          sortOrder: image.sortOrder,
+        })),
+      recommendedAccessories,
+      createdAt: product.createdAt,
     };
   }
 }
