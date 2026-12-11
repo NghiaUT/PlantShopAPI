@@ -118,7 +118,7 @@ describe('CategoriesModule Metadata & DTOs (T-108)', () => {
       expect(validateSync(nameDto)).toHaveLength(0);
     });
 
-    it('nên báo lỗi khi name toàn khoảng trắng, vượt 100 ký tự hoặc isActive không phải boolean', () => {
+    it('nên báo lỗi khi name toàn khoảng trắng, vượt 100 ký tự, isActive không phải boolean hoặc gửi null', () => {
       const blankName = plainToInstance(UpdateCategoryDto, { name: '   ' });
       expect(validateSync(blankName).length).toBeGreaterThan(0);
 
@@ -127,6 +127,12 @@ describe('CategoriesModule Metadata & DTOs (T-108)', () => {
 
       const invalidBoolean = plainToInstance(UpdateCategoryDto, { isActive: 'false' });
       expect(validateSync(invalidBoolean).length).toBeGreaterThan(0);
+
+      const nullName = plainToInstance(UpdateCategoryDto, { name: null });
+      expect(validateSync(nullName).length).toBeGreaterThan(0);
+
+      const nullIsActive = plainToInstance(UpdateCategoryDto, { isActive: null });
+      expect(validateSync(nullIsActive).length).toBeGreaterThan(0);
     });
   });
 });
