@@ -64,7 +64,9 @@ export class PublicProductsQueryDto extends PaginationQueryDto {
     maximum: PRODUCT_PRICE_MAX,
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => (value === '' ? undefined : Number(value)))
+  @Transform(({ value }: { value: unknown }) =>
+    value === '' || value === undefined ? undefined : Number(value),
+  )
   @IsInt()
   @Min(PRODUCT_PRICE_MIN)
   @Max(PRODUCT_PRICE_MAX)
@@ -78,7 +80,9 @@ export class PublicProductsQueryDto extends PaginationQueryDto {
     maximum: PRODUCT_PRICE_MAX,
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => (value === '' ? undefined : Number(value)))
+  @Transform(({ value }: { value: unknown }) =>
+    value === '' || value === undefined ? undefined : Number(value),
+  )
   @IsInt()
   @Min(PRODUCT_PRICE_MIN)
   @Max(PRODUCT_PRICE_MAX)

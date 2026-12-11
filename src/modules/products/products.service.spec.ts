@@ -38,6 +38,9 @@ import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductImage } from './entities/product-image.entity';
 import { Product } from './entities/product.entity';
 import {
+  CARE_TIP_MAX_LENGTH,
+  LARGEST_DELTA_THRESHOLD,
+  PRODUCT_DESCRIPTION_MAX_LENGTH,
   ProductSortOption,
   RECOMMENDED_ACCESSORIES_LIMIT,
   RECOMMENDED_PLANTS_LIMIT,
@@ -283,9 +286,19 @@ describe('ProductsModule Metadata & DTOs (T-110)', () => {
         ERROR_CODES.VALIDATION_ERROR,
       );
 
+      const trimmedTips = (await pipe.transform(
+        createValidCreatePlantPayload({
+          description: 'a'.repeat(PRODUCT_DESCRIPTION_MAX_LENGTH),
+          careTips: ['  Lau lá hàng tuần  ', 'a'.repeat(CARE_TIP_MAX_LENGTH)],
+        }),
+        { type: 'body', metatype: CreateProductDto },
+      )) as CreateProductDto;
+      expect(trimmedTips.careTips).toEqual(['Lau lá hàng tuần', 'a'.repeat(CARE_TIP_MAX_LENGTH)]);
+
       for (const invalidOverride of [
         { price: 999 },
         { price: 50_000_001 },
+        { description: 'a'.repeat(PRODUCT_DESCRIPTION_MAX_LENGTH + 1) },
         { imageKeys: [] },
         { imageKeys: [IMAGE_KEY_1, IMAGE_KEY_1] },
         {
@@ -296,6 +309,8 @@ describe('ProductsModule Metadata & DTOs (T-110)', () => {
         },
         { wateringIntervalDays: 0 },
         { wateringIntervalDays: 31 },
+        { careTips: ['   '] },
+        { careTips: ['a'.repeat(CARE_TIP_MAX_LENGTH + 1)] },
         { careTips: Array.from({ length: 21 }, (_, idx) => `Tip ${idx}`) },
       ]) {
         await expectAppError(
@@ -354,13 +369,26 @@ describe('ProductsModule Metadata & DTOs (T-110)', () => {
       expect(validateSync(nullableMatrixDto)).toHaveLength(0);
     });
 
-    it('nên từ chối delta = 0 hoặc số thực ở AdjustProductStockDto', async () => {
+    it('nên từ chối delta = 0, số thực hoặc vượt ngưỡng LARGEST_DELTA_THRESHOLD ở AdjustProductStockDto', async () => {
       const validPositive = plainToInstance(AdjustProductStockDto, { delta: 5 });
       const validNegative = plainToInstance(AdjustProductStockDto, { delta: -3 });
+      const validMax = plainToInstance(AdjustProductStockDto, { delta: LARGEST_DELTA_THRESHOLD });
+      const validMin = plainToInstance(AdjustProductStockDto, {
+        delta: -LARGEST_DELTA_THRESHOLD,
+      });
       expect(validateSync(validPositive)).toHaveLength(0);
       expect(validateSync(validNegative)).toHaveLength(0);
+      expect(validateSync(validMax)).toHaveLength(0);
+      expect(validateSync(validMin)).toHaveLength(0);
 
-      for (const delta of [0, 1.5, '5']) {
+      for (const delta of [
+        0,
+        1.5,
+        '5',
+        LARGEST_DELTA_THRESHOLD + 1,
+        -LARGEST_DELTA_THRESHOLD - 1,
+        3_000_000_000,
+      ]) {
         await expectAppError(
           () => pipe.transform({ delta }, { type: 'body', metatype: AdjustProductStockDto }),
           HttpStatus.BAD_REQUEST,
@@ -810,6 +838,23 @@ describe('ProductsService (T-110)', () => {
       expect(result.images.map((i) => i.key)).toEqual([IMAGE_KEY_2]);
     });
 
+    it('nên trả về findOneAdmin và không mở transaction khi update không thay đổi trường nào ({})', async () => {
+      const existing = createMockProduct();
+      const findOne = jest.fn().mockResolvedValueOnce(existing).mockResolvedValueOnce(existing);
+      const transaction = jest.fn();
+
+      const { service } = createProductsService({
+        productRepository: { findOne },
+        dataSource: { transaction },
+      });
+
+      const result = await service.update(PRODUCT_ID, {});
+
+      expect(transaction).not.toHaveBeenCalled();
+      expect(findOne).toHaveBeenCalledTimes(2);
+      expect(result.id).toBe(PRODUCT_ID);
+    });
+
     it('nên ném 404 NOT_FOUND khi PostgreSQL trả mã lỗi FK 23503 lúc cập nhật sản phẩm', async () => {
       const pgFkError = new QueryFailedError(
         'UPDATE',
@@ -1169,6 +1214,12 @@ describe('ProductsModule Public Search, Filter & Detail (T-111)', () => {
           dto.minPrice === undefined && dto.maxPrice === undefined,
       },
       {
+        name: 'minPrice = undefined & maxPrice = undefined -> giữ nguyên undefined',
+        input: { minPrice: undefined, maxPrice: undefined },
+        check: (dto: PublicProductsQueryDto) =>
+          dto.minPrice === undefined && dto.maxPrice === undefined,
+      },
+      {
         name: 'minPrice = 1000 & maxPrice = 50000000',
         input: { minPrice: '1000', maxPrice: '50000000' },
         check: (dto: PublicProductsQueryDto) =>
@@ -1275,9 +1326,12 @@ describe('ProductsModule Public Search, Filter & Detail (T-111)', () => {
       expect(productRepository.createQueryBuilder).toHaveBeenCalledWith('product');
       expect(qb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
       expect(qb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
-      expect(qb.where).toHaveBeenCalledWith('product.isActive = true');
-      expect(qb.andWhere).toHaveBeenCalledWith('category.isActive = true');
+      expect(qb.where).toHaveBeenCalledWith('product.isActive = :isActive', { isActive: true });
+      expect(qb.andWhere).toHaveBeenCalledWith('category.isActive = :categoryActive', {
+        categoryActive: true,
+      });
       expect(qb.orderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
+      expect(qb.addOrderBy).toHaveBeenCalledWith('product.id', 'ASC');
       expect(qb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
       expect(qb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
       expect(qb.skip).toHaveBeenCalledWith(10);
@@ -1688,6 +1742,7 @@ describe('ProductsModule Public Search, Filter & Detail (T-111)', () => {
       expect(potsQb.andWhere).toHaveBeenCalledWith('product.stock > 0');
       expect(potsQb.orderBy).toHaveBeenCalledWith('product.avgRating', 'DESC');
       expect(potsQb.addOrderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
+      expect(potsQb.addOrderBy).toHaveBeenCalledWith('product.id', 'ASC');
       expect(potsQb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
       expect(potsQb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
       expect(potsQb.take).toHaveBeenCalledWith(RECOMMENDED_ACCESSORIES_LIMIT);
@@ -1708,6 +1763,7 @@ describe('ProductsModule Public Search, Filter & Detail (T-111)', () => {
       expect(soilsQb.andWhere).toHaveBeenCalledWith('product.stock > 0');
       expect(soilsQb.orderBy).toHaveBeenCalledWith('product.avgRating', 'DESC');
       expect(soilsQb.addOrderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
+      expect(soilsQb.addOrderBy).toHaveBeenCalledWith('product.id', 'ASC');
       expect(soilsQb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
       expect(soilsQb.addOrderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
       expect(soilsQb.take).toHaveBeenCalledWith(RECOMMENDED_ACCESSORIES_LIMIT);

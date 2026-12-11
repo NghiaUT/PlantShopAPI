@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Repository, SelectQueryBuilder } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { CategoriesService } from '../categories/categories.service';
 import { UploadsService } from '../uploads/uploads.service';
@@ -11,6 +11,7 @@ import {
   AdjustProductStockResponseDto,
   AdminProductListItemResponseDto,
   AdminProductResponseDto,
+  ProductImageResponseDto,
   PublicProductDetailResponseDto,
   PublicProductListItemResponseDto,
   RecommendedAccessoriesResponseDto,
@@ -74,17 +75,7 @@ export class ProductsService {
 
     if (categoryId) queryBuilder.andWhere('product.categoryId = :categoryId', { categoryId });
 
-    if (q) {
-      const normalizedQuery = normalizeVietnameseText(q);
-
-      if (normalizedQuery) {
-        const escapedQuery = escapeIlikePattern(normalizedQuery);
-
-        queryBuilder.andWhere(`product.searchText ILIKE :q ESCAPE '\\'`, {
-          q: `%${escapedQuery}%`,
-        });
-      }
-    }
+    this.applySearchFilter(q, queryBuilder);
 
     // Phân trang và sorting
     queryBuilder
@@ -142,16 +133,7 @@ export class ProductsService {
     // Kiểm tra tất cả ảnh có nằm trên volume chưa
     // Chưa có cơ chế roll-back xóa tất cả file ảnh mồ côi
     // Sẽ thêm vào ở các phase sau
-    const imageExists = await Promise.all(
-      dto.imageKeys.map((key) => this.uploadsService.productImageExists(key)),
-    );
-
-    if (imageExists.some((exists) => !exists))
-      throw new AppException({
-        statusCode: HttpStatus.BAD_REQUEST,
-        errorCode: ERROR_CODES.INVALID_IMAGE_KEY,
-        message: 'One or more image keys are invalid',
-      });
+    await this.assertImageKeysExist(dto.imageKeys);
 
     const searchText = buildProductSearchText(dto.name, normalizedAttrs.scientificName);
 
@@ -220,16 +202,7 @@ export class ProductsService {
     }
 
     if (dto.imageKeys !== undefined) {
-      const imageExists = await Promise.all(
-        dto.imageKeys.map((key) => this.uploadsService.productImageExists(key)),
-      );
-
-      if (imageExists.some((exists) => !exists))
-        throw new AppException({
-          statusCode: HttpStatus.BAD_REQUEST,
-          errorCode: ERROR_CODES.INVALID_IMAGE_KEY,
-          message: 'One or more image keys are invalid',
-        });
+      await this.assertImageKeysExist(dto.imageKeys);
     }
 
     const updatePayload: Partial<Product> = { ...normalizedAttrs };
@@ -246,6 +219,10 @@ export class ProductsService {
           ? normalizedAttrs.scientificName
           : product.scientificName;
       updatePayload.searchText = buildProductSearchText(nextName, nextScientificName);
+    }
+
+    if (Object.keys(updatePayload).length === 0 && dto.imageKeys === undefined) {
+      return this.findOneAdmin(id);
     }
 
     try {
@@ -323,12 +300,6 @@ export class ProductsService {
    * Ánh xạ `Product` entity sang DTO phần tử danh sách cho Admin (`T-110`).
    */
   toAdminListItemDto(product: Product): AdminProductListItemResponseDto {
-    // Sort danh sách ảnh lấy ảnh có sort order nhỏ nhất
-    const thumbnail = (product.images ?? []).reduce<ProductImage | undefined>(
-      (min, img) => (!min || img.sortOrder < min.sortOrder ? img : min),
-      undefined,
-    );
-    const thumbnailKey = thumbnail?.key;
     return {
       id: product.id,
       categoryId: product.categoryId,
@@ -345,7 +316,7 @@ export class ProductsService {
       isPetFriendly: product.isPetFriendly,
       avgRating: product.avgRating,
       ratingCount: product.ratingCount,
-      thumbnailUrl: thumbnailKey ? this.uploadsService.buildPublicUrl(thumbnailKey) : null,
+      thumbnailUrl: this.pickThumbnailAndCreateUrl(product),
       createdAt: product.createdAt,
       updatedAt: product.updatedAt,
     };
@@ -355,14 +326,6 @@ export class ProductsService {
    * Ánh xạ `Product` entity sang DTO chi tiết cho Admin (`T-110`).
    */
   toAdminDetailDto(product: Product): AdminProductResponseDto {
-    const imageResponseDto = [...(product.images ?? [])]
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((productImage) => ({
-        id: productImage.id,
-        key: productImage.key,
-        url: this.uploadsService.buildPublicUrl(productImage.key),
-        sortOrder: productImage.sortOrder,
-      }));
     return {
       id: product.id,
       categoryId: product.categoryId,
@@ -383,7 +346,7 @@ export class ProductsService {
       careTips: product.careTips,
       avgRating: product.avgRating,
       ratingCount: product.ratingCount,
-      images: imageResponseDto,
+      images: this.mapProductImages(product),
       createdAt: product.createdAt,
       updatedAt: product.updatedAt,
     };
@@ -420,12 +383,7 @@ export class ProductsService {
       });
     }
 
-    const qb = this.productRepository
-      .createQueryBuilder('product')
-      .innerJoin('product.category', 'category')
-      .leftJoinAndSelect('product.images', 'image')
-      .where('product.isActive = true')
-      .andWhere('category.isActive = true');
+    const qb = this.createActiveProductQb();
 
     if (categoryId !== undefined) {
       qb.andWhere('product.categoryId = :categoryId', { categoryId });
@@ -443,17 +401,7 @@ export class ProductsService {
       qb.andWhere('product.price <= :maxPrice', { maxPrice });
     }
 
-    if (q !== undefined) {
-      const normalizedQuery = normalizeVietnameseText(q);
-
-      if (normalizedQuery) {
-        const escapedQuery = escapeIlikePattern(normalizedQuery);
-
-        qb.andWhere(`product.searchText ILIKE :q ESCAPE '\\'`, {
-          q: `%${escapedQuery}%`,
-        });
-      }
-    }
+    this.applySearchFilter(q, qb);
 
     // Nếu có bất kỳ trường thuộc tính nào không undefined, thêm vào và kiểm tra sau
     if (lightRequirement !== undefined || careLevel !== undefined || isPetFriendly !== undefined) {
@@ -494,6 +442,7 @@ export class ProductsService {
     }
 
     const [products, totalProducts] = await qb
+      .addOrderBy('product.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -539,6 +488,7 @@ export class ProductsService {
               .andWhere('product.stock > 0')
               .orderBy('product.avgRating', 'DESC')
               .addOrderBy('product.createdAt', 'DESC')
+              .addOrderBy('product.id', 'ASC')
               .take(RECOMMENDED_ACCESSORIES_LIMIT)
               .getMany()
           : Promise.resolve<Product[]>([]);
@@ -555,6 +505,7 @@ export class ProductsService {
               .andWhere('product.stock > 0')
               .orderBy('product.avgRating', 'DESC')
               .addOrderBy('product.createdAt', 'DESC')
+              .addOrderBy('product.id', 'ASC')
               .take(RECOMMENDED_ACCESSORIES_LIMIT)
               .getMany()
           : Promise.resolve<Product[]>([]);
@@ -572,11 +523,6 @@ export class ProductsService {
    * Ánh xạ `Product` entity sang DTO phần tử danh sách công khai (`T-111`).
    */
   toPublicListItemDto(product: Product): PublicProductListItemResponseDto {
-    const thumbnailKey = (product.images ?? []).reduce<ProductImage | undefined>(
-      (min, img) => (!min || img.sortOrder < min.sortOrder ? img : min),
-      undefined,
-    )?.key;
-
     return {
       id: product.id,
       categoryId: product.categoryId,
@@ -592,7 +538,7 @@ export class ProductsService {
       isPetFriendly: product.isPetFriendly,
       avgRating: product.avgRating,
       ratingCount: product.ratingCount,
-      thumbnailUrl: thumbnailKey ? this.uploadsService.buildPublicUrl(thumbnailKey) : null,
+      thumbnailUrl: this.pickThumbnailAndCreateUrl(product),
       createdAt: product.createdAt,
     };
   }
@@ -623,14 +569,7 @@ export class ProductsService {
       careTips: product.careTips,
       avgRating: product.avgRating,
       ratingCount: product.ratingCount,
-      images: [...(product.images ?? [])]
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map((image) => ({
-          id: image.id,
-          key: image.key,
-          url: this.uploadsService.buildPublicUrl(image.key),
-          sortOrder: image.sortOrder,
-        })),
+      images: this.mapProductImages(product),
       recommendedAccessories,
       createdAt: product.createdAt,
     };
@@ -638,6 +577,7 @@ export class ProductsService {
 
   /**
    * Gợi ý tối đa 10 cây cảnh phù hợp với điều kiện không gian sống (`POST /api/v1/products/recommend`, `T-112`, `FR-014`, `BR-001`, `BR-010`, `US-10`).
+   * Với cấu hình và quy mô hiện tại, việc đưa toàn bộ Plant từ DB lên RAM vẫn còn ổn, tạo dư địa cải thiện thêm sau này
    */
   async recommendPlants(dto: RecommendPlantsDto): Promise<RecommendedPlantResponseDto[]> {
     const qb = this.createActiveProductQb()
@@ -666,6 +606,9 @@ export class ProductsService {
     }));
   }
 
+  /**
+   * Helper hỗ trợ tạo queryBuilder cho sản phẩm isActive
+   */
   private createActiveProductQb() {
     return this.productRepository
       .createQueryBuilder('product')
@@ -673,5 +616,70 @@ export class ProductsService {
       .leftJoinAndSelect('product.images', 'image')
       .where('product.isActive = :isActive', { isActive: true })
       .andWhere('category.isActive = :categoryActive', { categoryActive: true });
+  }
+
+  /**
+   * Helper hỗ trợ thêm Search Filter ILIKE cho findAll
+   * @param q query string (tên sản phẩm)
+   * @param qb queryBuilder object để gắn vào
+   */
+  private applySearchFilter(q: string | undefined, qb: SelectQueryBuilder<Product>) {
+    if (q !== undefined) {
+      const normalizedQuery = normalizeVietnameseText(q);
+
+      if (normalizedQuery) {
+        const escapedQuery = escapeIlikePattern(normalizedQuery);
+
+        qb.andWhere(`product.searchText ILIKE :q ESCAPE '\\'`, {
+          q: `%${escapedQuery}%`,
+        });
+      }
+    }
+  }
+
+  /**
+   * Helper hỗ trợ kiểm tra tất cả ảnh trong sản phẩm đều tồn tại
+   * @param imageKeys danh sách key của sản phẩm
+   */
+  private async assertImageKeysExist(imageKeys: string[]) {
+    const imageExists = await Promise.all(
+      imageKeys.map((key) => this.uploadsService.productImageExists(key)),
+    );
+
+    if (imageExists.some((exists) => !exists))
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        errorCode: ERROR_CODES.INVALID_IMAGE_KEY,
+        message: 'One or more image keys are invalid',
+      });
+  }
+
+  /**
+   * Helper lấy ảnh có sortOrder nhỏ nhất làm thumbnail và tạo public url
+   * @param product sản phẩm
+   * @returns string public url hoặc null
+   */
+  private pickThumbnailAndCreateUrl(product: Product): string | null {
+    const thumbnailKey = (product.images ?? []).reduce<ProductImage | undefined>(
+      (min, img) => (!min || img.sortOrder < min.sortOrder ? img : min),
+      undefined,
+    )?.key;
+    return thumbnailKey === undefined ? null : this.uploadsService.buildPublicUrl(thumbnailKey);
+  }
+
+  /**
+   * Helper chuyển đổi ảnh thành các public url
+   * @param product sản phẩm
+   * @returns dto chứa danh sách ảnh
+   */
+  private mapProductImages(product: Product): ProductImageResponseDto[] {
+    return [...(product.images ?? [])]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((image) => ({
+        id: image.id,
+        key: image.key,
+        url: this.uploadsService.buildPublicUrl(image.key),
+        sortOrder: image.sortOrder,
+      }));
   }
 }

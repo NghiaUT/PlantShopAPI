@@ -186,43 +186,43 @@ describe('PlantMatchScoringService (T-112, BR-010)', () => {
         plantDays: 5,
         userDays: 5,
         expectedWateringScore: 40,
-        expectedReason: 'Chu kỳ tưới phù hợp',
+        expectedReason: ['Phù hợp ánh sáng', 'Chu kỳ tưới phù hợp'],
       },
       {
         plantDays: 4,
         userDays: 5,
         expectedWateringScore: 40,
-        expectedReason: 'Chu kỳ tưới phù hợp',
+        expectedReason: ['Phù hợp ánh sáng', 'Chu kỳ tưới phù hợp'],
       },
       {
         plantDays: 6,
         userDays: 5,
         expectedWateringScore: 40,
-        expectedReason: 'Chu kỳ tưới phù hợp',
+        expectedReason: ['Phù hợp ánh sáng', 'Chu kỳ tưới phù hợp'],
       },
       {
         plantDays: 3,
         userDays: 5,
         expectedWateringScore: 20,
-        expectedReason: 'Chu kỳ tưới phù hợp tương đối phù hợp',
+        expectedReason: ['Phù hợp ánh sáng', 'Chu kỳ tưới tương đối phù hợp'],
       },
       {
         plantDays: 8,
         userDays: 5,
         expectedWateringScore: 20,
-        expectedReason: 'Chu kỳ tưới phù hợp tương đối phù hợp',
+        expectedReason: ['Phù hợp ánh sáng', 'Chu kỳ tưới tương đối phù hợp'],
       },
       {
         plantDays: 1,
         userDays: 5,
         expectedWateringScore: 0,
-        expectedReason: 'Không khuyến nghị cho chu kỳ tưới hiện tại',
+        expectedReason: ['Phù hợp ánh sáng', 'Không khuyến nghị cho chu kỳ tưới hiện tại'],
       },
       {
         plantDays: 15,
         userDays: 5,
         expectedWateringScore: 0,
-        expectedReason: 'Không khuyến nghị cho chu kỳ tưới hiện tại',
+        expectedReason: ['Phù hợp ánh sáng', 'Không khuyến nghị cho chu kỳ tưới hiện tại'],
       },
     ])(
       'chu kỳ tưới plant=$plantDays vs user=$userDays -> +$expectedWateringScore điểm',
@@ -239,7 +239,7 @@ describe('PlantMatchScoringService (T-112, BR-010)', () => {
         const result = service.scorePlant(candidate, criteria);
         expect(result).not.toBeNull();
         expect(result?.matchScore).toBe(60 + expectedWateringScore);
-        expect(result?.reasons).toContain(expectedReason);
+        expect(result?.reasons).toEqual(expectedReason);
       },
     );
 
