@@ -9,17 +9,34 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Đang ở Stage 1.5: Products, Search & Recommendations — hoàn tất Admin CRUD & Stock Delta) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Đang ở Stage 1.5: Products, Search & Recommendations — hoàn tất Admin CRUD & Public Search/Filter/Detail) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `10 / 33` (`T-101`..`T-110` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-111`** — Implement `ProductsModule` Public Search, Filter & Detail (+ Phụ kiện `US-12`) |
+| **Tiến độ Implementation Tasks** | `11 / 33` (`T-101`..`T-111` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-112`** — Implement pure service `PlantMatchScoringService` & `POST /products/recommend` |
 | **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-10` |
+| **Cập nhật lần cuối** | `2026-12-11` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-11] — Hoàn thành Task T-111 (`ProductsModule` Public Search, Filter & Detail + Phụ kiện `US-12`)
+- **Task đã xử lý:** `T-111` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/products/products.constants.ts`: bổ sung `RECOMMENDED_ACCESSORIES_LIMIT = 4` và enum `ProductSortOption` (`newest`, `price_asc`, `price_desc`, `rating_desc`).
+  - `src/modules/products/dto/`: tạo `PublicProductsQueryDto` (dùng `@TransformBoolean()` cho `isPetFriendly`, `@TransformString()` cho `q`, validate khoảng `PRODUCT_PRICE_MIN..PRODUCT_PRICE_MAX` và bỏ qua chuỗi rỗng `''` cho `minPrice`/`maxPrice`), bổ sung `PublicProductListItemResponseDto`, `RecommendedAccessoriesResponseDto`, `PublicProductDetailResponseDto` trong `product-response.dto.ts`.
+  - `src/modules/products/products.service.ts`, `products.controller.ts` & `products.module.ts`: triển khai `findAllPublic`, `findOnePublic` (gợi ý song song tối đa 4 `POT` & 4 `SOIL_FERTILIZER` khả dụng có `stock > 0`, trả `{ pots: [], soils: [] }` cho non-`PLANT`), `toPublicListItemDto`, `toPublicDetailDto`; bỏ `.addOrderBy('image.sortOrder', 'ASC')` khỏi các query phân trang `.take()` (`findAllPublic`, `potsQuery`, `soilsQuery`, `findAllAdmin`) để tránh lỗi `SELECT DISTINCT` của TypeORM `0.3.20`; tạo `ProductsController` (`@Public()` + `AppParseUUIDPipe` + Swagger) và đăng ký trong `ProductsModule`.
+  - `src/modules/products/products.service.spec.ts`: bổ sung `115` unit tests cho `T-111` (phủ toàn bộ ma trận DTO `PublicProductsQueryDto`, `findAllPublic`, `findOnePublic`, `recommendedAccessories`, `ProductsController` và kiểm chứng không `orderBy` `image.sortOrder` trên query phân trang).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`11 passed, 11 total` suites; `333 passed, 333 total` tests; `97.69%` Stmts, `97.87%` Lines — đạt ngưỡng `>= 70%`; `modules/products` đạt `99.15%` Stmts / `99.1%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Không thêm `.addOrderBy('image.sortOrder', 'ASC')` vào các TypeORM `SelectQueryBuilder` có `.leftJoinAndSelect` + `.take()`; chọn thumbnail/sắp xếp ảnh ở tầng DTO mapper.
+- **Bước kế tiếp:** Thực hiện **`T-112`** (Implement pure service `PlantMatchScoringService` & `POST /products/recommend`).
 
 ### [2026-12-10] — Hoàn thành Task T-110 (`ProductsModule` Admin CRUD & Stock Delta)
 - **Task đã xử lý:** `T-110` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
