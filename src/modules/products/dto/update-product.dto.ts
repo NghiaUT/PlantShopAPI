@@ -23,7 +23,9 @@ import {
   SoilType,
 } from '../../../common/enums/database.enums';
 import {
+  CARE_TIP_MAX_LENGTH,
   CARE_TIPS_MAX_ITEMS,
+  PRODUCT_DESCRIPTION_MAX_LENGTH,
   PRODUCT_IMAGES_MAX,
   PRODUCT_IMAGES_MIN,
   PRODUCT_NAME_MAX_LENGTH,
@@ -74,6 +76,7 @@ export class UpdateProductDto {
   @IsString()
   @IsNotEmpty()
   @TransformString()
+  @MaxLength(PRODUCT_DESCRIPTION_MAX_LENGTH)
   description?: string;
 
   @ApiPropertyOptional({
@@ -177,7 +180,9 @@ export class UpdateProductDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(CARE_TIPS_MAX_ITEMS)
+  @TransformString()
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
+  @MaxLength(CARE_TIP_MAX_LENGTH, { each: true })
   careTips?: string[] | null;
 }

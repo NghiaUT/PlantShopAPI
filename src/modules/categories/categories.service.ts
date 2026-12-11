@@ -107,7 +107,7 @@ export class CategoriesService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Slug #${id} can not be found`,
+        message: `Category #${id} can not be found`,
       });
 
     if (dto.name !== undefined) {

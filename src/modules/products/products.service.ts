@@ -80,6 +80,7 @@ export class ProductsService {
     // Phân trang và sorting
     queryBuilder
       .orderBy('product.createdAt', 'DESC')
+      .addOrderBy('product.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit);
 
