@@ -9,17 +9,35 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Đang ở Stage 1.5: Products, Search & Recommendations — hoàn tất Admin CRUD & Public Search/Filter/Detail) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.5: Products, Search & Recommendations — chuyển sang Stage 1.6: Orders COD & Admin State Machine) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `11 / 33` (`T-101`..`T-111` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-112`** — Implement pure service `PlantMatchScoringService` & `POST /products/recommend` |
+| **Tiến độ Implementation Tasks** | `12 / 33` (`T-101`..`T-112` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-113`** — Implement pure services `OrderPricingService` & `OrderStateTransitionGuard` |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-11` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-11] — Hoàn thành Task T-112 (Pure Service `PlantMatchScoringService` & `POST /products/recommend`)
+- **Task đã xử lý:** `T-112` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/products/products.constants.ts`: bổ sung `RECOMMENDED_PLANTS_LIMIT = 10` và `DEFAULT_PET_WARNING_MESSAGE = 'Không an toàn cho thú cưng'`.
+  - `src/modules/products/dto/`: tạo `RecommendPlantsDto` (`lightRequirement`, `hasPets`, `wateringIntervalDays` 1..30) và bổ sung `RecommendedPlantResponseDto` (kế thừa `PublicProductListItemResponseDto`, thêm `wateringIntervalDays`, `matchScore`, `reasons`, `warnings`) trong `product-response.dto.ts`.
+  - `src/modules/products/services/plant-match-scoring.service.ts`: tạo pure domain service không inject DB (`scorePlant`, `compareMatches`, `rankPlants`) áp dụng lọc cứng `BR-010`, chấm điểm ánh sáng (`60`/`30`/`0`) + chu kỳ tưới (`40`/`20`/`0`), loại `matchScore === 0`, tie-break `matchScore DESC, avgRating DESC, createdAt DESC`, cắt tối đa `10` cây kèm `reasons` và `warnings`.
+  - `src/modules/products/products.service.ts`, `products.controller.ts` & `products.module.ts`: tách helper `createActiveProductQb()`, triển khai `recommendPlants`, thêm endpoint `@Public() @Post('recommend') @HttpCode(HttpStatus.OK)` đầy đủ Swagger và đăng ký `PlantMatchScoringService` vào `ProductsModule`.
+  - `src/modules/products/services/plant-match-scoring.service.spec.ts` & `src/modules/products/products.service.spec.ts`: bổ sung `35` table-driven unit tests cho `PlantMatchScoringService` (`100%` Stmts/Branches/Funcs/Lines) và `16` unit tests cho `RecommendPlantsDto`, `ProductsService.recommendPlants`, `ProductsController.recommend`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`12 passed, 12 total` suites; `384 passed, 384 total` tests; `97.78%` Stmts, `97.95%` Lines — đạt ngưỡng `>= 70%`; `plant-match-scoring.service.ts` đạt `100%`; `modules/products` đạt `99.2%` Stmts / `99.14%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 1.5 (`T-110`..`T-112`).
+- **Bước kế tiếp:** Thực hiện **`T-113`** (Implement pure services `OrderPricingService` & `OrderStateTransitionGuard`).
 
 ### [2026-12-11] — Hoàn thành Task T-111 (`ProductsModule` Public Search, Filter & Detail + Phụ kiện `US-12`)
 - **Task đã xử lý:** `T-111` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
