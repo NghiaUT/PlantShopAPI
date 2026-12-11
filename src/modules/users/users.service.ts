@@ -1,11 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { User } from './entities/user.entity';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { UserRole } from '../../common/enums/database.enums';
+import { isUniqueKeyViolation } from '../../common/utils/postgres-errors.util';
 
 export interface CreateCustomerInput {
   email: string;
@@ -82,10 +83,7 @@ export class UsersService {
     try {
       return await this.userRepository.save(user);
     } catch (error) {
-      if (
-        error instanceof QueryFailedError &&
-        (error.driverError as { code?: string })?.code === '23505'
-      ) {
+      if (isUniqueKeyViolation(error)) {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.EMAIL_ALREADY_EXISTS,

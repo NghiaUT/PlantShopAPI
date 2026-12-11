@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { CategoriesService } from '../categories/categories.service';
 import { UploadsService } from '../uploads/uploads.service';
@@ -26,6 +26,7 @@ import {
   validateAndNormalizeCreateAttributes,
   validateAndNormalizeUpdateAttributes,
 } from './utils/product-attributes.util';
+import { isForeignKeyViolation } from '../../common/utils/postgres-errors.util';
 
 /**
  * Service quản lý sản phẩm & tồn kho cho Admin (`T-110`, `FR-015`, `BR-009`, `NFR-007`, `NFR-009`, `NFR-011`).
@@ -378,10 +379,4 @@ export class ProductsService {
       updatedAt: product.updatedAt,
     };
   }
-}
-
-function isForeignKeyViolation(error: unknown): boolean {
-  return (
-    error instanceof QueryFailedError && (error.driverError as { code?: string })?.code === '23503'
-  );
 }

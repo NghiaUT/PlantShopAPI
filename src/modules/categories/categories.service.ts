@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   AdminCategoryResponseDto,
   CategoryResponseDto,
@@ -12,6 +12,10 @@ import { Category } from './entities/category.entity';
 import { slugifyVietnamese } from '../../common/utils/vietnamese-text.util';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
+import {
+  isForeignKeyViolation,
+  isUniqueKeyViolation,
+} from '../../common/utils/postgres-errors.util';
 
 /**
  * Service quản lý danh mục sản phẩm (`T-108`, `FR-009`, `FR-010`, `BR-008`).
@@ -81,10 +85,7 @@ export class CategoriesService {
     try {
       await this.categoryRepository.save(savedCategory);
     } catch (error) {
-      if (
-        error instanceof QueryFailedError &&
-        (error.driverError as { code?: string })?.code === '23505'
-      ) {
+      if (isUniqueKeyViolation(error)) {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.CATEGORY_SLUG_EXISTS,
@@ -129,10 +130,7 @@ export class CategoriesService {
     try {
       await this.categoryRepository.save(foundCategory);
     } catch (error) {
-      if (
-        error instanceof QueryFailedError &&
-        (error.driverError as { code?: string })?.code === '23505'
-      ) {
+      if (isUniqueKeyViolation(error)) {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.CATEGORY_SLUG_EXISTS,
@@ -161,10 +159,7 @@ export class CategoriesService {
 
       return { deleted: true };
     } catch (error) {
-      if (
-        error instanceof QueryFailedError &&
-        (error.driverError as { code?: string })?.code === '23503'
-      ) {
+      if (isForeignKeyViolation(error)) {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.CATEGORY_IN_USE,

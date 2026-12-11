@@ -178,7 +178,6 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
 
   const service = new ProductsService(
     productRepository as unknown as Repository<Product>,
-    productImageRepository as unknown as Repository<ProductImage>,
     dataSource as unknown as DataSource,
     categoriesService as unknown as CategoriesService,
     uploadsService as unknown as UploadsService,
