@@ -1,6 +1,6 @@
 /**
- * Tiện ích chuẩn hóa chuỗi tiếng Việt và tạo slug (`T-108`, `BR-008`, `ADR-012`).
- * (Ở `T-111` sẽ bổ sung thêm `escapeIlikePattern` cho truy vấn `ILIKE` sản phẩm.)
+ * Tiện ích chuẩn hóa chuỗi tiếng Việt, tạo slug (`T-108`, `BR-008`, `ADR-012`)
+ * và escape ký tự wildcard cho truy vấn `ILIKE` (`T-110`, `T-111`, `NFR-011`).
  */
 
 /**
@@ -26,4 +26,11 @@ export function slugifyVietnamese(value: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
+}
+
+/**
+ * Escape các ký tự wildcard đặc biệt trong PostgreSQL `ILIKE` (`\`, `%`, `_`) (`T-110`, `NFR-011`, `ADR-012`).
+ */
+export function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
 }

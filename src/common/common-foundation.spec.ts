@@ -11,8 +11,8 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { IsBoolean, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsArray, IsBoolean, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { plainToInstance, Type } from 'class-transformer';
 import { lastValueFrom, of } from 'rxjs';
 import { ERROR_CODES } from './constants/error-codes';
 import {
@@ -21,6 +21,7 @@ import {
   isVnpayIpnPath,
 } from './decorators/bypass-envelope.decorator';
 import { TransformBoolean } from './decorators/transform-boolean.decorator';
+import { TransformString } from './decorators/transform-string.decorator';
 import { PaginationQueryDto } from './dto/pagination-query.dto';
 import { AppException } from './exceptions/app.exception';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
@@ -39,6 +40,18 @@ class BooleanFilterDto {
 class ChildDto {
   @IsString()
   name!: string;
+}
+
+class TrimmedStringDto {
+  @TransformString()
+  @IsOptional()
+  @IsString()
+  label?: unknown;
+
+  @TransformString()
+  @IsOptional()
+  @IsArray()
+  tags?: unknown;
 }
 
 class ParentDto {
@@ -126,13 +139,30 @@ describe('Common Foundation', () => {
       ).rejects.toBeInstanceOf(AppException);
     });
 
-    it('uses non-optional defaults on PaginationQueryDto', async () => {
+    it('uses non-optional defaults and enforces page upper bound on PaginationQueryDto', async () => {
       const result = (await pipe.transform(
         {},
         { type: 'query', metatype: PaginationQueryDto },
       )) as PaginationQueryDto;
       expect(result.page).toBe(1);
       expect(result.limit).toBe(20);
+
+      const maxPage = (await pipe.transform(
+        { page: '100000' },
+        { type: 'query', metatype: PaginationQueryDto },
+      )) as PaginationQueryDto;
+      expect(maxPage.page).toBe(100_000);
+
+      await expect(
+        pipe.transform({ page: '100001' }, { type: 'query', metatype: PaginationQueryDto }),
+      ).rejects.toBeInstanceOf(AppException);
+
+      await expect(
+        pipe.transform(
+          { page: '1000000000000000000' },
+          { type: 'query', metatype: PaginationQueryDto },
+        ),
+      ).rejects.toBeInstanceOf(AppException);
     });
 
     it('formats nested DTO validation errors', async () => {
@@ -147,6 +177,21 @@ describe('Common Foundation', () => {
       await expect(
         pipe.transform({ child: { name: 123 } }, { type: 'body', metatype: ParentDto }),
       ).rejects.toBeInstanceOf(AppException);
+    });
+
+    it('trims strings and string arrays while preserving non-strings with TransformString', () => {
+      expect(plainToInstance(TrimmedStringDto, { label: '  Monstera  ' }).label).toBe('Monstera');
+      expect(plainToInstance(TrimmedStringDto, { label: null }).label).toBeNull();
+      expect(plainToInstance(TrimmedStringDto, { label: 123 }).label).toBe(123);
+      expect(plainToInstance(TrimmedStringDto, {}).label).toBeUndefined();
+      expect(
+        plainToInstance(TrimmedStringDto, { tags: ['  Monstera  ', '  Pothos'] }).tags,
+      ).toEqual(['Monstera', 'Pothos']);
+      expect(plainToInstance(TrimmedStringDto, { tags: ['  a ', 123, null] }).tags).toEqual([
+        'a',
+        123,
+        null,
+      ]);
     });
   });
 
