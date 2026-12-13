@@ -7,20 +7,26 @@
 | 🔴 **Critical** | Sai Acceptance Criteria / business rule; lỗ hổng bảo mật hoặc phân quyền; race condition / thiếu atomic; `format:check`/`lint`/`build`/`test:cov` fail hoặc coverage < 70%; lộ dữ liệu nhạy cảm; vi phạm Hard Guardrail trong `AGENTS.md` mục 4; lọt tính năng Out-of-Scope V1. | ✅ (≥ 5 → dừng) |
 | 🟠 **Threat** | Rủi ro tiềm ẩn, edge case chưa xử lý; sai mã lỗi / HTTP status so với spec; thiếu test cho nhánh quan trọng; thiếu index cần thiết. | ❌ |
 | 🟡 **Minor** | Thiếu Swagger decorator, naming lệch convention, thiếu explicit return type, code trùng lặp, comment sai. | ❌ |
-| ⚪ **Info** | Gợi ý cải thiện không bắt buộc, hoặc nghi vấn chưa đủ bằng chứng. | ❌ |
+| ⚪ **Info** | Gợi ý cải thiện không bắt buộc nhưng có căn cứ cụ thể. | ❌ |
 
 **Quy tắc phân loại:**
-- Có bằng chứng cụ thể (`file:line`, đoạn code, output lệnh) mới được xếp Critical/Threat.
+- **Không có tình huống cụ thể thì không phải lỗi** (mọi mức): mỗi lỗi phải có `file:line` và một tình huống "input/hoàn cảnh X → kết quả sai Y". Nghi vấn chưa kiểm chứng được → ghi vào mục **Không kiểm tra**, không vào sổ lỗi.
 - Phân vân giữa hai mức → chọn mức cao hơn nếu ảnh hưởng tới dữ liệu, tiền, kho, điểm hoặc bảo mật; ngược lại chọn mức thấp hơn.
 - Một nguyên nhân gốc = một lỗi (liệt kê mọi vị trí bị ảnh hưởng trong cùng lỗi).
 
-## 2. Định dạng một dòng lỗi
+## 2. Định dạng một lỗi
 
-| ID | Mức | Góc | Vị trí | Mô tả | Bằng chứng | Dẫn chiếu | Gợi ý fix |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `C-1` | 🔴 | `CONC` | [categories.service.ts:42](file:///...) | ... | `` `đoạn code` `` hoặc trích output | `BR-008`, AC #3 | ... |
+Đánh số **liên tục qua mọi mức** (1, 2, 3...) để người dùng nói được "sửa 1 và 4". Giữ thêm ID theo mức (`C-n` Critical, `T-n` Threat, `M-n` Minor, `I-n` Info) để đếm ngưỡng 5 Critical. Dòng tiêu đề chứa: số thứ tự, ID, nhãn mức, tên lỗi ngắn, vị trí, góc quét, dẫn chiếu. Sau đó 4 phần, mỗi phần 1–2 câu ngắn, viết dễ hiểu (giải thích thuật ngữ lần đầu dùng):
 
-ID theo mức: `C-n` (Critical), `T-n` (Threat), `M-n` (Minor), `I-n` (Info). Link vị trí dùng `file:///` với đường dẫn tuyệt đối và `#Lxx`.
+```markdown
+1. `C-1` 🔴 **Trùng slug khi 2 admin tạo cùng lúc** ([categories.service.ts:42-55](file:///d:/.../categories.service.ts#L42-L55)) · `CONC` · `BR-008`, AC #4
+   - **Đây là gì:** Hàm `create` sinh slug từ tên danh mục rồi lưu vào bảng `categories`.
+   - **Vấn đề:** Hàm kiểm tra slug đã tồn tại rồi mới lưu. Hai request "Cây Nội Thất" gửi cùng lúc đều qua bước kiểm tra; request thứ hai dính lỗi PG `23505` và trả `500` thay vì `409 CATEGORY_SLUG_EXISTS`.
+   - **Cách sửa:** Bỏ bước kiểm tra trước, bắt `QueryFailedError` code `23505` khi `save` và ném `AppException(409, CATEGORY_SLUG_EXISTS)`.
+   - **Nếu bỏ qua:** Client nhận lỗi `500` khó hiểu; log báo lỗi hệ thống giả.
+```
+
+Link vị trí dùng `file:///` với đường dẫn tuyệt đối và `#Lxx`. Bằng chứng (đoạn code/output) đặt trong phần **Vấn đề** khi cần.
 
 ## 3. Mẫu báo cáo Gate (Bước 1 — không khớp, thoát)
 
@@ -63,13 +69,16 @@ ID theo mức: `C-n` (Critical), `T-n` (Threat), `M-n` (Minor), `I-n` (Info). Li
 
 ### 4. Sổ lỗi
 #### 🔴 Critical
-<bảng theo mục 2>
+<các lỗi theo định dạng mục 2, số thứ tự liên tục>
 #### 🟠 Threat
 ...
 #### 🟡 Minor
 ...
 #### ⚪ Info
 ...
+
+### 4b. Không kiểm tra
+- <phần code/file không đọc được, góc chưa quét (nếu dừng sớm), lệnh chưa chạy (vd `test:e2e`), nghi vấn chưa kiểm chứng được>
 
 ### 5. Đề xuất cập nhật `docs/planning/task.md` & `progress.md`
 <!-- 0 Critical -->
@@ -83,6 +92,8 @@ ID theo mức: `C-n` (Critical), `T-n` (Threat), `M-n` (Minor), `I-n` (Info). Li
 - **Checklist fix theo ưu tiên:**
   - [ ] `C-1` ...
   - [ ] `T-1` ...
+
+**Kết luận:** một dòng — ĐẠT, hoặc lỗi nào cần sửa trước.
 
 > Skill không sửa file. Bạn tự áp dụng các cập nhật trên, sửa lỗi rồi chạy lại `validate-current-task`.
 ```
