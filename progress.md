@@ -9,17 +9,34 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Đang triển khai Stage 1.6: Orders COD & Admin State Machine) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.6: Orders COD & Admin State Machine; chuyển sang Stage 1.7: Seed Data, Tests & Nghiệm thu M1) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `14 / 33` (`T-101`..`T-114` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-115`** — Implement `OrdersModule` Admin (`GET /admin/orders*`, `PATCH /admin/orders/:id/status`) |
+| **Tiến độ Implementation Tasks** | `15 / 33` (`T-101`..`T-115` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-116`** — Xây dựng Seed Data idempotent (`npm run seed` + `seed/assets/` + `AUTO_SEED=true`) *(cùng `T-117` đã unblocked)* |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-14` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-14] — Hoàn thành Task T-115 (`OrdersModule` Admin)
+- **Task đã xử lý:** `T-115` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/dto/`: tạo `AdminOrdersQueryDto` (lọc `orderStatus`, `paymentStatus`, `paymentMethod` kế thừa `PaginationQueryDto`) và `UpdateOrderStatusDto` (bắt buộc `cancelReason` khi `status = CANCELLED`, chặn mass assignment `paymentStatus`).
+  - `src/modules/orders/orders.service.ts`: triển khai `findAllAdmin`, `findOneAdmin`, `updateStatusByAdmin` (atomic `UPDATE ... WHERE` theo `OrderStateTransitionGuard` với `affected === 1`, hoàn kho sort `productId ASC` không phát `product.restocked`, `DELIVERED` chuyển COD sang `PAID` & đặt `isPointsAwarded = true`), và tách helper dùng chung `sortItems`, `restoreStockProduct`.
+  - `src/modules/orders/admin-orders.controller.ts` & `orders.module.ts`: tạo `AdminOrdersController` (`@Roles(UserRole.ADMIN)`, `AppParseUUIDPipe`, không gắn `ThrottlerGuard`, đầy đủ Swagger) và đăng ký vào `OrdersModule`.
+  - `src/modules/orders/orders.service.spec.ts`: bổ sung `56` unit tests phủ Admin DTOs, `findAllAdmin`, `findOneAdmin`, `updateStatusByAdmin` (COD/VNPay State Machine, `affected === 0`, hoàn kho, `cancelReason`) và `AdminOrdersController` (`orders.service.ts` & `admin-orders.controller.ts` đạt `100%` Stmts/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`15 passed, 15 total` suites; `687 passed, 687 total` tests; `97.93%` Stmts, `98.17%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (`IT-03` thực hiện ở `T-118`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 1.6 (`T-113`..`T-115`); mở khóa `T-116` (Seed Data) và `T-117` (Unit Tests P1).
+- **Bước kế tiếp:** Thực hiện **`T-116`** (Xây dựng Seed Data idempotent — `npm run seed`, `seed/assets/`, `AUTO_SEED=true`).
 
 ### [2026-12-14] — Hoàn thành Task T-114 (`OrdersModule` Customer COD)
 - **Task đã xử lý:** `T-114` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
