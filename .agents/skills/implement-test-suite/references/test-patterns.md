@@ -123,6 +123,9 @@ expect(Reflect.getMetadata(IS_PUBLIC_KEY, descriptor?.value as object)).toBeUnde
 ### 1. File test đã tạo / cập nhật
 - `src/modules/.../*.spec.ts` *(cập nhật — thay X `it.todo`, thêm Y test cases)*
 - `test/...e2e-spec.ts` *(tạo mới — CHƯA chạy, cần PostgreSQL/Docker)* *(nếu có)*
+- **Context đã tra cứu (Progressive Discovery):**
+  - *Docs:* `<file (section)>` (vd `test-plan.md (2.4)`, `business-rules.md (BR-008)`)
+  - *Code:* `<các file production đã inspect>`
 
 ### 2. Nhóm test case đã bao phủ (theo `test-plan.md`)
 - **Entity / DTO:** ...

@@ -45,6 +45,7 @@ ID theo mức: `C-n` (Critical), `T-n` (Threat), `M-n` (Minor), `I-n` (Info). Li
 ### 1. Tổng quan
 - **Task:** `T-xxx` (nguồn: ...), trạng thái trong `task.md`: `[ ]`
 - **Phạm vi đã review:** <danh sách file/module>
+- **Docs đã tra cứu:** <danh sách ngắn `file (section)` đã đọc theo các góc đã quét>
 - **Góc đã quét:** `AC` ✅, `SEC` ✅, `CONC` ✅, ... (số vòng: n)
 - **Kết luận:** 🔴 x · 🟠 y · 🟡 z · ⚪ w → **ĐẠT / CHƯA ĐẠT**
 

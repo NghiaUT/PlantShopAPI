@@ -15,6 +15,8 @@ description: >-
 Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện tại, chạy kiểm chứng compile/test, săn lỗi logic theo nhiều vòng quét, xếp hạng mức độ và đề xuất cập nhật `progress.md` / `docs/planning/task.md`.
 
 > **Nguồn chuẩn (theo `AGENTS.md`):** `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > mã nguồn hiện tại. Code lệch tài liệu là lỗi của code, trừ khi tài liệu tự mâu thuẫn — khi đó ghi nhận và hỏi người dùng.
+>
+> **Nguyên tắc nạp reference:** Chỉ mở file trong `references/` khi bước tương ứng được kích hoạt.
 
 > **Cấm tuyệt đối (Read-only):**
 > - Không sửa, tạo, xóa bất kỳ file nào trong repo (kể cả `progress.md`, `docs/planning/task.md`, file báo cáo).
@@ -25,7 +27,7 @@ Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện
 
 ## Bước 1 — Xác định task & Kiểm tra khớp codebase (Gate)
 
-1. **Xác định task:** Nếu người dùng chỉ định mã task (vd `T-108`) thì dùng mã đó; nếu không, lấy dòng `Task tiếp theo (Next Unblocked)` trong **Live Status Dashboard** của `progress.md`. Đọc thêm Session Log gần nhất để nắm lưu ý/blocker.
+1. **Xác định task:** Nếu người dùng chỉ định mã task (vd `T-108`) thì dùng mã đó; nếu không, đọc phần đầu `progress.md` (**chỉ cần Live Status Dashboard + 1–2 Session Log mới nhất**, vd `StartLine: 1, EndLine: 65`) để lấy `Task tiếp theo (Next Unblocked)` và lưu ý/blocker gần nhất.
 2. Đọc dòng của task trong `docs/planning/task.md`: `Trạng thái`, `Refs`, `Depends on`, `Acceptance Criteria`. (Nếu task đã `[x]`, vẫn validate như một lần re-check và ghi rõ điều đó trong báo cáo.)
 3. **Codebase KHÔNG khớp task** khi có ít nhất một điều kiện sau:
    - (a) Có task trong `Depends on` chưa `[x]`.
@@ -36,15 +38,17 @@ Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện
      ```
 4. Nếu không khớp → **xuất báo cáo Gate** (mẫu ở [references/severity-and-report.md](./references/severity-and-report.md) mục 3) liệt kê chính xác cái thiếu/còn dở kèm `file:line`, rồi **thoát**, không chạy các bước sau.
 
-## Bước 2 — Thu thập ngữ cảnh & xác định phạm vi review
+## Bước 2 — Progressive Context Discovery (Context Map & Phạm vi review)
 
-1. Đọc đúng các mục liên quan tới `Refs` trong `functional-requirements.md`, `business-rules.md` (kể cả Error Code Registry), `non-functional-requirements.md`, `data-model.md`, `api-specification.md`, `technical-decisions.md`, `implementation-plan.md` (Out-of-Scope V1), `test-plan.md`.
-2. **Phạm vi review logic:**
+Đọc [references/context-discovery.md](./references/context-discovery.md) và thực hiện đúng cơ chế **nạp lười theo góc quét (Angle-Driven Lazy Loading)**:
+
+1. **Chưa nạp toàn bộ docs của cả 6 góc ở bước này** — chỉ lập Context Map nội bộ từ dữ liệu Bước 1 (`Refs`, `Depends on`, `Acceptance Criteria`).
+2. **Xác định phạm vi file code cần review:**
    - Module chính của task (entity, DTO, controller, service, job, pure service, spec).
    - `src/app.module.ts` và các file `src/common/*` mà task dùng hoặc sửa.
-   - Migration/entity liên quan tới bảng của task.
-   - Module khác gọi tới hoặc bị task gọi (vd `T-110` → `categories`, `uploads`).
-   - Dùng `git status --short` và `git diff` để biết file nào vừa đổi, nhưng không giới hạn review chỉ trong diff.
+   - Migration/entity liên quan tới bảng của task và module khác gọi tới hoặc bị task gọi (vd `T-110` → `categories`, `uploads`).
+   - Dùng `git status --short` và `git diff --stat` để biết file nào vừa đổi, nhưng không giới hạn review chỉ trong diff.
+3. Mọi lần tra docs (từ Bước 4) đều dùng `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)`, bỏ qua `docs/DRAFT.md`, chỉ mở `docs/PRD.md` khi phân xử xung đột.
 
 ## Bước 3 — Kiểm chứng compile & test (bắt buộc)
 
@@ -62,7 +66,7 @@ Chạy toàn repo (trên Windows PowerShell dùng `npm.cmd` nếu `npm` bị ch�
 
 Đọc [references/review-angles.md](./references/review-angles.md) và [references/severity-and-report.md](./references/severity-and-report.md) trước khi quét.
 
-Quét lần lượt theo **6 góc cố định**, mỗi vòng một góc:
+Quét lần lượt theo **6 góc cố định**, mỗi vòng một góc — **tại mỗi vòng mới `git grep` & đọc đúng section docs của góc đó** theo bảng ở [references/context-discovery.md](./references/context-discovery.md) mục 3 (không đọc lại section đã nạp ở góc trước):
 
 | Vòng | Góc quét | Mã |
 | :---: | :--- | :--- |

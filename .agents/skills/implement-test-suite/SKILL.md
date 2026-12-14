@@ -18,6 +18,8 @@ Skill triển khai bộ test bám sát `docs/planning/test-plan.md`, `docs/plann
 > **Nguồn chuẩn (theo `AGENTS.md`):**
 > `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > mã nguồn hiện tại.
 > Khi test bám sát đặc tả bị fail do bug trong `src/`, **lỗi thuộc về code, không làm yếu test**.
+>
+> **Nguyên tắc nạp reference:** Chỉ mở file trong `references/` khi bước tương ứng được kích hoạt.
 
 > **Cấm tuyệt đối (Hard Prohibitions):**
 > - **KHÔNG tự chạy** `npm run test:e2e`, `npm run test:int`, `docker`, `docker compose`, `migration:run`, `seed`, hay bất kỳ lệnh nào cần PostgreSQL / Docker đang chạy.
@@ -33,23 +35,20 @@ Skill triển khai bộ test bám sát `docs/planning/test-plan.md`, `docs/plann
 
 1. **Xác định mục tiêu (linh hoạt):**
    - Nếu người dùng chỉ định rõ: dùng mã task (`T-108`, `T-117`, `T-118`...), tên module (`categories`, `orders`...), hoặc đường dẫn file (`src/modules/...`).
-   - Nếu người dùng không chỉ định: đọc `progress.md` (**Live Status Dashboard** -> `Task tiếp theo (Next Unblocked)`) để lấy mã task mục tiêu.
-2. Đọc `docs/planning/task.md` (nếu mục tiêu gắn với task) để lấy `Refs`, `Depends on`, `Acceptance Criteria`, và đọc Session Log gần nhất trong `progress.md` để nắm các lưu ý kỹ thuật.
+   - Nếu người dùng không chỉ định: đọc phần đầu `progress.md` (**chỉ cần Live Status Dashboard + 1–2 Session Log mới nhất**, vd `StartLine: 1, EndLine: 65`) để lấy `Task tiếp theo (Next Unblocked)`.
+2. Nếu mục tiêu gắn với task, đọc dòng tương ứng trong `docs/planning/task.md` để lấy `Refs`, `Depends on`, `Acceptance Criteria` (nếu mục tiêu chỉ là file/module lẻ không gắn task cụ thể thì bỏ qua bước đọc `task.md`).
 3. **Kiểm tra code nguồn đã sẵn sàng test chưa:**
    - Xác nhận các file production trong phạm vi mục tiêu đã tồn tại.
    - Quét nhanh dấu vết code chưa điền xong trong các file production mục tiêu (`TODO(T-xxx)`, `throw new Error('Not implemented')`).
    - **Nếu code production còn thiếu hoặc còn `Not implemented` / `TODO` chưa điền:** dừng lại, liệt kê rõ các vị trí `file:line` còn dở để người dùng hoàn thiện trước (không viết test chống đối lên hàm chưa implement).
 
-### Bước 2 — Đọc tài liệu đặc tả & mã nguồn liên quan
+### Bước 2 — Progressive Context Discovery (Code-for-Scope, Spec-for-Oracle)
 
-Đọc đúng các phần liên quan tới phạm vi mục tiêu trong:
-- `docs/planning/test-plan.md` (chiến lược, ma trận Pure Services, `IT-01`..`IT-04`, Security/Contract tests, Exit Criteria)
-- `docs/requirements/functional-requirements.md` (`FR-xxx`, ma trận phân quyền)
-- `docs/requirements/business-rules.md` (`BR-xxx`, công thức, State Machine, Error Code Registry)
-- `docs/requirements/non-functional-requirements.md` (`NFR-xxx`, bảo mật, concurrency)
-- `docs/architecture/data-model.md` & `docs/architecture/api-specification.md` & `docs/architecture/technical-decisions.md`
+Đọc [references/context-discovery.md](./references/context-discovery.md) và thực hiện đúng quy trình truy xuất có điều kiện:
 
-Đọc toàn bộ file production trong phạm vi (entity, DTO, service, pure service, controller, job, util) và file `*.spec.ts` / `test/*.e2e-spec.ts` hiện có (nếu có) để nắm rõ tên method, chữ ký, dependency và các test đã viết trước đó.
+1. **Inspect Code trước (Code-for-Scope):** Đọc các file production trong phạm vi mục tiêu và file `*.spec.ts` / `test/*.e2e-spec.ts` hiện có (nếu có) để nắm chính xác class, method, nhánh rẽ, `ERROR_CODES` và dependency.
+2. **Truy xuất Spec theo cấp độ mục tiêu (Spec-for-Oracle):** Dùng `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)` để chỉ mở đúng section liên quan trong `docs/planning/test-plan.md` và `FR`/`BR`/`NFR`/`API`/`Data Model` khớp với cấp độ mục tiêu (file lẻ / Pure Service / Module-Task / E2E). **Không** đọc toàn bộ các file `docs/` theo mặc định; bỏ qua `docs/DRAFT.md`, chỉ mở `docs/PRD.md` khi phân xử xung đột.
+3. **Implicit Dependency Triggers & Context Sufficiency Check:** Kiểm tra các phụ thuộc ngầm (error codes, `@TransformBoolean`, `select: false`, PG `23505`/`23503`, `affected === 0`, resource isolation `404`, events/cron) và xác nhận đủ kỳ vọng chuẩn trước khi sang Bước 3.
 
 ### Bước 3 — Thiết kế ma trận Test Case (nội bộ, không tạo file plan)
 
