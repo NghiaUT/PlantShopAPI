@@ -27,7 +27,7 @@ Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện
 
 ## Bước 1 — Xác định task & Kiểm tra khớp codebase (Gate)
 
-1. **Xác định task:** Nếu người dùng chỉ định mã task (vd `T-108`) thì dùng mã đó; nếu không, đọc phần đầu `progress.md` (**chỉ cần Live Status Dashboard + 1–2 Session Log mới nhất**, vd `StartLine: 1, EndLine: 65`) để lấy `Task tiếp theo (Next Unblocked)` và lưu ý/blocker gần nhất.
+1. **Xác định task:** Nếu người dùng chỉ định mã task (vd `T-108`) thì dùng mã đó; nếu không, lấy `Task tiếp theo (Next Unblocked)` từ `progress.md`. **Bắt buộc chỉ đọc phần đầu `progress.md` với `StartLine: 1, EndLine: 65`** (Dashboard + 1–2 Session Log mới nhất để nắm lưu ý/blocker) — **tuyệt đối không đọc toàn bộ `progress.md`** dù người dùng có chỉ định mã task hay không.
 2. Đọc dòng của task trong `docs/planning/task.md`: `Trạng thái`, `Refs`, `Depends on`, `Acceptance Criteria`. (Nếu task đã `[x]`, vẫn validate như một lần re-check và ghi rõ điều đó trong báo cáo.)
 3. **Codebase KHÔNG khớp task** khi có ít nhất một điều kiện sau:
    - (a) Có task trong `Depends on` chưa `[x]`.
@@ -43,11 +43,10 @@ Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện
 Đọc [references/context-discovery.md](./references/context-discovery.md) và thực hiện đúng cơ chế **nạp lười theo góc quét (Angle-Driven Lazy Loading)**:
 
 1. **Chưa nạp toàn bộ docs của cả 6 góc ở bước này** — chỉ lập Context Map nội bộ từ dữ liệu Bước 1 (`Refs`, `Depends on`, `Acceptance Criteria`).
-2. **Xác định phạm vi file code cần review:**
-   - Module chính của task (entity, DTO, controller, service, job, pure service, spec).
-   - `src/app.module.ts` và các file `src/common/*` mà task dùng hoặc sửa.
-   - Migration/entity liên quan tới bảng của task và module khác gọi tới hoặc bị task gọi (vd `T-110` → `categories`, `uploads`).
-   - Dùng `git status --short` và `git diff --stat` để biết file nào vừa đổi, nhưng không giới hạn review chỉ trong diff.
+2. **Xác định phạm vi file code cần review (chạy `git` trước, đọc file sau):**
+   - **Bước đầu tiên:** Chạy `git status --short` và `git diff --stat` để biết file nào và vùng dòng nào vừa thay đổi (không giới hạn review chỉ trong diff, nhưng dùng để tránh mở nguyên file lớn không đổi).
+   - Với file > 200 dòng thuộc task mở rộng module cũ: dùng `git diff` / `git grep -n` đọc đúng vùng dòng liên quan trước, chỉ mở phần còn lại khi cần kiểm tra tác động chéo.
+   - Phạm vi tích hợp: module chính của task, `src/app.module.ts`, các file `src/common/*` mà task dùng/sửa, migration/entity liên quan tới bảng của task và module gọi tới/bị gọi (vd `T-110` → `categories`, `uploads`).
 3. Mọi lần tra docs (từ Bước 4) đều dùng `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)`, bỏ qua `docs/DRAFT.md`, chỉ mở `docs/PRD.md` khi phân xử xung đột.
 
 ## Bước 3 — Kiểm chứng compile & test (bắt buộc)
@@ -60,6 +59,7 @@ Chạy toàn repo (trên Windows PowerShell dùng `npm.cmd` nếu `npm` bị ch�
 4. `npm.cmd run test:cov`
 
 - Bất kỳ lệnh nào fail, hoặc `lines`/`statements` < `70%`, hoặc có file nghiệp vụ bị loại khỏi `collectCoverageFrom` → ghi **🔴 Critical** (góc quét `BUILD`), kèm trích output lỗi. Vẫn tiếp tục Bước 4 nếu tổng Critical < 5.
+- Nếu chạy nhóm lệnh kiểm chứng ở nền song song với việc đọc code/docs, **chờ hệ thống thông báo hoàn tất** — không gọi kiểm tra trạng thái (poll) lặp lại nhiều lần.
 - `npm.cmd run test:e2e` / `docker compose` **chỉ** chạy khi Acceptance Criteria của task yêu cầu (vd `T-118`, `T-209`, `T-306`), và **phải hỏi người dùng trước** (cần PostgreSQL/Docker đang chạy). Nếu không chạy, ghi rõ "Chưa chạy" trong báo cáo.
 
 ## Bước 4 — Săn lỗi logic theo vòng quét (lặp Bước 4 ↔ 5)

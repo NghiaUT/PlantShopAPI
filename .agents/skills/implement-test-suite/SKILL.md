@@ -35,7 +35,7 @@ Skill triển khai bộ test bám sát `docs/planning/test-plan.md`, `docs/plann
 
 1. **Xác định mục tiêu (linh hoạt):**
    - Nếu người dùng chỉ định rõ: dùng mã task (`T-108`, `T-117`, `T-118`...), tên module (`categories`, `orders`...), hoặc đường dẫn file (`src/modules/...`).
-   - Nếu người dùng không chỉ định: đọc phần đầu `progress.md` (**chỉ cần Live Status Dashboard + 1–2 Session Log mới nhất**, vd `StartLine: 1, EndLine: 65`) để lấy `Task tiếp theo (Next Unblocked)`.
+   - Nếu cần xem `Task tiếp theo (Next Unblocked)` hoặc lưu ý phiên gần nhất từ `progress.md`: **bắt buộc chỉ đọc `StartLine: 1, EndLine: 65`** — **tuyệt đối không đọc toàn bộ `progress.md`** (nếu mục tiêu chỉ là 1 file/module lẻ không cần ngữ cảnh phiên thì có thể bỏ qua luôn `progress.md`).
 2. Nếu mục tiêu gắn với task, đọc dòng tương ứng trong `docs/planning/task.md` để lấy `Refs`, `Depends on`, `Acceptance Criteria` (nếu mục tiêu chỉ là file/module lẻ không gắn task cụ thể thì bỏ qua bước đọc `task.md`).
 3. **Kiểm tra code nguồn đã sẵn sàng test chưa:**
    - Xác nhận các file production trong phạm vi mục tiêu đã tồn tại.

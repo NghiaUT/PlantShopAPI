@@ -25,9 +25,10 @@ Từ Bước 1 (`progress.md` phần đầu + dòng task trong `docs/planning/ta
 1. **Lập Context Map nội bộ** (không ghi file vào repo):
    - Task ID, `Refs` (`FR`/`BR`/`NFR`/`ADR`), `Depends on`, từng gạch đầu dòng `Acceptance Criteria`.
    - Dự kiến các góc nào thực sự áp dụng cho task (vd Pure Service không có bảng DB mới; task không có endpoint mới không cần tra `api-specification.md`).
-2. **Xác định phạm vi file code cần review:**
-   - Dùng `git status --short` và `git diff --stat` để nắm các file vừa đổi (nhưng không giới hạn review chỉ trong diff).
-   - Danh sách file cần đọc theo phạm vi: module chính của task, `src/app.module.ts`, các file `src/common/*` mà task dùng/sửa, và điểm tích hợp trực tiếp với module gọi tới hoặc bị task gọi (vd `T-110` → `categories`, `uploads`).
+2. **Xác định phạm vi file code cần review (chạy `git` TRƯỚC khi mở file `src/`):**
+   - **Đầu tiên**, chạy `git status --short` và `git diff --stat` để nắm ngay các file mới/sửa và vị trí thay đổi (không giới hạn review chỉ trong diff, nhưng dùng để đọc có trọng tâm).
+   - Với **file lớn (> 200 dòng) thuộc task mở rộng module cũ** (vd `orders.service.ts`, `order-state-transition.guard.ts`): ưu tiên đọc đúng vùng dòng vừa thêm/sửa bằng `git diff` hoặc `git grep -n` + `read_file(StartLine, EndLine)`; chỉ đọc phần còn lại khi góc quét cần kiểm tra tác động chéo.
+   - Phạm vi tích hợp trực tiếp cần soát: module chính của task, `src/app.module.ts`, các file `src/common/*` mà task dùng/sửa, và điểm tích hợp với module gọi tới hoặc bị task gọi (vd `T-110` → `categories`, `uploads`).
 
 ---
 

@@ -23,7 +23,7 @@ Skill điều phối lập kế hoạch và **scaffold một mạch** bộ khung
 
 ### Bước 1 — Xác định & Kiểm tra Task mục tiêu (Pre-flight)
 
-1. Đọc phần đầu `progress.md` (**chỉ cần Live Status Dashboard + 1–2 Session Log mới nhất**, vd `StartLine: 1, EndLine: 65`, không cần đọc toàn bộ lịch sử cũ).
+1. **Bắt buộc chỉ đọc phần đầu `progress.md` với `StartLine: 1, EndLine: 65`** (Live Status Dashboard + 1–2 Session Log mới nhất để nắm lưu ý/blocker) — **tuyệt đối không đọc toàn bộ `progress.md`** dù người dùng có chỉ định mã task hay không.
    - Nếu người dùng chỉ định rõ mã task (ví dụ `T-109`), lấy mã task đó làm mục tiêu.
    - Nếu không chỉ định, lấy task tại dòng `Task tiếp theo (Next Unblocked)` trong Dashboard.
 2. Đọc `docs/planning/task.md`, tìm đúng dòng của task mục tiêu để lấy: `Trạng thái`, `Depends on`, `Refs` và `Acceptance Criteria`.
