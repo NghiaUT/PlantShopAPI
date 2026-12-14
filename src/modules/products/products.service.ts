@@ -41,6 +41,7 @@ import {
   RECOMMENDED_PLANTS_LIMIT,
 } from './products.constants';
 import { PlantMatchScoringService } from './services/plant-match-scoring.service';
+import { createPaginationMeta } from '../../common/utils/create-pagination-meta.util';
 
 /**
  * Service quản lý sản phẩm & tồn kho.
@@ -88,12 +89,7 @@ export class ProductsService {
 
     return {
       data: products.map((product) => this.toAdminListItemDto(product)),
-      meta: {
-        totalItems: totalProduct,
-        totalPages: Math.ceil(totalProduct / limit),
-        page,
-        limit,
-      },
+      meta: createPaginationMeta(totalProduct, page, limit),
     };
   }
 
@@ -449,12 +445,7 @@ export class ProductsService {
       .getManyAndCount();
     return {
       data: products.map((product) => this.toPublicListItemDto(product)),
-      meta: {
-        totalItems: totalProducts,
-        totalPages: Math.ceil(totalProducts / limit),
-        page,
-        limit,
-      },
+      meta: createPaginationMeta(totalProducts, page, limit),
     };
   }
 
