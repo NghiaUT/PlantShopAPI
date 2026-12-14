@@ -9,17 +9,34 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.5: Products, Search & Recommendations — chuyển sang Stage 1.6: Orders COD & Admin State Machine) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Đang triển khai Stage 1.6: Orders COD & Admin State Machine) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `12 / 33` (`T-101`..`T-112` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-113`** — Implement pure services `OrderPricingService` & `OrderStateTransitionGuard` |
+| **Tiến độ Implementation Tasks** | `13 / 33` (`T-101`..`T-113` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-114`** — Implement `OrdersModule` Customer COD (`POST/GET /orders`, `GET /orders/:id`, `PATCH /orders/:id/cancel`) |
 | **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-11` |
+| **Cập nhật lần cuối** | `2026-12-14` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-14] — Hoàn thành Task T-113 (Pure Services `OrderPricingService` & `OrderStateTransitionGuard`)
+- **Task đã xử lý:** `T-113` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/orders.constants.ts`: khai báo hằng số phí vận chuyển (`500_000`, `30_000`, `20_000`), hệ số Green Points (`1_000`, `10_000`, `20_000`) và `SYSTEM_CANCEL_REASONS` (`PAYMENT_FAILED`, `PAYMENT_EXPIRED`).
+  - `src/modules/orders/services/order-pricing.service.ts`: triển khai pure domain service không inject DB (`calculateSubtotal`, `calculateShippingFee`, `calculateMaxUsedPoints`, `calculateEarnedPoints`, `calculate`) theo `BR-002`..`BR-007` (số nguyên VND an toàn, miễn ship `>= 500k` trước khi trừ điểm, phụ thu `+20k` tối đa 1 lần cho `PLANT && LARGE`, sẵn hook Green Points `POINTS_EXCEED_LIMIT` / `POINTS_NOT_ENOUGH`).
+  - `src/modules/orders/services/order-state-transition.guard.ts`: triển khai pure domain service không inject DB (`resolveTransition`, `assertTransition`, `mapAdminTargetStatusToAction`) với bảng rule map data-driven phủ đủ 18 dòng State Machine `COD` & `VNPAY` (`BR-022`), trả `whereGuard` và clone `effects` cho atomic `UPDATE` (`affected === 1`), ném `409 INVALID_ORDER_TRANSITION` khi chuyển đổi không hợp lệ.
+  - `src/modules/orders/services/order-pricing.service.spec.ts` & `order-state-transition.guard.spec.ts`: hoàn thiện `56` + `109` (`165`) table-driven unit tests phủ toàn bộ `test-plan.md` §2.2 & §2.3 (`order-pricing.service.ts` đạt `100%`, `order-state-transition.guard.ts` đạt `98.14%` Stmts / `98.07%` Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`14 passed, 14 total` suites; `551 passed, 551 total` tests; `97.87%` Stmts, `98.03%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `OrderPricingService` và `OrderStateTransitionGuard` sẽ được đăng ký vào `OrdersModule` ở `T-114`; mọi tác động phụ `effects` chỉ được chạy khi câu lệnh `UPDATE` trả về `affected === 1` và `restoreStock` không phát sự kiện `product.restocked` (`BR-017`).
+- **Bước kế tiếp:** Thực hiện **`T-114`** (Implement `OrdersModule` Customer COD — `POST/GET /orders`, `GET /orders/:id`, `PATCH /orders/:id/cancel`).
 
 ### [2026-12-11] — Hoàn thành Task T-112 (Pure Service `PlantMatchScoringService` & `POST /products/recommend`)
 - **Task đã xử lý:** `T-112` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
