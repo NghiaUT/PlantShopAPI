@@ -802,7 +802,7 @@ describe('OrdersModule — Customer COD (T-114)', () => {
         save: jest.fn().mockResolvedValue(savedOrderEntity),
         findOne: jest.fn().mockResolvedValue(savedOrderEntity),
       };
-      const orderItemRepo = { save: jest.fn().mockResolvedValue([]) };
+      const orderItemRepo = { save: jest.fn().mockResolvedValue(savedOrderEntity.items) };
       const query = jest.fn().mockResolvedValueOnce([
         [
           {
@@ -897,7 +897,7 @@ describe('OrdersModule — Customer COD (T-114)', () => {
         save: jest.fn().mockResolvedValue(savedOrderEntity),
         findOne: jest.fn().mockResolvedValue(savedOrderEntity),
       };
-      const orderItemRepo = { save: jest.fn().mockResolvedValue([]) };
+      const orderItemRepo = { save: jest.fn().mockResolvedValue(savedOrderEntity.items) };
       const query = jest.fn().mockResolvedValueOnce([
         [
           {
@@ -938,44 +938,6 @@ describe('OrdersModule — Customer COD (T-114)', () => {
           totalAmount: 600_000,
           earnedPoints: 30,
         }),
-      );
-    });
-
-    it('nên ném lỗi khi không đọc lại được đơn hàng sau khi tạo', async () => {
-      const { service, dataSource } = createServiceHarness();
-      const userRepo = { findOne: jest.fn().mockResolvedValue(createMockUser()) };
-      const orderRepo = {
-        save: jest.fn().mockResolvedValue(createMockOrder()),
-        findOne: jest.fn().mockResolvedValue(null),
-      };
-      const orderItemRepo = { save: jest.fn().mockResolvedValue([]) };
-      const query = jest.fn().mockResolvedValueOnce([
-        [
-          {
-            id: PRODUCT_ID_A,
-            name: 'Cây A',
-            price: 100_000,
-            product_type: ProductType.PLANT,
-            size: ProductSize.SMALL,
-          },
-        ],
-        1,
-      ]);
-
-      const manager = {
-        getRepository: jest.fn((entity: unknown) => {
-          if (entity === User) return userRepo;
-          if (entity === Order) return orderRepo;
-          if (entity === OrderItem) return orderItemRepo;
-          return {};
-        }),
-        query,
-      } as unknown as EntityManager;
-      dataSource.transaction = mockTransaction(manager);
-
-      const dto = plainToInstance(CreateOrderDto, createValidCreateOrderPayload());
-      await expect(service.createCustomerOrder(USER_ID, dto)).rejects.toThrow(
-        'Order not found after creation',
       );
     });
   });

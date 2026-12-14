@@ -209,7 +209,7 @@ export class OrdersService {
         paymentExpiresAt: null,
       });
 
-      await orderItemRepositoryTransaction.save(
+      const saveOrderItems = await orderItemRepositoryTransaction.save(
         pricingItems.map((item) => ({
           orderId: order.id,
           productId: item.id,
@@ -221,18 +221,7 @@ export class OrdersService {
         })),
       );
 
-      const savedOrder = await orderRepositoryTransaction.findOne({
-        where: { id: order.id },
-        relations: {
-          items: true,
-        },
-      });
-
-      if (!savedOrder) {
-        throw new Error('Order not found after creation');
-      }
-
-      return { savedOrder };
+      return { savedOrder: { ...order, items: saveOrderItems } };
     });
     return this.toOrderDetailDto(savedOrder);
   }
