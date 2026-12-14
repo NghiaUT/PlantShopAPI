@@ -20,3 +20,16 @@ export const SYSTEM_CANCEL_REASONS = {
 } as const;
 
 export type SystemCancelReason = (typeof SYSTEM_CANCEL_REASONS)[keyof typeof SYSTEM_CANCEL_REASONS];
+
+/**
+ * Các hằng số validation cho `OrdersModule` Customer COD (`T-114`, `FR-016`, `FR-018`, `BR-020`, `data-model.md`).
+ */
+export const ORDER_ITEMS_MIN = 1;
+export const ORDER_ITEMS_MAX = 20;
+export const ORDER_ITEM_QUANTITY_MIN = 1;
+export const ORDER_ITEM_QUANTITY_MAX = 99;
+export const ORDER_RECEIVER_NAME_MAX_LENGTH = 100;
+export const ORDER_PHONE_MAX_LENGTH = 20;
+export const ORDER_ADDRESS_MAX_LENGTH = 500;
+export const ORDER_CANCEL_REASON_MAX_LENGTH = 500;
+export const VIETNAM_PHONE_REGEX = /^(0|\+84)(3|5|7|8|9)\d{8}$/;
