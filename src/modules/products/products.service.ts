@@ -177,17 +177,6 @@ export class ProductsService {
    * Cập nhật thông tin sản phẩm cho Admin (`PATCH /api/v1/admin/products/:id`, `FR-015`, `BR-009`, `NFR-007`).
    */
   async update(id: string, dto: UpdateProductDto): Promise<AdminProductResponseDto> {
-    const product = await this.productRepository.findOne({ where: { id } });
-    if (!product) {
-      throw new AppException({
-        statusCode: HttpStatus.NOT_FOUND,
-        errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Product #${id} can not be found`,
-      });
-    }
-
-    const normalizedAttrs = validateAndNormalizeUpdateAttributes(product.productType, dto);
-
     if (dto.categoryId !== undefined) {
       if (!(await this.categoriesService.findById(dto.categoryId))) {
         throw new AppException({
@@ -202,30 +191,45 @@ export class ProductsService {
       await this.assertImageKeysExist(dto.imageKeys);
     }
 
-    const updatePayload: Partial<Product> = { ...normalizedAttrs };
-    if (dto.categoryId !== undefined) updatePayload.categoryId = dto.categoryId;
-    if (dto.name !== undefined) updatePayload.name = dto.name;
-    if (dto.description !== undefined) updatePayload.description = dto.description;
-    if (dto.price !== undefined) updatePayload.price = dto.price;
-    if (dto.isActive !== undefined) updatePayload.isActive = dto.isActive;
-
-    if (dto.name !== undefined || 'scientificName' in normalizedAttrs) {
-      const nextName = dto.name ?? product.name;
-      const nextScientificName =
-        'scientificName' in normalizedAttrs
-          ? normalizedAttrs.scientificName
-          : product.scientificName;
-      updatePayload.searchText = buildProductSearchText(nextName, nextScientificName);
-    }
-
-    if (Object.keys(updatePayload).length === 0 && dto.imageKeys === undefined) {
-      return this.findOneAdmin(id);
-    }
-
     try {
       await this.dataSource.transaction(async (manager) => {
         const productRepositoryTransaction = manager.getRepository(Product);
         const productImageRepositoryTransaction = manager.getRepository(ProductImage);
+
+        const product = await productRepositoryTransaction.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!product) {
+          throw new AppException({
+            statusCode: HttpStatus.NOT_FOUND,
+            errorCode: ERROR_CODES.NOT_FOUND,
+            message: `Product #${id} can not be found`,
+          });
+        }
+
+        const normalizedAttrs = validateAndNormalizeUpdateAttributes(product.productType, dto);
+
+        const updatePayload: Partial<Product> = { ...normalizedAttrs };
+        if (dto.categoryId !== undefined) updatePayload.categoryId = dto.categoryId;
+        if (dto.name !== undefined) updatePayload.name = dto.name;
+        if (dto.description !== undefined) updatePayload.description = dto.description;
+        if (dto.price !== undefined) updatePayload.price = dto.price;
+        if (dto.isActive !== undefined) updatePayload.isActive = dto.isActive;
+
+        if (dto.name !== undefined || 'scientificName' in normalizedAttrs) {
+          const nextName = dto.name ?? product.name;
+          const nextScientificName =
+            'scientificName' in normalizedAttrs
+              ? normalizedAttrs.scientificName
+              : product.scientificName;
+          updatePayload.searchText = buildProductSearchText(nextName, nextScientificName);
+        }
+
+        if (Object.keys(updatePayload).length === 0 && dto.imageKeys === undefined) {
+          return;
+        }
 
         if (Object.keys(updatePayload).length > 0) {
           await productRepositoryTransaction.update(id, updatePayload);

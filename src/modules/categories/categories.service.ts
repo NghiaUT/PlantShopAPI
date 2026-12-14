@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import {
   AdminCategoryResponseDto,
   CategoryResponseDto,
@@ -30,6 +30,7 @@ export class CategoriesService {
   constructor(
     @InjectRepository(Category)
     private readonly categoryRepository: Repository<Category>,
+    private readonly dataSource: DataSource,
   ) {}
 
   /**
@@ -102,33 +103,58 @@ export class CategoriesService {
    * Cập nhật danh mục cho Admin (`PATCH /api/v1/admin/categories/:id`, `FR-010`, `BR-008`, `BR-001`).
    */
   async update(id: string, dto: UpdateCategoryDto): Promise<AdminCategoryResponseDto> {
-    const foundCategory = await this.categoryRepository.findOne({ where: { id } });
-    if (!foundCategory)
-      throw new AppException({
-        statusCode: HttpStatus.NOT_FOUND,
-        errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Category #${id} can not be found`,
-      });
-
-    if (dto.name !== undefined) {
-      const slug = slugifyVietnamese(dto.name);
-      if (slug === '')
-        throw new AppException({
-          statusCode: HttpStatus.BAD_REQUEST,
-          errorCode: ERROR_CODES.VALIDATION_ERROR,
-          message: 'Name is empty',
-          details: [{ field: 'name', message: 'Name must only contain valid characters' }],
-        });
-      foundCategory.name = dto.name;
-      foundCategory.slug = slug;
-    }
-
-    if (dto.isActive !== undefined) {
-      foundCategory.isActive = dto.isActive;
-    }
-
     try {
-      await this.categoryRepository.save(foundCategory);
+      return await this.dataSource.transaction(async (manager) => {
+        const repository = manager.getRepository(Category);
+
+        const category = await repository.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!category) {
+          throw new AppException({
+            statusCode: HttpStatus.NOT_FOUND,
+            errorCode: ERROR_CODES.NOT_FOUND,
+            message: `Category #${id} can not be found`,
+          });
+        }
+
+        const updatePayload: Partial<Category> = {};
+
+        if (dto.name !== undefined) {
+          const slug = slugifyVietnamese(dto.name);
+
+          if (!slug) {
+            throw new AppException({
+              statusCode: HttpStatus.BAD_REQUEST,
+              errorCode: ERROR_CODES.VALIDATION_ERROR,
+              message: 'Name is empty',
+              details: [
+                {
+                  field: 'name',
+                  message: 'Name must only contain valid characters',
+                },
+              ],
+            });
+          }
+
+          updatePayload.name = dto.name;
+          updatePayload.slug = slug;
+        }
+
+        if (dto.isActive !== undefined) {
+          updatePayload.isActive = dto.isActive;
+        }
+
+        if (Object.keys(updatePayload).length > 0) {
+          await repository.update(id, updatePayload);
+        }
+
+        const updatedCategory = await repository.findOneByOrFail({ id });
+
+        return this.toAdminDto(updatedCategory);
+      });
     } catch (error) {
       if (isUniqueKeyViolation(error)) {
         throw new AppException({
@@ -137,9 +163,9 @@ export class CategoriesService {
           message: 'Slug already exists',
         });
       }
+
       throw error;
     }
-    return this.toAdminDto(foundCategory);
   }
 
   /**

@@ -688,8 +688,11 @@ describe('ProductsService (T-110)', () => {
 
   describe('update', () => {
     it('nên ném 404 NOT_FOUND khi sản phẩm hoặc categoryId mới không tồn tại', async () => {
+      const missingManager = {
+        getRepository: jest.fn(() => ({ findOne: jest.fn().mockResolvedValue(null) })),
+      } as unknown as EntityManager;
       const { service: missingProdService } = createProductsService({
-        productRepository: { findOne: jest.fn().mockResolvedValue(null) },
+        dataSource: { transaction: mockTransaction(missingManager) },
       });
       await expectAppError(
         () => missingProdService.update(PRODUCT_ID, { name: 'Mới' }),
@@ -698,7 +701,6 @@ describe('ProductsService (T-110)', () => {
       );
 
       const { service: missingCatService } = createProductsService({
-        productRepository: { findOne: jest.fn().mockResolvedValue(createMockProduct()) },
         categoriesService: { findById: jest.fn().mockResolvedValue(null) },
       });
       await expectAppError(
@@ -709,8 +711,13 @@ describe('ProductsService (T-110)', () => {
     });
 
     it('nên ném 400 VALIDATION_ERROR khi gửi null vào trường bắt buộc của productType hiện tại (BR-009)', async () => {
+      const mockManager = {
+        getRepository: jest.fn(() => ({
+          findOne: jest.fn().mockResolvedValue(createMockProduct()),
+        })),
+      } as unknown as EntityManager;
       const { service } = createProductsService({
-        productRepository: { findOne: jest.fn().mockResolvedValue(createMockProduct()) },
+        dataSource: { transaction: mockTransaction(mockManager) },
       });
 
       await expectAppError(
@@ -754,15 +761,15 @@ describe('ProductsService (T-110)', () => {
         avgRating: 4.8,
         ratingCount: 15,
       });
-      const findOne = jest
-        .fn()
-        .mockResolvedValueOnce(existing)
-        .mockResolvedValueOnce(updatedEntity);
+      const findOneTx = jest.fn().mockResolvedValue(existing);
+      const findOne = jest.fn().mockResolvedValueOnce(updatedEntity);
       const updateProduct = jest.fn().mockResolvedValue({ affected: 1 });
       const delImages = jest.fn();
       const mockManager = {
         getRepository: jest.fn((entity: unknown) =>
-          entity === Product ? { update: updateProduct } : { delete: delImages },
+          entity === Product
+            ? { findOne: findOneTx, update: updateProduct }
+            : { delete: delImages },
         ),
       } as unknown as EntityManager;
 
@@ -785,6 +792,10 @@ describe('ProductsService (T-110)', () => {
         scientificName: null,
       });
 
+      expect(findOneTx).toHaveBeenCalledWith({
+        where: { id: PRODUCT_ID },
+        lock: { mode: 'pessimistic_write' },
+      });
       expect(updateProduct).toHaveBeenCalledTimes(1);
       const [updatedId, payload] = updateProduct.mock.calls[0] as [string, Record<string, unknown>];
       expect(updatedId).toBe(PRODUCT_ID);
@@ -811,13 +822,16 @@ describe('ProductsService (T-110)', () => {
       const updated = createMockProduct({
         images: [createMockProductImage({ key: IMAGE_KEY_2, sortOrder: 0 })],
       });
-      const findOne = jest.fn().mockResolvedValueOnce(existing).mockResolvedValueOnce(updated);
+      const findOneTx = jest.fn().mockResolvedValue(existing);
+      const findOne = jest.fn().mockResolvedValueOnce(updated);
       const updateProduct = jest.fn();
       const delImages = jest.fn().mockResolvedValue({ affected: 1 });
       const saveImages = jest.fn().mockResolvedValue(updated.images);
       const mockManager = {
         getRepository: jest.fn((entity: unknown) =>
-          entity === Product ? { update: updateProduct } : { delete: delImages, save: saveImages },
+          entity === Product
+            ? { findOne: findOneTx, update: updateProduct }
+            : { delete: delImages, save: saveImages },
         ),
       } as unknown as EntityManager;
 
@@ -838,10 +852,20 @@ describe('ProductsService (T-110)', () => {
       expect(result.images.map((i) => i.key)).toEqual([IMAGE_KEY_2]);
     });
 
-    it('nên trả về findOneAdmin và không mở transaction khi update không thay đổi trường nào ({})', async () => {
+    it('nên khóa dòng trong transaction, không gọi update/delete khi dto rỗng ({}) và trả về findOneAdmin', async () => {
       const existing = createMockProduct();
-      const findOne = jest.fn().mockResolvedValueOnce(existing).mockResolvedValueOnce(existing);
-      const transaction = jest.fn();
+      const findOneTx = jest.fn().mockResolvedValue(existing);
+      const findOne = jest.fn().mockResolvedValueOnce(existing);
+      const updateProduct = jest.fn();
+      const delImages = jest.fn();
+      const mockManager = {
+        getRepository: jest.fn((entity: unknown) =>
+          entity === Product
+            ? { findOne: findOneTx, update: updateProduct }
+            : { delete: delImages },
+        ),
+      } as unknown as EntityManager;
+      const transaction = mockTransaction(mockManager);
 
       const { service } = createProductsService({
         productRepository: { findOne },
@@ -850,8 +874,14 @@ describe('ProductsService (T-110)', () => {
 
       const result = await service.update(PRODUCT_ID, {});
 
-      expect(transaction).not.toHaveBeenCalled();
-      expect(findOne).toHaveBeenCalledTimes(2);
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(findOneTx).toHaveBeenCalledWith({
+        where: { id: PRODUCT_ID },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(updateProduct).not.toHaveBeenCalled();
+      expect(delImages).not.toHaveBeenCalled();
+      expect(findOne).toHaveBeenCalledTimes(1);
       expect(result.id).toBe(PRODUCT_ID);
     });
 

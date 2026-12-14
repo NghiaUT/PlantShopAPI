@@ -2,7 +2,13 @@ import 'reflect-metadata';
 import { HttpStatus } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { getMetadataArgsStorage, QueryFailedError, type Repository } from 'typeorm';
+import {
+  getMetadataArgsStorage,
+  QueryFailedError,
+  type DataSource,
+  type EntityManager,
+  type Repository,
+} from 'typeorm';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
 import { ROLES_KEY } from '../../common/decorators/roles.decorator';
@@ -14,6 +20,36 @@ import { CategoriesService } from './categories.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 import { Category } from './entities/category.entity';
+
+function mockTransaction(mockManager: EntityManager): jest.Mock {
+  return jest.fn(async <T>(cb: (manager: EntityManager) => Promise<T>): Promise<T> =>
+    cb(mockManager),
+  );
+}
+
+function createCategoriesService(
+  repoOverrides: Partial<Record<keyof Repository<Category>, jest.Mock>> = {},
+  dataSourceOverrides: { transaction?: jest.Mock } = {},
+) {
+  const dataSource = {
+    transaction: dataSourceOverrides.transaction ?? jest.fn(),
+  };
+  const service = new CategoriesService(
+    repoOverrides as unknown as Repository<Category>,
+    dataSource as unknown as DataSource,
+  );
+  return { service, dataSource };
+}
+
+function createUpdateManager(repo: {
+  findOne: jest.Mock;
+  update?: jest.Mock;
+  findOneByOrFail?: jest.Mock;
+}): EntityManager {
+  return {
+    getRepository: jest.fn().mockReturnValue(repo),
+  } as unknown as EntityManager;
+}
 
 async function expectAppError(
   fn: () => unknown,
@@ -151,7 +187,7 @@ describe('CategoriesService (T-108)', () => {
         slug: 'sen-da',
       });
       const find = jest.fn().mockResolvedValue([cat1, cat2]);
-      const service = new CategoriesService({ find } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ find });
 
       const result = await service.findAllActive();
 
@@ -169,7 +205,7 @@ describe('CategoriesService (T-108)', () => {
 
     it('nên trả về mảng rỗng khi không có danh mục active', async () => {
       const find = jest.fn().mockResolvedValue([]);
-      const service = new CategoriesService({ find } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ find });
 
       const result = await service.findAllActive();
 
@@ -187,7 +223,7 @@ describe('CategoriesService (T-108)', () => {
         isActive: false,
       });
       const find = jest.fn().mockResolvedValue([activeCat, hiddenCat]);
-      const service = new CategoriesService({ find } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ find });
 
       const result = await service.findAllAdmin();
 
@@ -208,7 +244,7 @@ describe('CategoriesService (T-108)', () => {
     it('nên trả về entity Category khi tồn tại và null khi không tồn tại', async () => {
       const cat = createMockCategory();
       const findOne = jest.fn().mockResolvedValueOnce(cat).mockResolvedValueOnce(null);
-      const service = new CategoriesService({ findOne } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ findOne });
 
       const found = await service.findById(cat.id);
       const missing = await service.findById('missing-id');
@@ -229,7 +265,7 @@ describe('CategoriesService (T-108)', () => {
       });
       const create = jest.fn().mockReturnValue(createdEntity);
       const save = jest.fn().mockResolvedValue(createdEntity);
-      const service = new CategoriesService({ create, save } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ create, save });
 
       const result = await service.create({ name: 'Cây Nội Thất' });
 
@@ -257,7 +293,7 @@ describe('CategoriesService (T-108)', () => {
       });
       const create = jest.fn().mockReturnValue(createdEntity);
       const save = jest.fn().mockResolvedValue(createdEntity);
-      const service = new CategoriesService({ create, save } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ create, save });
 
       const result = await service.create({ name: 'Chậu Sứ', isActive: false });
 
@@ -271,7 +307,7 @@ describe('CategoriesService (T-108)', () => {
 
     it('nên ném 400 VALIDATION_ERROR khi tên danh mục không sinh được slug hợp lệ', async () => {
       const create = jest.fn();
-      const service = new CategoriesService({ create } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ create });
 
       await expectAppError(
         () => service.create({ name: '!!!@@@' }),
@@ -285,7 +321,7 @@ describe('CategoriesService (T-108)', () => {
       const createdEntity = createMockCategory();
       const create = jest.fn().mockReturnValue(createdEntity);
       const save = jest.fn().mockRejectedValueOnce(createPgError('23505', 'uq_categories_slug'));
-      const service = new CategoriesService({ create, save } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ create, save });
 
       await expectAppError(
         () => service.create({ name: 'Cây Nội Thất' }),
@@ -298,7 +334,7 @@ describe('CategoriesService (T-108)', () => {
       const createdEntity = createMockCategory();
       const create = jest.fn().mockReturnValue(createdEntity);
       const save = jest.fn().mockRejectedValueOnce(new Error('db connection lost'));
-      const service = new CategoriesService({ create, save } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ create, save });
 
       await expect(service.create({ name: 'Cây Nội Thất' })).rejects.toThrow('db connection lost');
     });
@@ -307,67 +343,101 @@ describe('CategoriesService (T-108)', () => {
   describe('update', () => {
     it('nên ném 404 NOT_FOUND khi danh mục không tồn tại', async () => {
       const findOne = jest.fn().mockResolvedValue(null);
-      const service = new CategoriesService({ findOne } as unknown as Repository<Category>);
+      const manager = createUpdateManager({ findOne });
+      const { service } = createCategoriesService({}, { transaction: mockTransaction(manager) });
 
       await expectAppError(
         () => service.update('20000000-0000-4000-8000-000000000099', { name: 'Mới' }),
         HttpStatus.NOT_FOUND,
         ERROR_CODES.NOT_FOUND,
       );
+      expect(findOne).toHaveBeenCalledWith({
+        where: { id: '20000000-0000-4000-8000-000000000099' },
+        lock: { mode: 'pessimistic_write' },
+      });
     });
 
-    it('nên tự sinh lại slug khi cập nhật name (FR-010, BR-008)', async () => {
+    it('nên tự sinh lại slug và chỉ update trường được gửi khi cập nhật name (FR-010, BR-008)', async () => {
       const existing = createMockCategory({ name: 'Cây Cũ', slug: 'cay-cu' });
+      const updated = createMockCategory({ name: 'Cây Cảnh Mới', slug: 'cay-canh-moi' });
       const findOne = jest.fn().mockResolvedValue(existing);
-      const save = jest.fn().mockImplementation((entity: Category) => Promise.resolve(entity));
-      const service = new CategoriesService({ findOne, save } as unknown as Repository<Category>);
+      const update = jest.fn().mockResolvedValue({ affected: 1 });
+      const findOneByOrFail = jest.fn().mockResolvedValue(updated);
+      const manager = createUpdateManager({ findOne, update, findOneByOrFail });
+      const { service } = createCategoriesService({}, { transaction: mockTransaction(manager) });
 
       const result = await service.update(existing.id, { name: 'Cây Cảnh Mới' });
 
-      expect(existing.name).toBe('Cây Cảnh Mới');
-      expect(existing.slug).toBe('cay-canh-moi');
-      expect(save).toHaveBeenCalledWith(existing);
+      expect(findOne).toHaveBeenCalledWith({
+        where: { id: existing.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(update).toHaveBeenCalledWith(existing.id, {
+        name: 'Cây Cảnh Mới',
+        slug: 'cay-canh-moi',
+      });
+      expect(findOneByOrFail).toHaveBeenCalledWith({ id: existing.id });
+      expect(result.name).toBe('Cây Cảnh Mới');
       expect(result.slug).toBe('cay-canh-moi');
     });
 
-    it('nên giữ nguyên name và slug cũ khi chỉ cập nhật isActive mà không gửi name', async () => {
+    it('nên chỉ update isActive (không gửi name/slug) khi chỉ cập nhật isActive', async () => {
       const existing = createMockCategory({
         name: 'Cây Nội Thất',
         slug: 'cay-noi-that',
         isActive: true,
       });
+      const updated = createMockCategory({ ...existing, isActive: false });
       const findOne = jest.fn().mockResolvedValue(existing);
-      const save = jest.fn().mockImplementation((entity: Category) => Promise.resolve(entity));
-      const service = new CategoriesService({ findOne, save } as unknown as Repository<Category>);
+      const update = jest.fn().mockResolvedValue({ affected: 1 });
+      const findOneByOrFail = jest.fn().mockResolvedValue(updated);
+      const manager = createUpdateManager({ findOne, update, findOneByOrFail });
+      const { service } = createCategoriesService({}, { transaction: mockTransaction(manager) });
 
       const result = await service.update(existing.id, { isActive: false });
 
-      expect(existing.name).toBe('Cây Nội Thất');
-      expect(existing.slug).toBe('cay-noi-that');
-      expect(existing.isActive).toBe(false);
+      expect(update).toHaveBeenCalledWith(existing.id, { isActive: false });
       expect(result.isActive).toBe(false);
+      expect(result.name).toBe('Cây Nội Thất');
       expect(result.slug).toBe('cay-noi-that');
+    });
+
+    it('nên bỏ qua update nhưng vẫn trả bản ghi hiện tại khi dto rỗng ({})', async () => {
+      const existing = createMockCategory();
+      const findOne = jest.fn().mockResolvedValue(existing);
+      const update = jest.fn();
+      const findOneByOrFail = jest.fn().mockResolvedValue(existing);
+      const manager = createUpdateManager({ findOne, update, findOneByOrFail });
+      const { service } = createCategoriesService({}, { transaction: mockTransaction(manager) });
+
+      const result = await service.update(existing.id, {});
+
+      expect(update).not.toHaveBeenCalled();
+      expect(findOneByOrFail).toHaveBeenCalledWith({ id: existing.id });
+      expect(result.id).toBe(existing.id);
     });
 
     it('nên ném 400 VALIDATION_ERROR khi name mới không sinh được slug hợp lệ', async () => {
       const existing = createMockCategory();
       const findOne = jest.fn().mockResolvedValue(existing);
-      const save = jest.fn();
-      const service = new CategoriesService({ findOne, save } as unknown as Repository<Category>);
+      const update = jest.fn();
+      const manager = createUpdateManager({ findOne, update });
+      const { service } = createCategoriesService({}, { transaction: mockTransaction(manager) });
 
       await expectAppError(
         () => service.update(existing.id, { name: '###' }),
         HttpStatus.BAD_REQUEST,
         ERROR_CODES.VALIDATION_ERROR,
       );
-      expect(save).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
     });
 
     it('nên ném 409 CATEGORY_SLUG_EXISTS khi slug mới trùng danh mục khác (PG 23505)', async () => {
       const existing = createMockCategory();
       const findOne = jest.fn().mockResolvedValue(existing);
-      const save = jest.fn().mockRejectedValueOnce(createPgError('23505', 'uq_categories_slug'));
-      const service = new CategoriesService({ findOne, save } as unknown as Repository<Category>);
+      const update = jest.fn().mockRejectedValueOnce(createPgError('23505', 'uq_categories_slug'));
+      const manager = createUpdateManager({ findOne, update });
+      const { service } = createCategoriesService({}, { transaction: mockTransaction(manager) });
 
       await expectAppError(
         () => service.update(existing.id, { name: 'Sen Đá' }),
@@ -379,8 +449,9 @@ describe('CategoriesService (T-108)', () => {
     it('nên ném lại lỗi gốc khi gặp lỗi DB khác ngoài 23505 lúc cập nhật', async () => {
       const existing = createMockCategory();
       const findOne = jest.fn().mockResolvedValue(existing);
-      const save = jest.fn().mockRejectedValueOnce(new Error('write timeout'));
-      const service = new CategoriesService({ findOne, save } as unknown as Repository<Category>);
+      const update = jest.fn().mockRejectedValueOnce(new Error('write timeout'));
+      const manager = createUpdateManager({ findOne, update });
+      const { service } = createCategoriesService({}, { transaction: mockTransaction(manager) });
 
       await expect(service.update(existing.id, { isActive: false })).rejects.toThrow(
         'write timeout',
@@ -391,7 +462,7 @@ describe('CategoriesService (T-108)', () => {
   describe('remove', () => {
     it('nên xóa cứng thành công và trả { deleted: true } (FR-010)', async () => {
       const del = jest.fn().mockResolvedValue({ affected: 1 });
-      const service = new CategoriesService({ delete: del } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ delete: del });
 
       const result = await service.remove('20000000-0000-4000-8000-000000000001');
 
@@ -401,7 +472,7 @@ describe('CategoriesService (T-108)', () => {
 
     it('nên ném 404 NOT_FOUND khi danh mục không tồn tại (affected === 0)', async () => {
       const del = jest.fn().mockResolvedValue({ affected: 0 });
-      const service = new CategoriesService({ delete: del } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ delete: del });
 
       await expectAppError(
         () => service.remove('20000000-0000-4000-8000-000000000099'),
@@ -412,7 +483,7 @@ describe('CategoriesService (T-108)', () => {
 
     it('nên ném 409 CATEGORY_IN_USE khi còn sản phẩm tham chiếu (PG 23503 ON DELETE RESTRICT, BR-008)', async () => {
       const del = jest.fn().mockRejectedValueOnce(createPgError('23503', 'fk_products_category'));
-      const service = new CategoriesService({ delete: del } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ delete: del });
 
       await expectAppError(
         () => service.remove('20000000-0000-4000-8000-000000000001'),
@@ -423,7 +494,7 @@ describe('CategoriesService (T-108)', () => {
 
     it('nên ném lại lỗi gốc khi gặp lỗi DB khác ngoài 23503', async () => {
       const del = jest.fn().mockRejectedValueOnce(new Error('unexpected db failure'));
-      const service = new CategoriesService({ delete: del } as unknown as Repository<Category>);
+      const { service } = createCategoriesService({ delete: del });
 
       await expect(service.remove('20000000-0000-4000-8000-000000000001')).rejects.toThrow(
         'unexpected db failure',
@@ -434,7 +505,7 @@ describe('CategoriesService (T-108)', () => {
   describe('DTO mappers (toPublicDto & toAdminDto)', () => {
     it('nên chỉ whitelist đúng trường cho toPublicDto và toAdminDto', () => {
       const entity = createMockCategory();
-      const service = new CategoriesService({} as unknown as Repository<Category>);
+      const { service } = createCategoriesService({});
 
       const publicDto = service.toPublicDto(entity);
       expect(publicDto).toEqual({
