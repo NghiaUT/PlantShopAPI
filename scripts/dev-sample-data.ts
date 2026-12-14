@@ -1097,8 +1097,12 @@ async function cleanSampleData(client: Client): Promise<Record<string, number>> 
   const productIds = DEV_SAMPLE_PRODUCTS.map((p) => p.id);
   const categorySlugs = DEV_SAMPLE_CATEGORIES.map((c) => c.slug);
   const userEmails = DEV_SAMPLE_USERS.map((u) => u.email);
+  const userIds = DEV_SAMPLE_USERS.map((u) => u.id);
 
   // Xóa theo thứ tự phụ thuộc FK: product_images -> products -> categories -> users
+  const orderRes = await client.query('DELETE FROM "orders" WHERE "user_id" = ANY($1::uuid[])', [
+    userIds,
+  ]);
   const imgRes = await client.query(
     'DELETE FROM "product_images" WHERE "product_id" = ANY($1::uuid[])',
     [productIds],
@@ -1118,6 +1122,7 @@ async function cleanSampleData(client: Client): Promise<Record<string, number>> 
     products: prodRes.rowCount ?? 0,
     categories: catRes.rowCount ?? 0,
     users: userRes.rowCount ?? 0,
+    orders: orderRes.rowCount ?? 0,
   };
 }
 
