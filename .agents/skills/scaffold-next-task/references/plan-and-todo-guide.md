@@ -51,6 +51,9 @@ Sau khi scaffold và verify xong, trình bày đúng cấu trúc sau trong câu 
 - **Acceptance Criteria:**
   - ...
 - **Lưu ý từ `progress.md` / Out-of-Scope V1:** ...
+- **Context đã tra cứu (Progressive Discovery):**
+  - *Docs:* `<file#section>` (vd `functional-requirements.md (FR-015)`, `data-model.md (products)`, ...)
+  - *Code:* `<các file src/ đã inspect>` (vd `error-codes.ts`, `database.enums.ts`, `categories.service.ts`)
 
 ### 2. Thư viện cần cài thêm (nếu có)
 > Chưa chỉnh sửa `package.json`. Hãy chạy lệnh sau trước khi mở comment phần import tương ứng:
