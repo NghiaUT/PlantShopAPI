@@ -12,14 +12,30 @@
 | **Phase hiện tại** | Phase 1 — Core MVP (Đang triển khai Stage 1.6: Orders COD & Admin State Machine) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `13 / 33` (`T-101`..`T-113` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-114`** — Implement `OrdersModule` Customer COD (`POST/GET /orders`, `GET /orders/:id`, `PATCH /orders/:id/cancel`) |
+| **Tiến độ Implementation Tasks** | `14 / 33` (`T-101`..`T-114` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-115`** — Implement `OrdersModule` Admin (`GET /admin/orders*`, `PATCH /admin/orders/:id/status`) |
 | **Blockers / Open Decisions** | Không có |
 | **Cập nhật lần cuối** | `2026-12-14` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-14] — Hoàn thành Task T-114 (`OrdersModule` Customer COD)
+- **Task đã xử lý:** `T-114` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/utils/create-pagination-meta.util.ts` & `src/modules/products/products.service.ts`: tách helper dùng chung `createPaginationMeta` cho phân trang.
+  - `src/modules/orders/`: mở rộng `orders.constants.ts` (hằng số validation đơn hàng & `VIETNAM_PHONE_REGEX`), tạo entities `Order` (4 cột tổng tiền `bigint` kèm `bigintTransformer`) & `OrderItem` (snapshot), tạo DTOs (`CreateOrderDto`, `CustomerOrdersQueryDto`, `CancelOrderDto`, `order-response.dto.ts`), triển khai `OrdersService` (`createCustomerOrder` với 1 transaction khóa `users` `FOR UPDATE`, sort `productId ASC`, atomic `UPDATE products ... RETURNING` kèm phân biệt `PRODUCT_NOT_AVAILABLE`/`INSUFFICIENT_STOCK` có `details.productId`, lưu snapshot; `findAllByCustomer`; `findOneByCustomer` cô lập `404`; `cancelByCustomer` atomic `affected === 1` hoàn kho không phát `product.restocked`), tạo `OrdersController` (`@Roles(UserRole.CUSTOMER)`, không gắn `ThrottlerGuard`, đầy đủ Swagger), đăng ký `OrdersModule` vào `src/app.module.ts`.
+  - `src/modules/orders/orders.service.spec.ts`: hoàn thiện `80` unit tests phủ Entity metadata, DTO validation (gồm mass assignment & regex SĐT VN), `OrdersService` và `OrdersController` (`orders.service.ts` đạt `98.94%` Stmts / `98.92%` Lines, `orders.controller.ts` đạt `100%`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`15 passed, 15 total` suites; `631 passed, 631 total` tests; `97.78%` Stmts, `98.01%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `OrdersModule` đã sẵn sàng cho `T-115` bổ sung `AdminOrdersController`, Admin DTOs và các method quản trị đơn hàng trên `OrdersService`.
+- **Bước kế tiếp:** Thực hiện **`T-115`** (Implement `OrdersModule` Admin — `GET /admin/orders*`, `PATCH /admin/orders/:id/status`).
 
 ### [2026-12-14] — Hoàn thành Task T-113 (Pure Services `OrderPricingService` & `OrderStateTransitionGuard`)
 - **Task đã xử lý:** `T-113` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
