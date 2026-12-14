@@ -1,7 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
+import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { CustomerOrdersQueryDto } from './dto/customer-orders-query.dto';
@@ -11,6 +12,7 @@ import {
   OrderItemResponseDto,
   OrderListItemResponseDto,
 } from './dto/order-response.dto';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrderItem } from './entities/order-item.entity';
 import { Order } from './entities/order.entity';
 import { OrderPricingService } from './services/order-pricing.service';
@@ -35,8 +37,8 @@ interface ClaimedProductRow {
 }
 
 /**
- * Service quản lý đơn hàng phía khách hàng — luồng COD Phase 1
- * (`T-114`, `FR-016`..`FR-018`, `BR-001`..`BR-007`, `BR-017`, `BR-020`..`BR-022`, `NFR-008`, `ADR-006`, `ADR-007`, `ADR-013`).
+ * Service quản lý đơn hàng phía khách hàng (COD Phase 1) và quản trị phía Admin
+ * (`T-114`, `T-115`, `FR-016`..`FR-019`, `BR-001`..`BR-007`, `BR-017`, `BR-020`..`BR-022`, `NFR-008`, `NFR-013`, `ADR-006`, `ADR-007`, `ADR-013`).
  */
 @Injectable()
 export class OrdersService {
@@ -94,9 +96,7 @@ export class OrdersService {
     });
 
     // 4. Bản sao items để sắp xếp theo productId tăng dần để tránh deadlock
-    const sortItems = [...dto.items].sort((a, b) =>
-      a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
-    );
+    const sortItems = this.sortItems(dto.items);
 
     // 5. Thực thi logic chính trong một transaction
     const { savedOrder } = await this.dataSource.transaction(async (manager) => {
@@ -358,20 +358,10 @@ export class OrdersService {
       }
 
       if (transition.effects.restoreStock) {
-        const sortItems = [...order.items].sort((a, b) =>
-          a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
-        );
+        const sortItems = this.sortItems(order.items);
+
         for (const item of sortItems) {
-          await manager
-            .getRepository(Product)
-            .createQueryBuilder()
-            .update(Product)
-            .set({
-              stock: () => '"stock" + :qty',
-            })
-            .where('id = :id', { id: item.productId })
-            .setParameter('qty', item.quantity)
-            .execute();
+          await this.restoreStockProduct(manager, item);
         }
         // TUYỆT ĐỐI KHÔNG phát sự kiện `product.restocked` khi hoàn kho do hủy đơn (`BR-017`).
         // (Hook Phase 3 `T-301`: hoàn 100% `order.usedPoints` nếu `transition.effects.refundUsedPoints`).
@@ -389,6 +379,176 @@ export class OrdersService {
       }
 
       return { updatedOrder };
+    });
+
+    return this.toOrderDetailDto(updatedOrder);
+  }
+
+  /**
+   * Danh sách toàn bộ đơn hàng cho Admin có lọc & phân trang (`GET /api/v1/admin/orders`, `T-115`, `FR-019`).
+   */
+  async findAllAdmin(
+    query: AdminOrdersQueryDto,
+  ): Promise<PaginatedResponseData<OrderListItemResponseDto>> {
+    const { orderStatus, paymentStatus, paymentMethod, page, limit } = query;
+    const qb = this.orderRepository.createQueryBuilder('order');
+    if (orderStatus) {
+      qb.andWhere('order.orderStatus = :orderStatus', { orderStatus });
+    }
+
+    if (paymentStatus) {
+      qb.andWhere('order.paymentStatus = :paymentStatus', { paymentStatus });
+    }
+
+    if (paymentMethod) {
+      qb.andWhere('order.paymentMethod = :paymentMethod', { paymentMethod });
+    }
+
+    const [orders, total] = await qb
+      .orderBy('order.createdAt', 'DESC')
+      .addOrderBy('order.id', 'ASC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    return {
+      data: orders.map((order) => this.toOrderListItemDto(order)),
+      meta: createPaginationMeta(total, page, limit),
+    };
+  }
+
+  /**
+   * Xem chi tiết đơn hàng bất kỳ cho Admin (`GET /api/v1/admin/orders/:id`, `T-115`, `FR-019`).
+   */
+  async findOneAdmin(orderId: string): Promise<OrderDetailResponseDto> {
+    const order = await this.orderRepository.findOne({
+      where: { id: orderId },
+      relations: { items: true },
+    });
+
+    if (!order) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        errorCode: ERROR_CODES.NOT_FOUND,
+        message: `Order #${orderId} can not be found`,
+      });
+    }
+
+    return this.toOrderDetailDto(order);
+  }
+
+  /**
+   * Admin cập nhật trạng thái đơn hàng theo bảng State Machine `BR-022` (`PATCH /api/v1/admin/orders/:id/status`,
+   * `T-115`, `FR-019`, `BR-017`, `BR-020`..`BR-022`, `NFR-013`, `ADR-007`).
+   */
+  async updateStatusByAdmin(
+    orderId: string,
+    dto: UpdateOrderStatusDto,
+  ): Promise<OrderDetailResponseDto> {
+    // `PATCH /api/v1/admin/orders/:id/confirm-refund` thuộc Phase 2 (`T-206`); không hỗ trợ đổi/trả hàng sau `DELIVERED`.
+    const adminTargetToAction = this.orderStateTransitionGuard.mapAdminTargetStatusToAction(
+      dto.status,
+    );
+
+    if (adminTargetToAction === null) {
+      throw new AppException({
+        statusCode: HttpStatus.CONFLICT,
+        errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
+        message: 'Invalid order transitions',
+      });
+    }
+
+    const updatedOrder = await this.dataSource.transaction(async (manager) => {
+      const orderRepositoryTransaction = manager.getRepository(Order);
+
+      const order = await orderRepositoryTransaction.findOne({
+        where: { id: orderId },
+        relations: { items: true },
+      });
+
+      if (!order) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          errorCode: ERROR_CODES.NOT_FOUND,
+          message: `Order #${orderId} can not be found`,
+        });
+      }
+
+      // Kiểm tra transition tiếp theo
+      const transition = this.orderStateTransitionGuard.assertTransition({
+        paymentMethod: order.paymentMethod,
+        currentOrderStatus: order.orderStatus,
+        currentPaymentStatus: order.paymentStatus,
+        actor: OrderTransitionActor.ADMIN,
+        action: adminTargetToAction,
+        isPointsAwarded: order.isPointsAwarded,
+      });
+
+      const cancelReason = dto.cancelReason?.trim() || null;
+
+      if (transition.effects.requiresCancelReason && !cancelReason) {
+        throw new AppException({
+          statusCode: HttpStatus.BAD_REQUEST,
+          errorCode: ERROR_CODES.VALIDATION_ERROR,
+          message: 'Missing cancel reason (required)',
+        });
+      }
+
+      const updatePayload: Partial<Order> = {
+        paymentStatus: transition.nextPaymentStatus,
+        orderStatus: transition.nextOrderStatus,
+        ...(transition.effects.cancelledBy !== null && {
+          cancelledBy: transition.effects.cancelledBy,
+          cancelReason,
+        }),
+        ...(transition.effects.awardEarnedPoints && { isPointsAwarded: true }),
+      };
+
+      // Atomic update
+      const qb = manager
+        .createQueryBuilder()
+        .update(Order)
+        .set(updatePayload)
+        .where('"id" = :orderId', { orderId })
+        .andWhere('order_status = :guardOrderStatus', {
+          guardOrderStatus: transition.whereGuard.orderStatus,
+        })
+        .andWhere('payment_status = :guardPaymentStatus', {
+          guardPaymentStatus: transition.whereGuard.paymentStatus,
+        });
+
+      if (transition.whereGuard.requirePointsNotAwarded === true) {
+        qb.andWhere('is_points_awarded = false');
+      }
+
+      const updateResult = await qb.returning('id, order_status, payment_status').execute();
+
+      if (updateResult.affected !== 1) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
+          message: 'Invalid order transition',
+        });
+      }
+
+      if (transition.effects.restoreStock) {
+        const sortItems = this.sortItems(order.items);
+
+        for (const item of sortItems) {
+          // Không phát sự kiện product.restocked.
+          await this.restoreStockProduct(manager, item);
+        }
+      }
+      // (Hook Phase 3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
+      // (Hook Phase 3 `T-301`) Nếu `transition.effects.awardEarnedPoints && order.earnedPoints > 0`: cộng `order.earnedPoints` vào `users.green_points` đúng 1 lần (`BR-006`, `IT-03`).
+      const updatedOrder = await orderRepositoryTransaction.findOne({
+        where: { id: orderId },
+        relations: { items: true },
+      });
+
+      if (!updatedOrder) throw new Error('Can not find order after update');
+
+      return updatedOrder;
     });
 
     return this.toOrderDetailDto(updatedOrder);
@@ -444,5 +604,39 @@ export class OrdersService {
       ...this.toOrderListItemDto(order),
       items: (order.items ?? []).map((item) => this.toOrderItemDto(item)),
     };
+  }
+
+  /** Helper hỗ trợ sort danh sách item theo product.id ASC */
+  private sortItems<T extends { productId: string }>(items: T[]): T[] {
+    return [...(items ?? [])].sort((a, b) =>
+      a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
+    );
+  }
+
+  /**
+   * Helper hỗ trợ hoàn kho trong transaction khi hủy đơn (ADMIN và CUSTOMER)
+   * Atomic increment stock
+   * @param manager Entity Manager của transaction
+   * @param item OrderItem cần hoàn
+   */
+  private async restoreStockProduct(manager: EntityManager, item: OrderItem): Promise<void> {
+    const result = await manager
+      .getRepository(Product)
+      .createQueryBuilder()
+      .update(Product)
+      .set({
+        stock: () => '"stock" + :qty',
+      })
+      .where('id = :id', { id: item.productId })
+      .setParameter('qty', item.quantity)
+      .execute();
+
+    if (result.affected !== 1) {
+      throw new AppException({
+        statusCode: HttpStatus.NOT_FOUND,
+        errorCode: ERROR_CODES.NOT_FOUND,
+        message: `Product ${item.productId} not found`,
+      });
+    }
   }
 }

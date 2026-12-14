@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AdminOrdersController } from './admin-orders.controller';
 import { OrderItem } from './entities/order-item.entity';
 import { Order } from './entities/order.entity';
 import { OrdersController } from './orders.controller';
@@ -12,7 +13,7 @@ import { OrderStateTransitionGuard } from './services/order-state-transition.gua
  */
 @Module({
   imports: [TypeOrmModule.forFeature([Order, OrderItem])],
-  controllers: [OrdersController],
+  controllers: [OrdersController, AdminOrdersController],
   providers: [OrdersService, OrderPricingService, OrderStateTransitionGuard],
   exports: [OrdersService, OrderPricingService, OrderStateTransitionGuard],
 })

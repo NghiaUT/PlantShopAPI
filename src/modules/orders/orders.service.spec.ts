@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { HttpStatus } from '@nestjs/common';
-import { GUARDS_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
@@ -30,9 +30,12 @@ import { bigintTransformer } from '../../common/transformers/bigint.transformer'
 import { type Category } from '../categories/entities/category.entity';
 import { Product } from '../products/entities/product.entity';
 import { User } from '../users/entities/user.entity';
+import { AdminOrdersController } from './admin-orders.controller';
+import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { CustomerOrdersQueryDto } from './dto/customer-orders-query.dto';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrderItem } from './entities/order-item.entity';
 import { Order } from './entities/order.entity';
 import {
@@ -1321,6 +1324,794 @@ describe('OrdersModule — Customer COD (T-114)', () => {
       expect(mockService.findAllByCustomer).toHaveBeenCalledWith(USER_ID, queryDto);
       expect(mockService.findOneByCustomer).toHaveBeenCalledWith(USER_ID, ORDER_ID);
       expect(mockService.cancelByCustomer).toHaveBeenCalledWith(USER_ID, ORDER_ID, cancelDto);
+    });
+  });
+});
+
+describe('OrdersModule Admin (T-115)', () => {
+  function createAdminUpdateManager(options: {
+    initialOrder: Order | null;
+    updateOrderAffected?: number;
+    restoreProductAffected?: number;
+    refetchedOrder?: Order | null;
+  }) {
+    const orderUpdateQb = createUpdateQb(options.updateOrderAffected ?? 1);
+    const productUpdateQbs: ReturnType<typeof createUpdateQb>[] = [];
+
+    const orderRepo = {
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce(options.initialOrder)
+        .mockResolvedValueOnce(
+          options.refetchedOrder !== undefined ? options.refetchedOrder : options.initialOrder,
+        ),
+    };
+
+    const productRepo = {
+      createQueryBuilder: jest.fn(() => {
+        const qb = createUpdateQb(options.restoreProductAffected ?? 1);
+        productUpdateQbs.push(qb);
+        return qb;
+      }),
+    };
+
+    const getRepository = jest.fn((entity: unknown) => {
+      if (entity === Order) return orderRepo;
+      if (entity === Product) return productRepo;
+      return {};
+    });
+
+    const createQueryBuilder = jest.fn(() => orderUpdateQb);
+
+    const manager = {
+      getRepository,
+      createQueryBuilder,
+    } as unknown as EntityManager;
+
+    return { manager, orderRepo, productRepo, orderUpdateQb, productUpdateQbs, createQueryBuilder };
+  }
+
+  describe('AdminOrdersQueryDto', () => {
+    it('nên chấp nhận query rỗng và dùng page=1, limit=20 mặc định (FR-019)', () => {
+      const dto = plainToInstance(AdminOrdersQueryDto, {});
+      expect(dto.page).toBe(1);
+      expect(dto.limit).toBe(20);
+      expect(dto.orderStatus).toBeUndefined();
+      expect(dto.paymentStatus).toBeUndefined();
+      expect(dto.paymentMethod).toBeUndefined();
+      expect(validateSync(dto)).toHaveLength(0);
+    });
+
+    it('nên chấp nhận các enum hợp lệ orderStatus, paymentStatus, paymentMethod kèm page/limit (FR-019)', () => {
+      const dto = plainToInstance(AdminOrdersQueryDto, {
+        orderStatus: OrderStatus.SHIPPING,
+        paymentStatus: PaymentStatus.PAID,
+        paymentMethod: PaymentMethod.VNPAY,
+        page: '2',
+        limit: '10',
+      });
+      expect(dto.orderStatus).toBe(OrderStatus.SHIPPING);
+      expect(dto.paymentStatus).toBe(PaymentStatus.PAID);
+      expect(dto.paymentMethod).toBe(PaymentMethod.VNPAY);
+      expect(dto.page).toBe(2);
+      expect(dto.limit).toBe(10);
+      expect(validateSync(dto)).toHaveLength(0);
+    });
+
+    it.each([
+      { name: 'orderStatus không hợp lệ', query: { orderStatus: 'UNKNOWN' } },
+      { name: 'paymentStatus không hợp lệ', query: { paymentStatus: 'CHARGED' } },
+      { name: 'paymentMethod không hợp lệ', query: { paymentMethod: 'CASH' } },
+      { name: 'page < 1', query: { page: '0' } },
+      { name: 'limit > 50', query: { limit: '51' } },
+    ])('nên từ chối $name (400 VALIDATION_ERROR)', async ({ query }) => {
+      const pipe = createGlobalValidationPipe();
+      await expectAppError(
+        () => pipe.transform(query, { type: 'query', metatype: AdminOrdersQueryDto }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    });
+
+    it('nên từ chối trường không khai báo (vd userId) khi bật forbidNonWhitelisted (400 VALIDATION_ERROR)', async () => {
+      const pipe = createGlobalValidationPipe();
+      await expectAppError(
+        () => pipe.transform({ userId: USER_ID }, { type: 'query', metatype: AdminOrdersQueryDto }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    });
+  });
+
+  describe('UpdateOrderStatusDto', () => {
+    it.each([
+      OrderStatus.CONFIRMED,
+      OrderStatus.SHIPPING,
+      OrderStatus.DELIVERED,
+      OrderStatus.PENDING,
+    ])('nên chấp nhận status %s không kèm cancelReason (FR-019)', (status) => {
+      const dto = plainToInstance(UpdateOrderStatusDto, { status });
+      expect(dto.status).toBe(status);
+      expect(dto.cancelReason).toBeUndefined();
+      expect(validateSync(dto)).toHaveLength(0);
+    });
+
+    it.each([
+      { name: 'thiếu cancelReason', payload: { status: OrderStatus.CANCELLED } },
+      {
+        name: 'cancelReason = null',
+        payload: { status: OrderStatus.CANCELLED, cancelReason: null },
+      },
+      {
+        name: 'cancelReason chỉ toàn khoảng trắng',
+        payload: { status: OrderStatus.CANCELLED, cancelReason: '   ' },
+      },
+    ])(
+      'nên từ chối khi status = CANCELLED và $name (400 VALIDATION_ERROR, BR-021)',
+      async ({ payload }) => {
+        const pipe = createGlobalValidationPipe();
+        await expectAppError(
+          () => pipe.transform(payload, { type: 'body', metatype: UpdateOrderStatusDto }),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+      },
+    );
+
+    it('nên chấp nhận khi status = CANCELLED kèm cancelReason hợp lệ và tự trim khoảng trắng (BR-021)', () => {
+      const dto = plainToInstance(UpdateOrderStatusDto, {
+        status: OrderStatus.CANCELLED,
+        cancelReason: '  Khách từ chối nhận hàng  ',
+      });
+      expect(dto.cancelReason).toBe('Khách từ chối nhận hàng');
+      expect(validateSync(dto)).toHaveLength(0);
+    });
+
+    it.each([
+      {
+        name: 'cancelReason vượt quá 500 ký tự khi CANCELLED',
+        payload: {
+          status: OrderStatus.CANCELLED,
+          cancelReason: 'a'.repeat(ORDER_CANCEL_REASON_MAX_LENGTH + 1),
+        },
+      },
+      {
+        name: 'cancelReason vượt quá 500 ký tự khi CONFIRMED',
+        payload: {
+          status: OrderStatus.CONFIRMED,
+          cancelReason: 'a'.repeat(ORDER_CANCEL_REASON_MAX_LENGTH + 1),
+        },
+      },
+      {
+        name: 'cancelReason sai kiểu (number) khi CANCELLED',
+        payload: {
+          status: OrderStatus.CANCELLED,
+          cancelReason: 12345,
+        },
+      },
+      {
+        name: 'cancelReason sai kiểu (number) khi CONFIRMED',
+        payload: {
+          status: OrderStatus.CONFIRMED,
+          cancelReason: 12345,
+        },
+      },
+    ])('nên từ chối $name (400 VALIDATION_ERROR)', async ({ payload }) => {
+      const pipe = createGlobalValidationPipe();
+      await expectAppError(
+        () => pipe.transform(payload, { type: 'body', metatype: UpdateOrderStatusDto }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    });
+
+    it('nên chặn mass assignment khi gửi kèm paymentStatus (400 VALIDATION_ERROR, BR-020)', async () => {
+      const pipe = createGlobalValidationPipe();
+      await expectAppError(
+        () =>
+          pipe.transform(
+            { status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID },
+            { type: 'body', metatype: UpdateOrderStatusDto },
+          ),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    });
+  });
+
+  describe('OrdersService.findAllAdmin', () => {
+    it('nên trả danh sách toàn bộ đơn hàng không lọc userId, sắp xếp createdAt DESC, id ASC, có skip/take và whitelist (FR-019)', async () => {
+      const { service, orderRepository } = createServiceHarness();
+      const order = createMockOrder({
+        isPointsAwarded: true,
+        vnpTxnRef: 'secret-txn-ref',
+        vnpTransactionNo: 'secret-txn-no',
+        vnpPayDate: '20261214090000',
+      });
+      const qb = createOrderListQb([order], 25);
+      orderRepository.createQueryBuilder.mockReturnValueOnce(qb);
+
+      const result = await service.findAllAdmin(
+        plainToInstance(AdminOrdersQueryDto, { page: '2', limit: '10' }),
+      );
+
+      expect(qb.where).not.toHaveBeenCalled();
+      expect(qb.andWhere).not.toHaveBeenCalled();
+      expect(qb.orderBy).toHaveBeenCalledWith('order.createdAt', 'DESC');
+      expect(qb.addOrderBy).toHaveBeenCalledWith('order.id', 'ASC');
+      expect(qb.skip).toHaveBeenCalledWith(10);
+      expect(qb.take).toHaveBeenCalledWith(10);
+      expect(result.meta).toEqual({ page: 2, limit: 10, totalItems: 25, totalPages: 3 });
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0]).not.toHaveProperty('isPointsAwarded');
+      expect(result.data[0]).not.toHaveProperty('vnpTxnRef');
+      expect(result.data[0]).not.toHaveProperty('vnpTransactionNo');
+      expect(result.data[0]).not.toHaveProperty('vnpPayDate');
+      expect(result.data[0]).not.toHaveProperty('user');
+      expect(result.data[0]).not.toHaveProperty('items');
+    });
+
+    it('nên áp dụng bộ lọc orderStatus, paymentStatus, paymentMethod đúng tên cột khi được truyền (FR-019)', async () => {
+      const { service, orderRepository } = createServiceHarness();
+      const qb = createOrderListQb([createMockOrder()], 1);
+      orderRepository.createQueryBuilder.mockReturnValueOnce(qb);
+
+      await service.findAllAdmin(
+        plainToInstance(AdminOrdersQueryDto, {
+          orderStatus: OrderStatus.SHIPPING,
+          paymentStatus: PaymentStatus.PAID,
+          paymentMethod: PaymentMethod.VNPAY,
+          page: '1',
+          limit: '20',
+        }),
+      );
+
+      expect(qb.andWhere).toHaveBeenCalledWith('order.orderStatus = :orderStatus', {
+        orderStatus: OrderStatus.SHIPPING,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('order.paymentStatus = :paymentStatus', {
+        paymentStatus: PaymentStatus.PAID,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('order.paymentMethod = :paymentMethod', {
+        paymentMethod: PaymentMethod.VNPAY,
+      });
+    });
+
+    it('nên trả pagination meta đúng khi không có đơn hàng phù hợp (FR-019)', async () => {
+      const { service, orderRepository } = createServiceHarness();
+      const qb = createOrderListQb([], 0);
+      orderRepository.createQueryBuilder.mockReturnValueOnce(qb);
+
+      const result = await service.findAllAdmin(plainToInstance(AdminOrdersQueryDto, {}));
+
+      expect(result).toEqual({
+        data: [],
+        meta: { page: 1, limit: 20, totalItems: 0, totalPages: 0 },
+      });
+    });
+  });
+
+  describe('OrdersService.findOneAdmin', () => {
+    it('nên trả chi tiết đơn hàng kèm items cho mọi userId và không lộ cột nội bộ (FR-019)', async () => {
+      const { service, orderRepository } = createServiceHarness();
+      const order = createMockOrder({
+        userId: '10000000-0000-4000-8000-000000000099',
+        isPointsAwarded: true,
+        vnpTxnRef: 'secret-ref',
+      });
+      orderRepository.findOne.mockResolvedValueOnce(order);
+
+      const result = await service.findOneAdmin(ORDER_ID);
+
+      expect(orderRepository.findOne).toHaveBeenCalledWith({
+        where: { id: ORDER_ID },
+        relations: { items: true },
+      });
+      expect(result.id).toBe(ORDER_ID);
+      expect(result.items).toHaveLength(1);
+      expect(result).not.toHaveProperty('isPointsAwarded');
+      expect(result).not.toHaveProperty('vnpTxnRef');
+      expect(result).not.toHaveProperty('user');
+    });
+
+    it('nên ném 404 NOT_FOUND khi không tìm thấy đơn hàng (FR-019)', async () => {
+      const { service, orderRepository } = createServiceHarness();
+      orderRepository.findOne.mockResolvedValueOnce(null);
+
+      await expectAppError(
+        () => service.findOneAdmin(ORDER_ID),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+    });
+  });
+
+  describe('OrdersService.updateStatusByAdmin', () => {
+    it('nên ném 409 INVALID_ORDER_TRANSITION ngay khi status đích là PENDING mà không mở transaction', async () => {
+      const { service, dataSource } = createServiceHarness();
+
+      await expectAppError(
+        () => service.updateStatusByAdmin(ORDER_ID, { status: OrderStatus.PENDING }),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.INVALID_ORDER_TRANSITION,
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('nên ném 404 NOT_FOUND khi không tìm thấy đơn hàng trong transaction (FR-019)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const { manager } = createAdminUpdateManager({ initialOrder: null });
+      dataSource.transaction = mockTransaction(manager);
+
+      await expectAppError(
+        () => service.updateStatusByAdmin(ORDER_ID, { status: OrderStatus.CONFIRMED }),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+    });
+
+    it.each([
+      {
+        name: 'COD PENDING -> SHIPPING (nhảy cóc)',
+        order: createMockOrder({
+          paymentMethod: PaymentMethod.COD,
+          orderStatus: OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.UNPAID,
+        }),
+        dto: { status: OrderStatus.SHIPPING },
+      },
+      {
+        name: 'COD CONFIRMED -> DELIVERED (nhảy cóc)',
+        order: createMockOrder({
+          paymentMethod: PaymentMethod.COD,
+          orderStatus: OrderStatus.CONFIRMED,
+          paymentStatus: PaymentStatus.UNPAID,
+        }),
+        dto: { status: OrderStatus.DELIVERED },
+      },
+      {
+        name: 'COD SHIPPING đã isPointsAwarded=true -> DELIVERED',
+        order: createMockOrder({
+          paymentMethod: PaymentMethod.COD,
+          orderStatus: OrderStatus.SHIPPING,
+          paymentStatus: PaymentStatus.UNPAID,
+          isPointsAwarded: true,
+        }),
+        dto: { status: OrderStatus.DELIVERED },
+      },
+      {
+        name: 'COD DELIVERED -> CANCELLED',
+        order: createMockOrder({
+          paymentMethod: PaymentMethod.COD,
+          orderStatus: OrderStatus.DELIVERED,
+          paymentStatus: PaymentStatus.PAID,
+        }),
+        dto: { status: OrderStatus.CANCELLED, cancelReason: 'Trả hàng' },
+      },
+      {
+        name: 'COD CANCELLED -> CONFIRMED',
+        order: createMockOrder({
+          paymentMethod: PaymentMethod.COD,
+          orderStatus: OrderStatus.CANCELLED,
+          paymentStatus: PaymentStatus.UNPAID,
+        }),
+        dto: { status: OrderStatus.CONFIRMED },
+      },
+      {
+        name: 'VNPAY PENDING/UNPAID -> CONFIRMED',
+        order: createMockOrder({
+          paymentMethod: PaymentMethod.VNPAY,
+          orderStatus: OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.UNPAID,
+        }),
+        dto: { status: OrderStatus.CONFIRMED },
+      },
+      {
+        name: 'VNPAY CANCELLED/REFUND_PENDING -> CONFIRMED',
+        order: createMockOrder({
+          paymentMethod: PaymentMethod.VNPAY,
+          orderStatus: OrderStatus.CANCELLED,
+          paymentStatus: PaymentStatus.REFUND_PENDING,
+        }),
+        dto: { status: OrderStatus.CONFIRMED },
+      },
+    ])('nên ném 409 INVALID_ORDER_TRANSITION khi $name (BR-022)', async ({ order, dto }) => {
+      const { service, dataSource } = createServiceHarness();
+      const { manager, createQueryBuilder } = createAdminUpdateManager({ initialOrder: order });
+      dataSource.transaction = mockTransaction(manager);
+
+      await expectAppError(
+        () => service.updateStatusByAdmin(ORDER_ID, dto),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.INVALID_ORDER_TRANSITION,
+      );
+      expect(createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { name: 'undefined', cancelReason: undefined },
+      { name: 'chỉ toàn khoảng trắng', cancelReason: '   ' },
+    ])(
+      'nên ném 400 VALIDATION_ERROR khi hủy đơn nhưng cancelReason là $name (phòng thủ service, BR-021)',
+      async ({ cancelReason }) => {
+        const { service, dataSource } = createServiceHarness();
+        const { manager, createQueryBuilder } = createAdminUpdateManager({
+          initialOrder: createMockOrder(),
+        });
+        dataSource.transaction = mockTransaction(manager);
+
+        await expectAppError(
+          () =>
+            service.updateStatusByAdmin(ORDER_ID, {
+              status: OrderStatus.CANCELLED,
+              cancelReason,
+            }),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+        expect(createQueryBuilder).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      {
+        rule: '#2 COD PENDING -> CONFIRMED',
+        paymentMethod: PaymentMethod.COD,
+        fromOrder: OrderStatus.PENDING,
+        fromPayment: PaymentStatus.UNPAID,
+        target: OrderStatus.CONFIRMED,
+        nextPayment: PaymentStatus.UNPAID,
+      },
+      {
+        rule: '#3 COD CONFIRMED -> SHIPPING',
+        paymentMethod: PaymentMethod.COD,
+        fromOrder: OrderStatus.CONFIRMED,
+        fromPayment: PaymentStatus.UNPAID,
+        target: OrderStatus.SHIPPING,
+        nextPayment: PaymentStatus.UNPAID,
+      },
+      {
+        rule: '#13 VNPAY PENDING/PAID -> CONFIRMED/PAID',
+        paymentMethod: PaymentMethod.VNPAY,
+        fromOrder: OrderStatus.PENDING,
+        fromPayment: PaymentStatus.PAID,
+        target: OrderStatus.CONFIRMED,
+        nextPayment: PaymentStatus.PAID,
+      },
+      {
+        rule: '#14 VNPAY CONFIRMED/PAID -> SHIPPING/PAID',
+        paymentMethod: PaymentMethod.VNPAY,
+        fromOrder: OrderStatus.CONFIRMED,
+        fromPayment: PaymentStatus.PAID,
+        target: OrderStatus.SHIPPING,
+        nextPayment: PaymentStatus.PAID,
+      },
+    ])(
+      'nên chuyển trạng thái $rule mà không đổi kho hoặc điểm (BR-022)',
+      async ({ paymentMethod, fromOrder, fromPayment, target, nextPayment }) => {
+        const { service, dataSource } = createServiceHarness();
+        const initialOrder = createMockOrder({
+          paymentMethod,
+          orderStatus: fromOrder,
+          paymentStatus: fromPayment,
+        });
+        const refetchedOrder = createMockOrder({
+          paymentMethod,
+          orderStatus: target,
+          paymentStatus: nextPayment,
+        });
+        const { manager, orderUpdateQb, productRepo } = createAdminUpdateManager({
+          initialOrder,
+          refetchedOrder,
+        });
+        dataSource.transaction = mockTransaction(manager);
+
+        const result = await service.updateStatusByAdmin(ORDER_ID, { status: target });
+
+        expect(orderUpdateQb.set).toHaveBeenCalledWith({
+          orderStatus: target,
+          paymentStatus: nextPayment,
+        });
+        expect(orderUpdateQb.andWhere).not.toHaveBeenCalledWith('is_points_awarded = false');
+        expect(orderUpdateQb.returning).toHaveBeenCalledWith('id, order_status, payment_status');
+        expect(productRepo.createQueryBuilder).not.toHaveBeenCalled();
+        expect(result.orderStatus).toBe(target);
+        expect(result.paymentStatus).toBe(nextPayment);
+      },
+    );
+
+    it.each([
+      {
+        rule: '#4 COD SHIPPING/UNPAID -> DELIVERED/PAID',
+        paymentMethod: PaymentMethod.COD,
+        fromPayment: PaymentStatus.UNPAID,
+      },
+      {
+        rule: '#18 VNPAY SHIPPING/PAID -> DELIVERED/PAID',
+        paymentMethod: PaymentMethod.VNPAY,
+        fromPayment: PaymentStatus.PAID,
+      },
+    ])(
+      'nên hoàn tất đơn $rule, đặt isPointsAwarded=true kèm WHERE is_points_awarded = false (BR-022, IT-03)',
+      async ({ paymentMethod, fromPayment }) => {
+        const { service, dataSource } = createServiceHarness();
+        const initialOrder = createMockOrder({
+          paymentMethod,
+          orderStatus: OrderStatus.SHIPPING,
+          paymentStatus: fromPayment,
+          isPointsAwarded: false,
+        });
+        const refetchedOrder = createMockOrder({
+          paymentMethod,
+          orderStatus: OrderStatus.DELIVERED,
+          paymentStatus: PaymentStatus.PAID,
+          isPointsAwarded: true,
+        });
+        const { manager, orderUpdateQb, productRepo } = createAdminUpdateManager({
+          initialOrder,
+          refetchedOrder,
+        });
+        dataSource.transaction = mockTransaction(manager);
+
+        const result = await service.updateStatusByAdmin(ORDER_ID, {
+          status: OrderStatus.DELIVERED,
+        });
+
+        expect(orderUpdateQb.set).toHaveBeenCalledWith({
+          orderStatus: OrderStatus.DELIVERED,
+          paymentStatus: PaymentStatus.PAID,
+          isPointsAwarded: true,
+        });
+        expect(orderUpdateQb.andWhere).toHaveBeenCalledWith('is_points_awarded = false');
+        expect(orderUpdateQb.returning).toHaveBeenCalledWith('id, order_status, payment_status');
+        expect(productRepo.createQueryBuilder).not.toHaveBeenCalled();
+        expect(result.orderStatus).toBe(OrderStatus.DELIVERED);
+        expect(result.paymentStatus).toBe(PaymentStatus.PAID);
+      },
+    );
+
+    it.each([OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.SHIPPING])(
+      'nên hủy đơn COD từ %s: ghi cancelledBy=ADMIN, cancelReason đã trim và hoàn kho theo productId ASC (BR-017, BR-021, BR-022 #6)',
+      async (fromStatus) => {
+        const { service, dataSource } = createServiceHarness();
+        const itemB = createMockOrderItem({
+          id: ORDER_ITEM_ID_2,
+          productId: PRODUCT_ID_B,
+          quantity: 3,
+        });
+        const itemA = createMockOrderItem({
+          id: ORDER_ITEM_ID_1,
+          productId: PRODUCT_ID_A,
+          quantity: 2,
+        });
+        const initialOrder = createMockOrder({
+          paymentMethod: PaymentMethod.COD,
+          orderStatus: fromStatus,
+          paymentStatus: PaymentStatus.UNPAID,
+          items: [itemB, itemA],
+        });
+        const refetchedOrder = createMockOrder({
+          ...initialOrder,
+          orderStatus: OrderStatus.CANCELLED,
+          cancelledBy: CancelledBy.ADMIN,
+          cancelReason: 'Khách không nghe máy',
+        });
+        const { manager, orderUpdateQb, productUpdateQbs } = createAdminUpdateManager({
+          initialOrder,
+          refetchedOrder,
+        });
+        dataSource.transaction = mockTransaction(manager);
+
+        const result = await service.updateStatusByAdmin(ORDER_ID, {
+          status: OrderStatus.CANCELLED,
+          cancelReason: '  Khách không nghe máy  ',
+        });
+
+        expect(orderUpdateQb.set).toHaveBeenCalledWith({
+          orderStatus: OrderStatus.CANCELLED,
+          paymentStatus: PaymentStatus.UNPAID,
+          cancelledBy: CancelledBy.ADMIN,
+          cancelReason: 'Khách không nghe máy',
+        });
+        expect(productUpdateQbs).toHaveLength(2);
+        expect(productUpdateQbs[0].where).toHaveBeenCalledWith('id = :id', { id: PRODUCT_ID_A });
+        expect(productUpdateQbs[0].setParameter).toHaveBeenCalledWith('qty', 2);
+        expect(productUpdateQbs[1].where).toHaveBeenCalledWith('id = :id', { id: PRODUCT_ID_B });
+        expect(productUpdateQbs[1].setParameter).toHaveBeenCalledWith('qty', 3);
+
+        const setPayload = productUpdateQbs[0].set.mock.calls[0] as [{ stock: () => string }];
+        expect(setPayload[0].stock()).toBe('"stock" + :qty');
+
+        expect(result.orderStatus).toBe(OrderStatus.CANCELLED);
+        expect(result.cancelledBy).toBe(CancelledBy.ADMIN);
+        expect(result.cancelReason).toBe('Khách không nghe máy');
+      },
+    );
+
+    it.each([
+      {
+        rule: '#12 VNPAY PENDING/UNPAID -> CANCELLED/UNPAID',
+        fromOrder: OrderStatus.PENDING,
+        fromPayment: PaymentStatus.UNPAID,
+        nextPayment: PaymentStatus.UNPAID,
+      },
+      {
+        rule: '#15 VNPAY PENDING/PAID -> CANCELLED/REFUND_PENDING',
+        fromOrder: OrderStatus.PENDING,
+        fromPayment: PaymentStatus.PAID,
+        nextPayment: PaymentStatus.REFUND_PENDING,
+      },
+      {
+        rule: '#15 VNPAY CONFIRMED/PAID -> CANCELLED/REFUND_PENDING',
+        fromOrder: OrderStatus.CONFIRMED,
+        fromPayment: PaymentStatus.PAID,
+        nextPayment: PaymentStatus.REFUND_PENDING,
+      },
+      {
+        rule: '#15 VNPAY SHIPPING/PAID -> CANCELLED/REFUND_PENDING',
+        fromOrder: OrderStatus.SHIPPING,
+        fromPayment: PaymentStatus.PAID,
+        nextPayment: PaymentStatus.REFUND_PENDING,
+      },
+    ])(
+      'nên hủy đơn $rule và hoàn kho (BR-022)',
+      async ({ fromOrder, fromPayment, nextPayment }) => {
+        const { service, dataSource } = createServiceHarness();
+        const initialOrder = createMockOrder({
+          paymentMethod: PaymentMethod.VNPAY,
+          orderStatus: fromOrder,
+          paymentStatus: fromPayment,
+        });
+        const refetchedOrder = createMockOrder({
+          ...initialOrder,
+          orderStatus: OrderStatus.CANCELLED,
+          paymentStatus: nextPayment,
+          cancelledBy: CancelledBy.ADMIN,
+          cancelReason: 'Hết hàng ngoài kho',
+        });
+        const { manager, orderUpdateQb, productUpdateQbs } = createAdminUpdateManager({
+          initialOrder,
+          refetchedOrder,
+        });
+        dataSource.transaction = mockTransaction(manager);
+
+        const result = await service.updateStatusByAdmin(ORDER_ID, {
+          status: OrderStatus.CANCELLED,
+          cancelReason: 'Hết hàng ngoài kho',
+        });
+
+        expect(orderUpdateQb.set).toHaveBeenCalledWith({
+          orderStatus: OrderStatus.CANCELLED,
+          paymentStatus: nextPayment,
+          cancelledBy: CancelledBy.ADMIN,
+          cancelReason: 'Hết hàng ngoài kho',
+        });
+        expect(productUpdateQbs).toHaveLength(1);
+        expect(productUpdateQbs[0].where).toHaveBeenCalledWith('id = :id', { id: PRODUCT_ID_A });
+        expect(result.paymentStatus).toBe(nextPayment);
+      },
+    );
+
+    it.each([
+      {
+        name: 'DELIVERED cạnh tranh (IT-03)',
+        initialOrder: createMockOrder({
+          orderStatus: OrderStatus.SHIPPING,
+          paymentStatus: PaymentStatus.UNPAID,
+        }),
+        dto: { status: OrderStatus.DELIVERED },
+      },
+      {
+        name: 'CANCELLED cạnh tranh',
+        initialOrder: createMockOrder({
+          orderStatus: OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.UNPAID,
+        }),
+        dto: { status: OrderStatus.CANCELLED, cancelReason: 'Hủy đồng thời' },
+      },
+    ])(
+      'nên ném 409 INVALID_ORDER_TRANSITION và không hoàn kho khi $name có affected !== 1 (NFR-013, ADR-007)',
+      async ({ initialOrder, dto }) => {
+        const { service, dataSource } = createServiceHarness();
+        const { manager, productRepo } = createAdminUpdateManager({
+          initialOrder,
+          updateOrderAffected: 0,
+        });
+        dataSource.transaction = mockTransaction(manager);
+
+        await expectAppError(
+          () => service.updateStatusByAdmin(ORDER_ID, dto),
+          HttpStatus.CONFLICT,
+          ERROR_CODES.INVALID_ORDER_TRANSITION,
+        );
+        expect(productRepo.createQueryBuilder).not.toHaveBeenCalled();
+      },
+    );
+
+    it('nên ném 404 NOT_FOUND nếu sản phẩm cần hoàn kho không tồn tại (restoreStockProduct affected !== 1)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const { manager } = createAdminUpdateManager({
+        initialOrder: createMockOrder(),
+        updateOrderAffected: 1,
+        restoreProductAffected: 0,
+      });
+      dataSource.transaction = mockTransaction(manager);
+
+      await expectAppError(
+        () =>
+          service.updateStatusByAdmin(ORDER_ID, {
+            status: OrderStatus.CANCELLED,
+            cancelReason: 'Không tìm thấy sản phẩm',
+          }),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+    });
+
+    it('nên ném lỗi nếu truy vấn lại đơn sau khi update trả null', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const { manager } = createAdminUpdateManager({
+        initialOrder: createMockOrder(),
+        updateOrderAffected: 1,
+        refetchedOrder: null,
+      });
+      dataSource.transaction = mockTransaction(manager);
+
+      await expect(
+        service.updateStatusByAdmin(ORDER_ID, { status: OrderStatus.CONFIRMED }),
+      ).rejects.toThrow('Can not find order after update');
+    });
+  });
+
+  describe('AdminOrdersController', () => {
+    it('nên khai báo @Roles(UserRole.ADMIN), @Controller("admin/orders"), không gắn ThrottlerGuard và gắn AppParseUUIDPipe cho :id', () => {
+      expect(Reflect.getMetadata(PATH_METADATA, AdminOrdersController)).toBe('admin/orders');
+      expect(Reflect.getMetadata(ROLES_KEY, AdminOrdersController)).toEqual([UserRole.ADMIN]);
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, AdminOrdersController)).toBeUndefined();
+      expect(Reflect.getMetadata(GUARDS_METADATA, AdminOrdersController)).toBeUndefined();
+
+      for (const methodName of ['findAll', 'findOne', 'updateStatus'] as const) {
+        const descriptor = Object.getOwnPropertyDescriptor(
+          AdminOrdersController.prototype,
+          methodName,
+        );
+        const handler = descriptor?.value as object;
+        expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
+        expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
+      }
+
+      for (const methodName of ['findOne', 'updateStatus'] as const) {
+        const argsMeta = Reflect.getMetadata(
+          ROUTE_ARGS_METADATA,
+          AdminOrdersController,
+          methodName,
+        ) as Record<string, { data?: string; pipes?: unknown[] }>;
+        const idArg = Object.values(argsMeta).find((arg) => arg.data === 'id');
+        expect(idArg?.pipes).toContain(AppParseUUIDPipe);
+      }
+    });
+
+    it('nên delegate findAll, findOne, updateStatus xuống OrdersService đúng tham số', async () => {
+      const mockService = {
+        findAllAdmin: jest.fn().mockResolvedValue({ data: [], meta: {} }),
+        findOneAdmin: jest.fn().mockResolvedValue({ id: ORDER_ID }),
+        updateStatusByAdmin: jest.fn().mockResolvedValue({ id: ORDER_ID }),
+      };
+      const controller = new AdminOrdersController(mockService as unknown as OrdersService);
+      const queryDto = plainToInstance(AdminOrdersQueryDto, {
+        orderStatus: OrderStatus.PENDING,
+      });
+      const updateDto = plainToInstance(UpdateOrderStatusDto, {
+        status: OrderStatus.CONFIRMED,
+      });
+
+      await controller.findAll(queryDto);
+      await controller.findOne(ORDER_ID);
+      await controller.updateStatus(ORDER_ID, updateDto);
+
+      expect(mockService.findAllAdmin).toHaveBeenCalledWith(queryDto);
+      expect(mockService.findOneAdmin).toHaveBeenCalledWith(ORDER_ID);
+      expect(mockService.updateStatusByAdmin).toHaveBeenCalledWith(ORDER_ID, updateDto);
     });
   });
 });
