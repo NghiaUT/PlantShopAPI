@@ -9,17 +9,38 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 1 — Core MVP (Hoàn tất `T-116` Seed Data & `T-117` Unit Tests P1; còn `T-118` Integration Tests + Nghiệm thu M1) |
-| **Milestone mục tiêu**              | **M1 (17/12/2026)**                                                                                                     |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất 100% Phase 1 — Core MVP & Nghiệm thu M1; chuyển sang Stage 2.1: Reviews)   |
+| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `17 / 33` (`T-101`..`T-117` hoàn thành)                                                                                 |
-| **Task tiếp theo (Next Unblocked)** | **`T-118`** — Viết Integration Tests P1 (`IT-01`..`IT-03`) & Nghiệm thu M1                                              |
+| **Tiến độ Implementation Tasks**    | `18 / 33` (`T-101`..`T-118` hoàn thành)                                                                                 |
+| **Task tiếp theo (Next Unblocked)** | **`T-201`** — Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`)                      |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-15`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-15] — Hoàn thành Task T-118 (Integration Tests P1 & Nghiệm thu M1)
+
+- **Task đã xử lý:** `T-118` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `test/jest-e2e.json`: sửa đường dẫn transformer thành `<rootDir>/nestjs-esm-transformer.js`.
+  - `test/utils/e2e-test-app.helper.ts`: xây dựng harness E2E đồng bộ `src/main.ts` (`helmet`, `/api/v1`, `/uploads/`, Swagger `/docs`, `createGlobalValidationPipe`), `httpRequest` CommonJS-safe cho `supertest`, `resetTestDatabase`, `loginUser`, `createAccessToken` và các factory tạo dữ liệu test (`createTestUser`, `createTestCategory`, `createTestProduct`).
+  - `test/orders-concurrency.e2e-spec.ts`: `5` E2E tests trên PostgreSQL thật (`IT-01` tranh chấp tồn kho cuối cùng, `IT-02` sắp `productId ASC` đảm bảo kích hoạt rollback thật khi item thứ 2 thiếu hàng, `IT-03` Admin chuyển `DELIVERED` song song, chống deadlock `[A, B]` vs `[B, A]`, cô lập đơn hàng `404`).
+  - `test/auth-security.e2e-spec.ts`: `9` E2E tests (concurrent refresh token & reuse detection, logout idempotent vs reuse, rate limit chọn lọc `429` trong app cô lập, mass assignment, query boolean `?isPetFriendly=false`, upload security magic bytes / > 5MB / `INVALID_IMAGE_KEY`).
+  - `test/m1-acceptance.e2e-spec.ts`: `3` E2E tests nghiệm thu M1 (`GET /health`, OpenAPI `GET /docs-json` đủ 22 paths Phase 1, idempotency của `runSeed` trên PostgreSQL thật).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`17 passed, 17 total` suites; `705 passed, 705 total` tests; `98.72%` Stmts, `98.88%` Lines, `95.13%` Branch)
+  - `npm.cmd run test:e2e`: Pass (`3 passed, 3 total` suites; `17 passed, 17 total` tests; `14.419 s` trên PostgreSQL thật)
+  - `docker compose down -v && docker compose up --build`: Chưa chạy trong phiên này (đã nghiệm thu `/health` & `/docs-json` qua `test:e2e`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất 100% **Phase 1 — Core MVP** (`T-101`..`T-118`).
+  - Mở khóa toàn bộ nhánh Phase 2 bắt đầu từ Migration P2 (`T-201`).
+- **Bước kế tiếp:** Thực hiện **`T-201`** (Tạo & chạy Migration P2 `AddPhase2Tables`: `reviews`, `wishlists`, `notifications`).
 
 ### [2026-12-15] — Hoàn thành Task T-117 (Unit Tests P1)
 
