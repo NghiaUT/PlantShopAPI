@@ -9,17 +9,36 @@
 
 | Hạng mục | Trạng thái hiện tại |
 | :--- | :--- |
-| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất Stage 1.6: Orders COD & Admin State Machine; chuyển sang Stage 1.7: Seed Data, Tests & Nghiệm thu M1) |
+| **Phase hiện tại** | Phase 1 — Core MVP (Hoàn tất `T-116` Seed Data; còn `T-117` Unit Tests P1 & `T-118` Integration Tests + Nghiệm thu M1) |
 | **Milestone mục tiêu** | **M1 (17/12/2026)** |
 | **Tiến độ Docs & Planning** | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `15 / 33` (`T-101`..`T-115` hoàn thành) |
-| **Task tiếp theo (Next Unblocked)** | **`T-116`** — Xây dựng Seed Data idempotent (`npm run seed` + `seed/assets/` + `AUTO_SEED=true`) *(cùng `T-117` đã unblocked)* |
-| **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-14` |
+| **Tiến độ Implementation Tasks** | `16 / 33` (`T-101`..`T-116` hoàn thành) |
+| **Task tiếp theo (Next Unblocked)** | **`T-117`** — Viết Unit Tests P1 (`>= 70%` lines & statements) *(cùng `T-118` mở khóa sau `T-116`)* |
+| **Blockers / Open Decisions** | `T-116` còn 1 lỗi flaky: test `seed.spec.ts:371` (`T-1`) timeout 5s khi chạy cả suite (`npm run test:cov` → `1 failed, 700 passed`) — xử lý ở `T-117` (thêm `jest.setTimeout`, cache hash bcrypt) |
+| **Cập nhật lần cuối** | `2026-12-15` |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-15] — Hoàn thành Task T-116 (`Seed Data` idempotent)
+- **Task đã xử lý:** `T-116` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/database/seeds/seed.ts`: CLI seed idempotent — `resetSeedTables` (`--reset`), `copySeedAssets` (copy 130 ảnh vào `${UPLOAD_DIR}/products/<uuid>.<ext>`, validate `PRODUCT_IMAGE_KEY_REGEX`), `seedUsers` / `seedCategories` (upsert trong transaction, cập nhật lại `passwordHash` + `greenPoints` cho user mẫu đã tồn tại), `seedProductsAndImages` (upsert theo ID cố định, **không** ghi đè `stock`/`price` và không xoá ảnh Admin đã sửa), `seedDeliveredOrders` (3 đơn `DELIVERED/PAID` COD cho Customer 1, trả về số đơn thực chèn) và `runSeed` điều phối.
+  - `src/database/seeds/seed.data.ts`: 3 user (1 Admin, 2 Customer; Customer 1 có `greenPoints = 63` khớp 19+32+12 điểm của 3 đơn), 5 danh mục, 40 sản phẩm (30 `PLANT`, 4 `POT`, 3 `SOIL_FERTILIZER`, 3 `MEDICINE`), 130 ảnh mẫu, 3 đơn `DELIVERED`; `makeSeedUuid` sinh UUID cố định để chạy lặp idempotent.
+  - `src/database/seeds/seed.constants.ts` & `seed.spec.ts`: hằng số/kiểu seed và `14` unit tests (đủ số lượng data, `targetKey` + file nguồn tồn tại, tổng tiền đơn khớp `OrderPricingService`, copy assets lặp, `runSeed` 2 lần không nhân đôi, cập nhật `passwordHash`/`greenPoints`, giữ nguyên `stock`/`price`/ảnh Admin, `TRUNCATE` chỉ khi `--reset`).
+  - `package.json` (`"seed": "node dist/database/seeds/seed.js"`), `nest-cli.json` (copy `database/seeds/assets/*.{jpg,png,webp}` vào `dist`), `docker-entrypoint.sh` (`npm run seed` khi `AUTO_SEED=true`), `docker-compose.yml` (`AUTO_SEED=true` cho service `api`), `README.md` (§4.3/§4.4/§4.5: `npm run build` trước migration/seed, `--reset`, tài khoản mẫu).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`; `dist/database/seeds/assets/` có 130 file)
+  - `npm.cmd run test:cov`: **Fail** (exit code `1`) — `15 passed, 1 failed` suites; `700 passed, 1 failed / 701` tests; `98.16%` Stmts, `98.4%` Lines (đạt ngưỡng `>= 70%`). Lỗi duy nhất: `seed.spec.ts:371` (`T-1`) `Exceeded timeout of 5000 ms` khi chạy cả suite; chạy riêng `seed.spec.ts` thì `14 passed, 14 total` (11.2s)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (`IT-01`..`IT-03` thực hiện ở `T-118`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất Stage 1.7 phần Seed Data; mở khóa `T-117` (Unit Tests P1) và `T-118` (Integration Tests + Nghiệm thu M1).
+  - **Còn 1 lỗi flaky cần xử lý ở `T-117`:** test `T-1` timeout 5s khi chạy cùng toàn suite (copy 130 ảnh 34 MB + hash bcrypt 3 lần/lần chạy). Cách sửa đề xuất: `jest.setTimeout(30_000)` cho `describe` seed và cache hash bcrypt theo `passwordPlain` (tính hash trước transaction) trong `seedUsers`.
+  - `src/database/seeds/assets/` (130 ảnh, ~34.7 MB) được commit vào Git; cân nhắc Git LFS nếu repo phình to.
+- **Bước kế tiếp:** Thực hiện **`T-117`** (Viết Unit Tests P1 — `>= 70%` lines & statements).
 
 ### [2026-12-14] — Hoàn thành Task T-115 (`OrdersModule` Admin)
 - **Task đã xử lý:** `T-115` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)

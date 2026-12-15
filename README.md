@@ -61,7 +61,7 @@ Sao chép `.env.example` thành `.env` và cấu hình theo từng giai đoạn 
 
 ### 4.3. Chạy bằng Docker Compose (1 chạm)
 ```bash
-# Khởi động PostgreSQL, API (tự chạy migration:run) và Mailpit (P3)
+# Khởi động PostgreSQL, API (tự chạy migration:run và AUTO_SEED=true) và Mailpit (P3)
 docker compose up --build
 ```
 - **API Base URL:** `http://localhost:<PORT>/api/v1`
@@ -71,18 +71,23 @@ docker compose up --build
 
 ### 4.4. Chạy Migration & Seed Data thủ công
 ```bash
+# Build dự án trước khi chạy migration/seed (do các script chạy trên dist/)
+npm run build
+
 # Chạy database migrations (synchronize luôn đặt false)
 npm run migration:run
 
 # Chạy seed data idempotent (hoặc đặt AUTO_SEED=true khi chạy Docker)
 npm run seed
+
+# Xóa sạch dữ liệu cũ rồi seed lại từ đầu
+npm run seed -- --reset
 ```
 
 ### 4.5. Tài khoản mẫu sau khi Seed
-> `[TODO — Sẽ cập nhật thông tin đăng nhập mẫu chính xác sau khi hoàn thành T-116]`
-- **Admin:** *(cập nhật sau `T-116`)*
-- **Customer 1 (có sẵn đơn `DELIVERED` để test Review `US-13`):** *(cập nhật sau `T-116`)*
-- **Customer 2:** *(cập nhật sau `T-116`)*
+- **Admin:** `admin@plantshop.local` / `PlantShop@123`
+- **Customer 1 (có sẵn đơn `DELIVERED` để test Review `US-13`):** `customer1@plantshop.local` / `PlantShop@123`
+- **Customer 2:** `customer2@plantshop.local` / `PlantShop@123`
 
 ### 4.6. Chạy Kiểm thử & Mock VNPay IPN
 ```bash
