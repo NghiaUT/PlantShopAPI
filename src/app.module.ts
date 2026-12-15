@@ -1,0 +1,68 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { validateEnv } from './config/env.validation';
+import { HealthModule } from './modules/health/health.module';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RolesGuard } from './common/guards/roles.guard';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { buildTypeOrmOptions } from './config/typeorm.config';
+import { AuthModule } from './modules/auth/auth.module';
+import { CategoriesModule } from './modules/categories/categories.module';
+import { ProductsModule } from './modules/products/products.module';
+import { UploadsModule } from './modules/uploads/uploads.module';
+import { UsersModule } from './modules/users/users.module';
+import { OrdersModule } from './modules/orders/orders.module';
+
+/**
+ * Root Module của PlantShop API.
+ *
+ * 1. Import `ConfigModule` từ `@nestjs/config` và `validateEnv` từ `./config/env.validation`.
+ * 2. Đăng ký `ConfigModule.forRoot({ isGlobal: true, validate: validateEnv })` trong mảng `imports`.
+ * Các module tiếp theo (`OrdersModule` ở T-114, ...) sẽ được import ở các task sau.
+ *
+ */
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ScheduleModule.forRoot(),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
+    HealthModule,
+    UsersModule,
+    AuthModule,
+    CategoriesModule,
+    UploadsModule,
+    ProductsModule,
+    OrdersModule,
+    TypeOrmModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        ...buildTypeOrmOptions(config.getOrThrow('DATABASE_URL'), config.get<string>('NODE_ENV')),
+      }),
+    }),
+  ],
+  controllers: [],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: TransformResponseInterceptor,
+    },
+    {
+      provide: APP_FILTER,
+      useClass: AllExceptionsFilter,
+    },
+  ],
+})
+export class AppModule {}

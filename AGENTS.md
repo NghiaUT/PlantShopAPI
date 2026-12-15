@@ -16,9 +16,9 @@
 | Thứ tự triển khai các Stage & Phase (`P1`–`P3`) | [docs/planning/implementation-plan.md](./docs/planning/implementation-plan.md) |
 | Chiến lược kiểm thử, 4 Integration Tests (`IT-01`..`IT-04`) & Exit Criteria | [docs/planning/test-plan.md](./docs/planning/test-plan.md) |
 | Yêu cầu sản phẩm gốc & phạm vi V1 | [docs/PRD.md](./docs/PRD.md) |
-| Yêu cầu chức năng (`FR-xxx`) & ma trận phân quyền | [requirements/functional-requirements.md](./requirements/functional-requirements.md) |
-| Bảo mật, concurrency, hiệu năng & vận hành (`NFR-xxx`) | [requirements/non-functional-requirements.md](./requirements/non-functional-requirements.md) |
-| Công thức tiền/điểm, State Machine 18 dòng, mã lỗi (`BR-xxx`) | [requirements/business-rules.md](./requirements/business-rules.md) |
+| Yêu cầu chức năng (`FR-xxx`) & ma trận phân quyền | [docs/requirements/functional-requirements.md](./docs/requirements/functional-requirements.md) |
+| Bảo mật, concurrency, hiệu năng & vận hành (`NFR-xxx`) | [docs/requirements/non-functional-requirements.md](./docs/requirements/non-functional-requirements.md) |
+| Công thức tiền/điểm, State Machine 18 dòng, mã lỗi (`BR-xxx`) | [docs/requirements/business-rules.md](./docs/requirements/business-rules.md) |
 | Kiến trúc Modular Monolith, cấu trúc `src/`, Pure Services, Cron & Events | [docs/architecture/architecture.md](./docs/architecture/architecture.md) |
 | Schema 10 bảng, 13 Enum, Constraints, Indexes & Seed | [docs/architecture/data-model.md](./docs/architecture/data-model.md) |
 | Chi tiết 41+ endpoints, DTO, Response Envelope & VNPay IPN | [docs/architecture/api-specification.md](./docs/architecture/api-specification.md) |
@@ -52,6 +52,10 @@ Mỗi khi được giao thực hiện một task (ví dụ `T-106`), Agent **b�
 
 - **Quy tắc Git (Commit, PR, Safety):** Tuân thủ nghiêm ngặt [.agents/rules/git-convention.md](./.agents/rules/git-convention.md). Tuyệt đối không `git add -A` mù quáng, không commit bí mật/credentials, không amend/force-push/push/commit khi chưa có sự đồng ý của người dùng.
 - **Workflow Git:** Khi cần phân tích working tree, chia atomic commit, tạo commit message hoặc mô tả PR, kích hoạt và làm theo [.agents/skills/git-workflow/SKILL.md](./.agents/skills/git-workflow/SKILL.md).
+- **Workflow Scaffold Task (khi người dùng muốn tự code):** Khi người dùng yêu cầu lên kế hoạch và scaffold khung thư mục/file kèm `TODO` cho task tiếp theo (hoặc một task `T-xxx` cụ thể) để tự điền logic, kích hoạt và làm theo [.agents/skills/scaffold-next-task/SKILL.md](./.agents/skills/scaffold-next-task/SKILL.md).
+- **Workflow Validate Task (trước khi đánh dấu `[x]`):** Khi người dùng yêu cầu kiểm định/review codebase với task hiện tại (task được chỉ định hoặc `Task tiếp theo` trên Dashboard của `progress.md`), kích hoạt và làm theo [.agents/skills/validate-current-task/SKILL.md](./.agents/skills/validate-current-task/SKILL.md) (chỉ đọc, không sửa code).
+  - **Ranh giới với `/ponytail-audit`:** `validate-current-task` = cổng trước khi đánh `[x]`, đối chiếu code của **một task** với spec (AC/FR/BR/guardrail, coverage). `/ponytail-audit` = soát chất lượng **toàn repo/Stage** (bug, chịu tải, code thừa, tốc độ) không dựa vào spec; người dùng tự chạy khi kết thúc một Stage.
+- **Workflow Implement Test Suite (viết bộ test bám sát `test-plan.md`):** Khi người dùng yêu cầu viết/hoàn thiện unit test (`src/**/*.spec.ts`) hoặc integration/e2e test (`test/*.e2e-spec.ts`) cho task hiện tại, module hoặc file chỉ định, kích hoạt và làm theo [.agents/skills/implement-test-suite/SKILL.md](./.agents/skills/implement-test-suite/SKILL.md) (chỉ sửa file test, không sửa `src/`, không tự chạy `test:e2e` hay Docker/PostgreSQL).
 
 ---
 
@@ -75,7 +79,7 @@ Mỗi khi được giao thực hiện một task (ví dụ `T-106`), Agent **b�
 ### 4.3. Validation, API Contract & Swagger
 - **Global Pipes:** `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })` + `ParseUUIDPipe` cho route params UUID.
 - **Query Boolean:** Tuyệt đối **không** dùng `@Type(() => Boolean)` cho query param (`isPetFriendly`, `isActive`). Bắt buộc dùng custom `@TransformBoolean()` (`'true' -> true`, `'false' -> false`).
-- **Exception & Error Code:** Mọi lỗi nghiệp vụ phải ném `AppException` dùng hằng số trong `common/constants/error-codes.ts` (khớp bảng 8 của [business-rules.md](./requirements/business-rules.md)). Truy cập đơn hàng / orderItem / notification của user khác trả **`404`**, không trả `403`.
+- **Exception & Error Code:** Mọi lỗi nghiệp vụ phải ném `AppException` dùng hằng số trong `common/constants/error-codes.ts` (khớp bảng 8 của [business-rules.md](./docs/requirements/business-rules.md)). Truy cập đơn hàng / orderItem / notification của user khác trả **`404`**, không trả `403`.
 - **Bypass Envelope:** Duy nhất `GET /api/v1/payments/vnpay-ipn` được bypass `TransformResponseInterceptor` và `AllExceptionsFilter` để trả HTTP `200` JSON thô `{ "RspCode", "Message" }`.
 - **Swagger Docs:** Mọi Controller và DTO mới bắt buộc có đầy đủ decorators (`@ApiTags`, `@ApiBearerAuth`, `@ApiOperation`, `@ApiProperty` / `@ApiPropertyOptional`) để `/docs` luôn đồng bộ.
 

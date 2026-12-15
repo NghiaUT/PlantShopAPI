@@ -30,9 +30,9 @@ Backend RESTful API cho nền tảng thương mại điện tử cây cảnh (**
 | Tài liệu | Vai trò |
 | :--- | :--- |
 | [docs/PRD.md](./docs/PRD.md) | Tài liệu yêu cầu sản phẩm gốc (**Source of Truth cao nhất**) |
-| [requirements/functional-requirements.md](./requirements/functional-requirements.md) | 28 yêu cầu chức năng (`FR-001`..`FR-028`), ma trận phân quyền & truy vết `US-01`..`US-19` |
-| [requirements/non-functional-requirements.md](./requirements/non-functional-requirements.md) | 15 nhóm yêu cầu phi chức năng (`NFR-001`..`NFR-015`): bảo mật, concurrency, testing, vận hành |
-| [requirements/business-rules.md](./requirements/business-rules.md) | 28 quy tắc nghiệp vụ (`BR-001`..`BR-028`), State Machine 18 dòng, bảng `RspCode` VNPay & mã lỗi |
+| [docs/requirements/functional-requirements.md](./docs/requirements/functional-requirements.md) | 28 yêu cầu chức năng (`FR-001`..`FR-028`), ma trận phân quyền & truy vết `US-01`..`US-19` |
+| [docs/requirements/non-functional-requirements.md](./docs/requirements/non-functional-requirements.md) | 15 nhóm yêu cầu phi chức năng (`NFR-001`..`NFR-015`): bảo mật, concurrency, testing, vận hành |
+| [docs/requirements/business-rules.md](./docs/requirements/business-rules.md) | 28 quy tắc nghiệp vụ (`BR-001`..`BR-028`), State Machine 18 dòng, bảng `RspCode` VNPay & mã lỗi |
 | [docs/architecture/architecture.md](./docs/architecture/architecture.md) | Kiến trúc Modular Monolith, cấu trúc `src/`, Pure Services, Transaction & Event boundaries |
 | [docs/architecture/data-model.md](./docs/architecture/data-model.md) | ERD 10 bảng, 13 Enum, ràng buộc PostgreSQL, Indexing & Seed specification |
 | [docs/architecture/api-specification.md](./docs/architecture/api-specification.md) | Hợp đồng REST API đầy đủ cho toàn bộ endpoints & Unified Response Envelope |
@@ -61,7 +61,7 @@ Sao chép `.env.example` thành `.env` và cấu hình theo từng giai đoạn 
 
 ### 4.3. Chạy bằng Docker Compose (1 chạm)
 ```bash
-# Khởi động PostgreSQL, API (tự chạy migration:run) và Mailpit (P3)
+# Khởi động PostgreSQL, API (tự chạy migration:run và AUTO_SEED=true) và Mailpit (P3)
 docker compose up --build
 ```
 - **API Base URL:** `http://localhost:<PORT>/api/v1`
@@ -71,18 +71,23 @@ docker compose up --build
 
 ### 4.4. Chạy Migration & Seed Data thủ công
 ```bash
+# Build dự án trước khi chạy migration/seed (do các script chạy trên dist/)
+npm run build
+
 # Chạy database migrations (synchronize luôn đặt false)
 npm run migration:run
 
 # Chạy seed data idempotent (hoặc đặt AUTO_SEED=true khi chạy Docker)
 npm run seed
+
+# Xóa sạch dữ liệu cũ rồi seed lại từ đầu
+npm run seed -- --reset
 ```
 
 ### 4.5. Tài khoản mẫu sau khi Seed
-> `[TODO — Sẽ cập nhật thông tin đăng nhập mẫu chính xác sau khi hoàn thành T-116]`
-- **Admin:** *(cập nhật sau `T-116`)*
-- **Customer 1 (có sẵn đơn `DELIVERED` để test Review `US-13`):** *(cập nhật sau `T-116`)*
-- **Customer 2:** *(cập nhật sau `T-116`)*
+- **Admin:** `admin@plantshop.local` / `PlantShop@123`
+- **Customer 1 (có sẵn đơn `DELIVERED` để test Review `US-13`):** `customer1@plantshop.local` / `PlantShop@123`
+- **Customer 2:** `customer2@plantshop.local` / `PlantShop@123`
 
 ### 4.6. Chạy Kiểm thử & Mock VNPay IPN
 ```bash

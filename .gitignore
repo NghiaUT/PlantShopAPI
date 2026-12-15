@@ -42,8 +42,13 @@ yarn-error.log
 /example_dist
 /example
 
+# build & env
+/dist
+.env
+.env.*.local
+/uploads
+
 # tests
-/test
 /benchmarks/memory
 /coverage
 /.nyc_output

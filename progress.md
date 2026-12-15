@@ -7,24 +7,380 @@
 
 ## 1. Live Status Dashboard
 
-| Hạng mục | Trạng thái hiện tại |
-| :--- | :--- |
-| **Phase hiện tại** | Chuẩn bị bước vào **Phase 1 — Core MVP (Stage 1.1)** |
-| **Milestone mục tiêu** | **M1 (17/12/2026)** |
-| **Tiến độ Docs & Planning** | `100%` (Hoàn tất `requirements/`, `architecture/`, `planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks** | `0 / 33` (`T-101`..`T-306`) |
-| **Task tiếp theo (Next Unblocked)** | **`T-101`** — Khởi tạo NestJS project, TypeScript, ESLint/Prettier, `.env.example` & `env.validation.ts` |
-| **Blockers / Open Decisions** | Không có |
-| **Cập nhật lần cuối** | `2026-12-04` |
+| Hạng mục                            | Trạng thái hiện tại                                                                                                     |
+| :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất 100% Phase 1 — Core MVP & Nghiệm thu M1; chuyển sang Stage 2.1: Reviews)   |
+| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
+| **Tiến độ Implementation Tasks**    | `18 / 33` (`T-101`..`T-118` hoàn thành)                                                                                 |
+| **Task tiếp theo (Next Unblocked)** | **`T-201`** — Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`)                      |
+| **Blockers / Open Decisions**       | Không có                                                                                                                |
+| **Cập nhật lần cuối**               | `2026-12-15`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
 
+### [2026-12-15] — Hoàn thành Task T-118 (Integration Tests P1 & Nghiệm thu M1)
+
+- **Task đã xử lý:** `T-118` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `test/jest-e2e.json`: sửa đường dẫn transformer thành `<rootDir>/nestjs-esm-transformer.js`.
+  - `test/utils/e2e-test-app.helper.ts`: xây dựng harness E2E đồng bộ `src/main.ts` (`helmet`, `/api/v1`, `/uploads/`, Swagger `/docs`, `createGlobalValidationPipe`), `httpRequest` CommonJS-safe cho `supertest`, `resetTestDatabase`, `loginUser`, `createAccessToken` và các factory tạo dữ liệu test (`createTestUser`, `createTestCategory`, `createTestProduct`).
+  - `test/orders-concurrency.e2e-spec.ts`: `5` E2E tests trên PostgreSQL thật (`IT-01` tranh chấp tồn kho cuối cùng, `IT-02` sắp `productId ASC` đảm bảo kích hoạt rollback thật khi item thứ 2 thiếu hàng, `IT-03` Admin chuyển `DELIVERED` song song, chống deadlock `[A, B]` vs `[B, A]`, cô lập đơn hàng `404`).
+  - `test/auth-security.e2e-spec.ts`: `9` E2E tests (concurrent refresh token & reuse detection, logout idempotent vs reuse, rate limit chọn lọc `429` trong app cô lập, mass assignment, query boolean `?isPetFriendly=false`, upload security magic bytes / > 5MB / `INVALID_IMAGE_KEY`).
+  - `test/m1-acceptance.e2e-spec.ts`: `3` E2E tests nghiệm thu M1 (`GET /health`, OpenAPI `GET /docs-json` đủ 22 paths Phase 1, idempotency của `runSeed` trên PostgreSQL thật).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`17 passed, 17 total` suites; `705 passed, 705 total` tests; `98.72%` Stmts, `98.88%` Lines, `95.13%` Branch)
+  - `npm.cmd run test:e2e`: Pass (`3 passed, 3 total` suites; `17 passed, 17 total` tests; `14.419 s` trên PostgreSQL thật)
+  - `docker compose down -v && docker compose up --build`: Chưa chạy trong phiên này (đã nghiệm thu `/health` & `/docs-json` qua `test:e2e`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất 100% **Phase 1 — Core MVP** (`T-101`..`T-118`).
+  - Mở khóa toàn bộ nhánh Phase 2 bắt đầu từ Migration P2 (`T-201`).
+- **Bước kế tiếp:** Thực hiện **`T-201`** (Tạo & chạy Migration P2 `AddPhase2Tables`: `reviews`, `wishlists`, `notifications`).
+
+### [2026-12-15] — Hoàn thành Task T-117 (Unit Tests P1)
+
+- **Task đã xử lý:** `T-117` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/health/health.controller.spec.ts` (mới): 4 unit tests phủ route `health` ở cấp class, `@Public()` (bypass `JwtAuthGuard`), ủy quyền đúng 1 lần cho `HealthService.check()`, và nhánh `503` khi DB mất kết nối → `health.controller.ts` từ `0%` lên `100%` Stmts/Branch/Funcs/Lines.
+  - `src/database/seeds/seed.ts` (`seedUsers`): cache hash bcrypt theo `passwordPlain` và tính **trước** khi mở transaction → mỗi lần seed chỉ hash 1 lần thay vì 3 lần, không giữ kết nối DB trong lúc bcrypt chạy.
+  - `src/database/seeds/seed.spec.ts`: `jest.setTimeout(30_000)` cho suite seed (hash password + copy 130 ảnh 34 MB) — chốt dứt điểm lỗi flaky `Exceeded timeout of 5000 ms` đã ghi nhận ở phiên `T-116`.
+  - Không phải tạo spec mới cho các phần còn lại của AC: 16 spec hiện có đã phủ 3 pure services (`PlantMatchScoring` §2.1, `OrderPricing` §2.2, `OrderStateTransitionGuard` §2.3), utils (`vietnamese-text`, `crypto`), `@TransformBoolean` và 6 module services.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0`) — `17 passed, 17 total` suites; `705 passed, 705 total` tests; `98.72%` Stmts, `98.88%` Lines, `95.13%` Branch (đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (`IT-01`..`IT-03` thực hiện ở `T-118`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Không còn blocker: `/health` đã có test và suite seed đã hết flaky.
+  - `database/seeds/**` vẫn bị loại khỏi `collectCoverageFrom` (chỉ là tooling, cùng nhóm `migrations/`) nên con số `98.72%` chưa bao gồm `seed.ts`.
+  - `T-118` là task cuối Phase 1: cần PostgreSQL/Docker thật để chạy `IT-01`..`IT-03` (`Promise.all`), kiểm tra Swagger `/docs` và `docker compose up --build` + `GET /health`.
+- **Bước kế tiếp:** Thực hiện **`T-118`** (Viết Integration Tests P1 — `IT-01`..`IT-03` & Nghiệm thu M1).
+
+### [2026-12-15] — Hoàn thành Task T-116 (`Seed Data` idempotent)
+
+- **Task đã xử lý:** `T-116` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/database/seeds/seed.ts`: CLI seed idempotent — `resetSeedTables` (`--reset`), `copySeedAssets` (copy 130 ảnh vào `${UPLOAD_DIR}/products/<uuid>.<ext>`, validate `PRODUCT_IMAGE_KEY_REGEX`), `seedUsers` / `seedCategories` (upsert trong transaction, cập nhật lại `passwordHash` + `greenPoints` cho user mẫu đã tồn tại), `seedProductsAndImages` (upsert theo ID cố định, **không** ghi đè `stock`/`price` và không xoá ảnh Admin đã sửa), `seedDeliveredOrders` (3 đơn `DELIVERED/PAID` COD cho Customer 1, trả về số đơn thực chèn) và `runSeed` điều phối.
+  - `src/database/seeds/seed.data.ts`: 3 user (1 Admin, 2 Customer; Customer 1 có `greenPoints = 63` khớp 19+32+12 điểm của 3 đơn), 5 danh mục, 40 sản phẩm (30 `PLANT`, 4 `POT`, 3 `SOIL_FERTILIZER`, 3 `MEDICINE`), 130 ảnh mẫu, 3 đơn `DELIVERED`; `makeSeedUuid` sinh UUID cố định để chạy lặp idempotent.
+  - `src/database/seeds/seed.constants.ts` & `seed.spec.ts`: hằng số/kiểu seed và `14` unit tests (đủ số lượng data, `targetKey` + file nguồn tồn tại, tổng tiền đơn khớp `OrderPricingService`, copy assets lặp, `runSeed` 2 lần không nhân đôi, cập nhật `passwordHash`/`greenPoints`, giữ nguyên `stock`/`price`/ảnh Admin, `TRUNCATE` chỉ khi `--reset`).
+  - `package.json` (`"seed": "node dist/database/seeds/seed.js"`), `nest-cli.json` (copy `database/seeds/assets/*.{jpg,png,webp}` vào `dist`), `docker-entrypoint.sh` (`npm run seed` khi `AUTO_SEED=true`), `docker-compose.yml` (`AUTO_SEED=true` cho service `api`), `README.md` (§4.3/§4.4/§4.5: `npm run build` trước migration/seed, `--reset`, tài khoản mẫu).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`; `dist/database/seeds/assets/` có 130 file)
+  - `npm.cmd run test:cov`: **Fail** (exit code `1`) — `15 passed, 1 failed` suites; `700 passed, 1 failed / 701` tests; `98.16%` Stmts, `98.4%` Lines (đạt ngưỡng `>= 70%`). Lỗi duy nhất: `seed.spec.ts:371` (`T-1`) `Exceeded timeout of 5000 ms` khi chạy cả suite; chạy riêng `seed.spec.ts` thì `14 passed, 14 total` (11.2s)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (`IT-01`..`IT-03` thực hiện ở `T-118`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất Stage 1.7 phần Seed Data; mở khóa `T-117` (Unit Tests P1) và `T-118` (Integration Tests + Nghiệm thu M1).
+  - `src/database/seeds/assets/` (130 ảnh, ~34.7 MB) được commit vào Git; cân nhắc Git LFS nếu repo phình to.
+- **Bước kế tiếp:** Thực hiện **`T-117`** (Viết Unit Tests P1 — `>= 70%` lines & statements).
+
+### [2026-12-14] — Hoàn thành Task T-115 (`OrdersModule` Admin)
+
+- **Task đã xử lý:** `T-115` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/dto/`: tạo `AdminOrdersQueryDto` (lọc `orderStatus`, `paymentStatus`, `paymentMethod` kế thừa `PaginationQueryDto`) và `UpdateOrderStatusDto` (bắt buộc `cancelReason` khi `status = CANCELLED`, chặn mass assignment `paymentStatus`).
+  - `src/modules/orders/orders.service.ts`: triển khai `findAllAdmin`, `findOneAdmin`, `updateStatusByAdmin` (atomic `UPDATE ... WHERE` theo `OrderStateTransitionGuard` với `affected === 1`, hoàn kho sort `productId ASC` không phát `product.restocked`, `DELIVERED` chuyển COD sang `PAID` & đặt `isPointsAwarded = true`), và tách helper dùng chung `sortItems`, `restoreStockProduct`.
+  - `src/modules/orders/admin-orders.controller.ts` & `orders.module.ts`: tạo `AdminOrdersController` (`@Roles(UserRole.ADMIN)`, `AppParseUUIDPipe`, không gắn `ThrottlerGuard`, đầy đủ Swagger) và đăng ký vào `OrdersModule`.
+  - `src/modules/orders/orders.service.spec.ts`: bổ sung `56` unit tests phủ Admin DTOs, `findAllAdmin`, `findOneAdmin`, `updateStatusByAdmin` (COD/VNPay State Machine, `affected === 0`, hoàn kho, `cancelReason`) và `AdminOrdersController` (`orders.service.ts` & `admin-orders.controller.ts` đạt `100%` Stmts/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`15 passed, 15 total` suites; `687 passed, 687 total` tests; `97.93%` Stmts, `98.17%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (`IT-03` thực hiện ở `T-118`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 1.6 (`T-113`..`T-115`); mở khóa `T-116` (Seed Data) và `T-117` (Unit Tests P1).
+- **Bước kế tiếp:** Thực hiện **`T-116`** (Xây dựng Seed Data idempotent — `npm run seed`, `seed/assets/`, `AUTO_SEED=true`).
+
+### [2026-12-14] — Hoàn thành Task T-114 (`OrdersModule` Customer COD)
+
+- **Task đã xử lý:** `T-114` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/utils/create-pagination-meta.util.ts` & `src/modules/products/products.service.ts`: tách helper dùng chung `createPaginationMeta` cho phân trang.
+  - `src/modules/orders/`: mở rộng `orders.constants.ts` (hằng số validation đơn hàng & `VIETNAM_PHONE_REGEX`), tạo entities `Order` (4 cột tổng tiền `bigint` kèm `bigintTransformer`) & `OrderItem` (snapshot), tạo DTOs (`CreateOrderDto`, `CustomerOrdersQueryDto`, `CancelOrderDto`, `order-response.dto.ts`), triển khai `OrdersService` (`createCustomerOrder` với 1 transaction khóa `users` `FOR UPDATE`, sort `productId ASC`, atomic `UPDATE products ... RETURNING` kèm phân biệt `PRODUCT_NOT_AVAILABLE`/`INSUFFICIENT_STOCK` có `details.productId`, lưu snapshot; `findAllByCustomer`; `findOneByCustomer` cô lập `404`; `cancelByCustomer` atomic `affected === 1` hoàn kho không phát `product.restocked`), tạo `OrdersController` (`@Roles(UserRole.CUSTOMER)`, không gắn `ThrottlerGuard`, đầy đủ Swagger), đăng ký `OrdersModule` vào `src/app.module.ts`.
+  - `src/modules/orders/orders.service.spec.ts`: hoàn thiện `80` unit tests phủ Entity metadata, DTO validation (gồm mass assignment & regex SĐT VN), `OrdersService` và `OrdersController` (`orders.service.ts` đạt `98.94%` Stmts / `98.92%` Lines, `orders.controller.ts` đạt `100%`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`15 passed, 15 total` suites; `631 passed, 631 total` tests; `97.78%` Stmts, `98.01%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `OrdersModule` đã sẵn sàng cho `T-115` bổ sung `AdminOrdersController`, Admin DTOs và các method quản trị đơn hàng trên `OrdersService`.
+- **Bước kế tiếp:** Thực hiện **`T-115`** (Implement `OrdersModule` Admin — `GET /admin/orders*`, `PATCH /admin/orders/:id/status`).
+
+### [2026-12-14] — Hoàn thành Task T-113 (Pure Services `OrderPricingService` & `OrderStateTransitionGuard`)
+
+- **Task đã xử lý:** `T-113` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/orders.constants.ts`: khai báo hằng số phí vận chuyển (`500_000`, `30_000`, `20_000`), hệ số Green Points (`1_000`, `10_000`, `20_000`) và `SYSTEM_CANCEL_REASONS` (`PAYMENT_FAILED`, `PAYMENT_EXPIRED`).
+  - `src/modules/orders/services/order-pricing.service.ts`: triển khai pure domain service không inject DB (`calculateSubtotal`, `calculateShippingFee`, `calculateMaxUsedPoints`, `calculateEarnedPoints`, `calculate`) theo `BR-002`..`BR-007` (số nguyên VND an toàn, miễn ship `>= 500k` trước khi trừ điểm, phụ thu `+20k` tối đa 1 lần cho `PLANT && LARGE`, sẵn hook Green Points `POINTS_EXCEED_LIMIT` / `POINTS_NOT_ENOUGH`).
+  - `src/modules/orders/services/order-state-transition.guard.ts`: triển khai pure domain service không inject DB (`resolveTransition`, `assertTransition`, `mapAdminTargetStatusToAction`) với bảng rule map data-driven phủ đủ 18 dòng State Machine `COD` & `VNPAY` (`BR-022`), trả `whereGuard` và clone `effects` cho atomic `UPDATE` (`affected === 1`), ném `409 INVALID_ORDER_TRANSITION` khi chuyển đổi không hợp lệ.
+  - `src/modules/orders/services/order-pricing.service.spec.ts` & `order-state-transition.guard.spec.ts`: hoàn thiện `56` + `109` (`165`) table-driven unit tests phủ toàn bộ `test-plan.md` §2.2 & §2.3 (`order-pricing.service.ts` đạt `100%`, `order-state-transition.guard.ts` đạt `98.14%` Stmts / `98.07%` Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`14 passed, 14 total` suites; `551 passed, 551 total` tests; `97.87%` Stmts, `98.03%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `OrderPricingService` và `OrderStateTransitionGuard` sẽ được đăng ký vào `OrdersModule` ở `T-114`; mọi tác động phụ `effects` chỉ được chạy khi câu lệnh `UPDATE` trả về `affected === 1` và `restoreStock` không phát sự kiện `product.restocked` (`BR-017`).
+- **Bước kế tiếp:** Thực hiện **`T-114`** (Implement `OrdersModule` Customer COD — `POST/GET /orders`, `GET /orders/:id`, `PATCH /orders/:id/cancel`).
+
+### [2026-12-11] — Hoàn thành Task T-112 (Pure Service `PlantMatchScoringService` & `POST /products/recommend`)
+
+- **Task đã xử lý:** `T-112` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/products/products.constants.ts`: bổ sung `RECOMMENDED_PLANTS_LIMIT = 10` và `DEFAULT_PET_WARNING_MESSAGE = 'Không an toàn cho thú cưng'`.
+  - `src/modules/products/dto/`: tạo `RecommendPlantsDto` (`lightRequirement`, `hasPets`, `wateringIntervalDays` 1..30) và bổ sung `RecommendedPlantResponseDto` (kế thừa `PublicProductListItemResponseDto`, thêm `wateringIntervalDays`, `matchScore`, `reasons`, `warnings`) trong `product-response.dto.ts`.
+  - `src/modules/products/services/plant-match-scoring.service.ts`: tạo pure domain service không inject DB (`scorePlant`, `compareMatches`, `rankPlants`) áp dụng lọc cứng `BR-010`, chấm điểm ánh sáng (`60`/`30`/`0`) + chu kỳ tưới (`40`/`20`/`0`), loại `matchScore === 0`, tie-break `matchScore DESC, avgRating DESC, createdAt DESC`, cắt tối đa `10` cây kèm `reasons` và `warnings`.
+  - `src/modules/products/products.service.ts`, `products.controller.ts` & `products.module.ts`: tách helper `createActiveProductQb()`, triển khai `recommendPlants`, thêm endpoint `@Public() @Post('recommend') @HttpCode(HttpStatus.OK)` đầy đủ Swagger và đăng ký `PlantMatchScoringService` vào `ProductsModule`.
+  - `src/modules/products/services/plant-match-scoring.service.spec.ts` & `src/modules/products/products.service.spec.ts`: bổ sung `35` table-driven unit tests cho `PlantMatchScoringService` (`100%` Stmts/Branches/Funcs/Lines) và `16` unit tests cho `RecommendPlantsDto`, `ProductsService.recommendPlants`, `ProductsController.recommend`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`12 passed, 12 total` suites; `384 passed, 384 total` tests; `97.78%` Stmts, `97.95%` Lines — đạt ngưỡng `>= 70%`; `plant-match-scoring.service.ts` đạt `100%`; `modules/products` đạt `99.2%` Stmts / `99.14%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 1.5 (`T-110`..`T-112`).
+- **Bước kế tiếp:** Thực hiện **`T-113`** (Implement pure services `OrderPricingService` & `OrderStateTransitionGuard`).
+
+### [2026-12-11] — Hoàn thành Task T-111 (`ProductsModule` Public Search, Filter & Detail + Phụ kiện `US-12`)
+
+- **Task đã xử lý:** `T-111` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/products/products.constants.ts`: bổ sung `RECOMMENDED_ACCESSORIES_LIMIT = 4` và enum `ProductSortOption` (`newest`, `price_asc`, `price_desc`, `rating_desc`).
+  - `src/modules/products/dto/`: tạo `PublicProductsQueryDto` (dùng `@TransformBoolean()` cho `isPetFriendly`, `@TransformString()` cho `q`, validate khoảng `PRODUCT_PRICE_MIN..PRODUCT_PRICE_MAX` và bỏ qua chuỗi rỗng `''` cho `minPrice`/`maxPrice`), bổ sung `PublicProductListItemResponseDto`, `RecommendedAccessoriesResponseDto`, `PublicProductDetailResponseDto` trong `product-response.dto.ts`.
+  - `src/modules/products/products.service.ts`, `products.controller.ts` & `products.module.ts`: triển khai `findAllPublic`, `findOnePublic` (gợi ý song song tối đa 4 `POT` & 4 `SOIL_FERTILIZER` khả dụng có `stock > 0`, trả `{ pots: [], soils: [] }` cho non-`PLANT`), `toPublicListItemDto`, `toPublicDetailDto`; bỏ `.addOrderBy('image.sortOrder', 'ASC')` khỏi các query phân trang `.take()` (`findAllPublic`, `potsQuery`, `soilsQuery`, `findAllAdmin`) để tránh lỗi `SELECT DISTINCT` của TypeORM `0.3.20`; tạo `ProductsController` (`@Public()` + `AppParseUUIDPipe` + Swagger) và đăng ký trong `ProductsModule`.
+  - `src/modules/products/products.service.spec.ts`: bổ sung `115` unit tests cho `T-111` (phủ toàn bộ ma trận DTO `PublicProductsQueryDto`, `findAllPublic`, `findOnePublic`, `recommendedAccessories`, `ProductsController` và kiểm chứng không `orderBy` `image.sortOrder` trên query phân trang).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`11 passed, 11 total` suites; `333 passed, 333 total` tests; `97.69%` Stmts, `97.87%` Lines — đạt ngưỡng `>= 70%`; `modules/products` đạt `99.15%` Stmts / `99.1%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Không thêm `.addOrderBy('image.sortOrder', 'ASC')` vào các TypeORM `SelectQueryBuilder` có `.leftJoinAndSelect` + `.take()`; chọn thumbnail/sắp xếp ảnh ở tầng DTO mapper.
+- **Bước kế tiếp:** Thực hiện **`T-112`** (Implement pure service `PlantMatchScoringService` & `POST /products/recommend`).
+
+### [2026-12-10] — Hoàn thành Task T-110 (`ProductsModule` Admin CRUD & Stock Delta)
+
+- **Task đã xử lý:** `T-110` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/`: thêm `@TransformString()` (`src/common/decorators/transform-string.decorator.ts`, áp dụng chuẩn hóa trim trên các DTO Auth/Categories/Products) và bổ sung `escapeIlikePattern` trong `src/common/utils/vietnamese-text.util.ts` kèm unit tests.
+  - `src/modules/products/`: tạo `products.constants.ts`, entities `Product` & `ProductImage`, DTOs (`AdminProductsQueryDto` dùng `@TransformBoolean()`, `CreateProductDto`, `UpdateProductDto` chặn `stock`/`productType` & `null` ở trường core, `AdjustProductStockDto`, `ProductResponseDto`), helper `utils/product-attributes.util.ts` (ma trận `BR-009` + `buildProductSearchText`), `ProductsService` (Admin list/detail, create với `stock=0` & kiểm tra `imageKeys` trên volume, update dùng `repository.update` tránh lost update `stock`/`avgRating`/`ratingCount`, bắt PG `23503` → `404`, `adjustStock` atomic `stock + delta >= 0`), `AdminProductsController` (`@Roles(UserRole.ADMIN)` + `AppParseUUIDPipe` + Swagger đầy đủ), `ProductsModule` (export `ProductsService`), và bộ unit tests (`product-attributes.util.spec.ts`, `products.service.spec.ts`).
+  - `src/app.module.ts`: đăng ký `ProductsModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`11 passed, 11 total` suites; `218 passed, 218 total` tests; `97.39%` Stmts, `97.58%` Lines — đạt ngưỡng `>= 70%`; `modules/products/**` đạt `98.73%` Stmts / `98.63%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `escapeIlikePattern` đã sẵn sàng trong `src/common/utils/vietnamese-text.util.ts` để `T-111` tái sử dụng trực tiếp cho `GET /api/v1/products?q=`.
+  - Hook sự kiện `product.restocked` trong `ProductsService.adjustStock()` sẽ kích hoạt ở Phase 2 (`T-205`).
+- **Bước kế tiếp:** Thực hiện **`T-111`** (Implement `ProductsModule` Public Search, Filter & Detail + Phụ kiện `US-12`).
+
+### [2026-12-10] — Hoàn thành Task T-109 (`UploadsModule` & Static `/uploads/*`)
+
+- **Task đã xử lý:** `T-109` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/uploads/`: Tạo `uploads.constants.ts` (`MAX_PRODUCT_IMAGE_SIZE_BYTES = 5MB`, `PRODUCT_IMAGE_KEY_REGEX`), `utils/image-magic-bytes.util.ts` (`detectAllowedImageExtension` kiểm tra magic bytes JPEG/PNG/WebP), `dto/upload-product-image-response.dto.ts`, `uploads.service.ts` (`saveProductImage` với `randomUUID()` + `flag: 'wx'`, `buildPublicUrl`, `isValidProductImageKey`, `productImageExists`), `uploads.controller.ts` (`POST /api/v1/uploads/products`, `@Roles(UserRole.ADMIN)`, `FileInterceptor` 5MB, Swagger `multipart/form-data`), `uploads.module.ts` (export `UploadsService`), và 33 unit tests trong `uploads.service.spec.ts`.
+  - `src/app.module.ts` & `.prettierignore`: Đăng ký `UploadsModule`; bổ sung `!src/modules/uploads/` trong `.prettierignore` để Prettier không bỏ qua thư mục module.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`9 passed, 9 total` suites; `155 passed, 155 total` tests; `96.79%` Stmts, `96.82%` Lines — đạt ngưỡng `>= 70%`; `modules/uploads/**` đạt `100%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `UploadsModule` đã export `UploadsService` (`isValidProductImageKey`, `productImageExists`, `buildPublicUrl`) để `ProductsModule` (`T-110`, `T-111`) tái sử dụng trực tiếp.
+- **Bước kế tiếp:** Thực hiện **`T-110`** (Implement `ProductsModule` Admin CRUD & Stock Delta).
+
+### [2026-12-10] — Hoàn thành Task T-108 (`CategoriesModule` Public & Admin CRUD + `vietnamese-text.util`)
+
+- **Task đã xử lý:** `T-108` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/utils/vietnamese-text.util.ts` & `vietnamese-text.util.spec.ts`: Thêm `normalizeVietnameseText` (bỏ dấu, `đ`/`Đ -> d`, trim/gom khoảng trắng) và `slugifyVietnamese` (kebab-case không dấu) kèm 11 table-driven unit tests.
+  - `src/modules/categories/`: Tạo `Category` entity, `CreateCategoryDto`, `UpdateCategoryDto`, `CategoryResponseDto`/`AdminCategoryResponseDto`/`DeleteCategoryResponseDto`, `CategoriesService` (Public list active không phân trang, Admin CRUD đầy đủ, bắt PG `23505` → `409 CATEGORY_SLUG_EXISTS`, PG `23503` → `409 CATEGORY_IN_USE`), `CategoriesController` (`@Public()`), `AdminCategoriesController` (`@Roles(UserRole.ADMIN)` + `AppParseUUIDPipe`), `CategoriesModule`, và 27 unit tests trong `categories.service.spec.ts`.
+  - `src/app.module.ts`: Đăng ký `CategoriesModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`8 passed, 8 total` suites; `122 passed, 122 total` tests; `96.46%` Stmts, `96.49%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `CategoriesModule` đã export `CategoriesService` (`findById`) để `ProductsModule` (`T-110`) tái sử dụng kiểm tra `categoryId`.
+  - `vietnamese-text.util.ts` sẽ bổ sung `escapeIlikePattern` ở `T-111`.
+- **Bước kế tiếp:** Thực hiện **`T-109`** (Implement `UploadsModule` & Static `/uploads/*`).
+
+### [2026-12-08] — Audit & Siết chặt bảo mật Auth/Env sau T-107 (`/ponytail-audit`)
+
+- **Task đã xử lý:** Security & Quality Audit sau Stage 1.3 (`T-105`..`T-107`, trước khi bước vào `T-108`)
+- **Thay đổi chính:**
+  - `src/common/guards/jwt-auth.guard.ts` & `src/common/guards/auth-guards.spec.ts`: Kiểm tra hợp lệ `sub`, `email`, `role` (`UserRole`) sau `verifyAsync` để chặn token sai cấu trúc hoặc refresh token lọt vào guard; bổ sung 4 test case table-driven.
+  - `src/config/env.validation.ts` & `src/config/env.validation.spec.ts`: Chặn khởi động khi `JWT_ACCESS_SECRET === JWT_REFRESH_SECRET` và kiểm tra định dạng duration (`@Matches(/^\d+(ms|s|m|h|d|w|y)?$/)`) cho `JWT_ACCESS_EXPIRES` / `JWT_REFRESH_EXPIRES`; bổ sung unit test tương ứng.
+  - `src/modules/auth/dto/login.dto.ts`, `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.service.spec.ts`: Thêm `@MaxLength(72)` cho `LoginDto.password` (chặn bcrypt cắt chuỗi > 72 byte) và `@MaxLength(255)` cho `LoginDto.email`; bỏ chuẩn hóa email lặp ở `AuthService.register`; cập nhật & bổ sung unit test.
+  - `src/modules/users/users.controller.ts` & `src/modules/users/users.service.spec.ts`: Bỏ kiểm tra `if (!currentUser?.sub)` thừa và unused imports trong `UsersController.getMe`, đồng bộ unit test.
+  - `scripts/dev-sample-data.ts`, `package.json`, `Dockerfile`, `src/app.module.ts`: Dùng `bcrypt.hashSync('PlantShop@123', 10)` và tái sử dụng `sha256Hex` từ `src/common/utils/crypto.util.ts`; mở rộng `lint`/`lint:fix` cho `scripts/**/*.ts`; xóa `# TODO(T-102)` trong `Dockerfile` và bỏ `autoLoadEntities: true` trùng lặp trong `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint` (`src`, `test`, `scripts`): Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `84 passed, 84 total` tests; `95.71%` Stmts, `95.74%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Tài khoản mẫu từ `npm run dev:sample-data` hiện dùng mật khẩu `PlantShop@123` để đăng nhập thử `POST /api/v1/auth/login` (Admin/Customer) trước khi có Seed chính thức ở `T-116`.
+  - Integration/E2E tests trên PostgreSQL thật (`IT-01` concurrent refresh, `429` rate limit, `RefreshTokenCleanupJob` SQL) giữ nguyên kế hoạch triển khai ở `T-118`.
+- **Bước kế tiếp:** Thực hiện **`T-108`** (Implement `CategoriesModule` — Public & Admin CRUD).
+
+### [2026-12-08] — Hoàn thành Task T-107 (Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron)
+
+- **Task đã xử lý:** `T-107` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/schedule` và đăng ký `ScheduleModule.forRoot()` trong `src/app.module.ts`.
+  - `src/modules/auth/`: tạo `dto/refresh-token.dto.ts`, bổ sung `RefreshResponseDto` & `LogoutResponseDto` trong `dto/auth-response.dto.ts`, triển khai `AuthService.refresh()` (1 transaction atomic `UPDATE ... SET revoked_at = NOW() ... RETURNING id, user_id`, guard `!userId`/`!user`, reuse detection thu hồi toàn bộ phiên user và commit trước khi ném `401 TOKEN_REUSE_DETECTED`) và `AuthService.logout()` (hard-delete idempotent theo `SHA-256`).
+  - `src/modules/auth/auth.controller.ts` & `auth.module.ts`: thêm `POST /api/v1/auth/refresh` và `POST /api/v1/auth/logout` (`@Public()`, `@HttpCode(200)`, không gắn `ThrottlerGuard`); đăng ký `RefreshTokenCleanupJob`.
+  - `src/modules/auth/jobs/refresh-token-cleanup.job.ts`: tạo Cron `0 3 * * *` xóa token quá hạn `> 7 ngày` kèm `try/catch` fail-safe.
+  - `src/modules/auth/auth.service.spec.ts`: hoàn thiện toàn bộ unit test cho `refresh`, `logout`, `AuthController` delegation và `RefreshTokenCleanupJob`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `78 passed, 78 total` tests; `95.7%` Stmts, `95.73%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Dùng `.returning('id, user_id')` dạng chuỗi trong `UpdateQueryBuilder` (vì TypeORM `0.3.20` dạng mảng map theo `propertyPath` `userId`, sẽ âm thầm bỏ qua `'user_id'`), kèm guard `!userId` tránh `where: { id: undefined }`.
+  - Kiểm thử concurrency `Promise.all` trên PostgreSQL thật cho `POST /auth/refresh` sẽ thực hiện ở `T-118`.
+- **Bước kế tiếp:** Thực hiện **`T-108`** (Implement `CategoriesModule` — Public & Admin CRUD).
+
+### [2026-12-08] — Hoàn thành Task T-106 (`AuthModule` cơ bản, Stateless JWT/Roles Guards & Local Rate Limit)
+
+- **Task đã xử lý:** `T-106` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/jwt`, `@nestjs/throttler`, `bcryptjs` (pure JS, không dùng `passport` vì Google OAuth P3 dùng `idToken`).
+  - `src/common/`: thêm `@Public()`, `@Roles()`, `@TransformEmail()`, `sha256Hex()`, `JwtAuthGuard` (stateless, không query DB), `RolesGuard`, và `src/common/guards/auth-guards.spec.ts`.
+  - `src/modules/auth/`: tạo `RefreshToken` entity, `RegisterDto`, `LoginDto`, `RegisterResponseDto`, `LoginResponseDto`, `AuthService` (`register`, `login`, `issueTokenPair` với `jti` duy nhất + lưu `SHA-256`), `AuthController` (`@Public()` + `@UseGuards(ThrottlerGuard)` cục bộ trên `register`/`login`), `AuthModule`, và `auth.service.spec.ts`.
+  - `src/modules/users/`, `src/modules/health/`, `src/app.module.ts`: thêm `UsersService.createCustomer` (bắt PG `23505` → `409 EMAIL_ALREADY_EXISTS`), gắn `@Roles(CUSTOMER, ADMIN)` trên `GET /users/me`, gắn `@Public()` trên `GET /health`, đăng ký `ThrottlerModule` (`10 req/phút`), `AuthModule` và `APP_GUARD` (`JwtAuthGuard` → `RolesGuard`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`6 passed, 6 total` suites; `71 passed, 71 total` tests; `95.21%` Stmts, `95.21%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Không dùng `passport`; dùng `bcryptjs` pure JS để tương thích sạch với `node:22-alpine`.
+  - Các kịch bản E2E/Integration cho Auth (Rate Limit `429`, Mass Assignment, Concurrent Refresh Token) sẽ viết cùng bộ Integration Tests P1 ở `T-118` sau khi hoàn tất `T-107`.
+- **Bước kế tiếp:** Thực hiện **`T-107`** (Implement Refresh Token Atomic Rotation, Reuse Detection, Logout & Cleanup Cron).
+
+### [2026-12-08] — Hoàn thành Task T-105 (`UsersModule`: `User` entity & `GET /users/me`)
+
+- **Task đã xử lý:** `T-105` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/decorators/current-user.decorator.ts`: Tạo `JwtUserPayload`, `AuthenticatedRequest`, hàm thuần `extractCurrentUser` và `@CurrentUser()`.
+  - `src/modules/users/`: Tạo `entities/user.entity.ts` (`select: false` cho `passwordHash` và `emailVerifyTokenHash`), `dto/user-profile-response.dto.ts` (7 trường công khai), `users.service.ts` (`getProfile`, `findById`, `findByEmail`, `findByEmailWithPassword`, `toProfileDto`), `users.controller.ts` (`GET /api/v1/users/me`), `users.module.ts`, và `users.service.spec.ts`.
+  - `src/app.module.ts`: Đăng ký `UsersModule`.
+  - Hỗ trợ dev/Swagger: thêm `scripts/dev-sample-data.ts` (`npm run dev:sample-data`) để test sớm service và bật plugin `@nestjs/swagger` trong `nest-cli.json`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`4 passed, 4 total` suites; `39 passed, 39 total` tests; `89.02%` Stmts, `89.42%` Lines — đạt ngưỡng `>= 70%`; `users.service.ts` đạt `100%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `GET /api/v1/users/me` hiện kiểm tra `currentUser?.sub` và trả `401 UNAUTHORIZED` nếu chưa có `request.user`; cần gắn `JwtAuthGuard` ở `T-106`.
+  - Plugin `@nestjs/swagger` trong `nest-cli.json` tự quét metadata DTO/Entity khi build, luôn dùng DTO cho `@ApiOkResponse` để tránh lộ trường nhạy cảm.
+- **Bước kế tiếp:** Thực hiện **`T-106`** (Implement `AuthModule` cơ bản — `register`, `login`, Guards, local Rate Limit).
+
+### [2026-12-07] — Audit & Xử lý 12 điểm nợ kỹ thuật nền tảng (/ponytail-audit) + Unit Tests Common/Config/Health
+
+- **Task đã xử lý:** Technical Debt Cleanup sau `T-101`..`T-104` (trước khi bước vào `T-105`)
+- **Thay đổi chính:**
+  - `src/common/filters/all-exceptions.filter.ts`: Giữ nguyên mã HTTP cho các lỗi `4xx`, ánh xạ `413` về `400 FILE_TOO_LARGE`, giữ message gốc cho `400` JSON parse error, log `ERROR` cho mọi `>= 500`, và chuẩn hóa bypass VNPay IPN chịu được trailing slash (`isVnpayIpnPath`).
+  - `src/common/decorators/bypass-envelope.decorator.ts` & `src/common/interceptors/transform-response.interceptor.ts`: Thêm `VNPAY_IPN_PATH` / `isVnpayIpnPath`, đọc `response.statusCode` bên trong `map()`.
+  - `src/modules/health/health.service.ts`: Ném `ServiceUnavailableException` (`503`) khi `DataSource` chưa khởi tạo hoặc `SELECT 1` lỗi.
+  - `src/config/env.validation.ts`: Lọc chuỗi rỗng `''` cho các biến tùy chọn trong `.env` và thêm `@IsOptional()` cho `PORT`.
+  - `src/common/pipes/parse-uuid.pipe.ts`: Bỏ khóa cứng `version: '4'` (nhận cả UUID seed) và trích đúng `metadata.data` cho `details[].field`.
+  - `src/database/migrations/1765114800000-InitPhase1Schema.ts`: Bổ sung trigger PostgreSQL `set_updated_at()` (`BEFORE UPDATE`) trên toàn bộ 7 bảng P1.
+  - `src/config/typeorm.config.ts` & `src/database/data-source.ts`: Tách `AppDataSource` CLI ra khỏi `typeorm.config.ts` để tránh side-effect nạp `.env` khi import `AppModule`.
+  - `src/main.ts` & `package.json`: Gỡ `cors` + `@types/cors`, dùng `app.enableCors()` chuẩn (`*` hoặc danh sách origin đã trim/lọc rỗng).
+  - `docker-compose.yml` & `Dockerfile`: Dùng `$${POSTGRES_USER}` / `$${POSTGRES_DB}` động trong `pg_isready` và `DATABASE_URL`; tối ưu Stage 1 `Dockerfile` bằng `npm prune --omit=dev`.
+  - `src/common/transformers/bigint.transformer.ts` & `src/common/dto/pagination-query.dto.ts`: Dùng `ValueTransformer` của TypeORM, kiểm tra `Number.isSafeInteger` trong `to()` và bỏ dấu `?` ở `page`/`limit` (vẫn giữ `@IsOptional()`).
+  - `tsconfig.json`, `package.json`, `test/jest-e2e.json`, `test/nestjs-esm-transformer.js`: Thêm `"types": ["node", "jest"]` cho TypeScript 6, `--runInBand` cho `test:e2e`, loại trừ file bootstrap/module/migration/seed khỏi `collectCoverageFrom`, và xử lý ESM của NestJS 12 trong Jest; viết 3 bộ unit test (`env.validation.spec.ts`, `common-foundation.spec.ts`, `health.service.spec.ts`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors, 0 warnings)
+  - `npm.cmd run build`: Pass (exit code `0`, đã kiểm tra `dist/database/data-source.js`)
+  - `npm.cmd run test:cov`: Pass (`3 passed, 3 total` suites; `29 passed, 29 total` tests; `75.09%` Stmts, `74%` Lines — đạt ngưỡng `>= 70%`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Nếu volume `pg_data` local đã chạy bản migration `InitPhase1Schema` cũ trước khi có trigger `set_updated_at()`, cần chạy `docker compose down -v && docker compose up --build` để áp dụng lại schema sạch.
+- **Bước kế tiếp:** Thực hiện **`T-105`** (Implement `UsersModule` — `User` entity & `GET /users/me`).
+
+### [2026-12-07] — Hoàn thành Task T-104 (TypeORM Config & Migration P1 InitPhase1Schema) & Nghiệm thu runtime T-102
+
+- **Task đã xử lý:** `T-104`, `T-102` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài đặt `@nestjs/typeorm`, `typeorm@^0.3.20`, `pg`, `typeorm-naming-strategies`, `dotenv`, `@types/pg` (cùng `cors`, `@types/cors`) và bổ sung các script `typeorm`, `migration:run`, `migration:revert`, `migration:show` trỏ tới `dist/config/typeorm.config.js` trong `package.json`.
+  - Tạo `src/common/enums/database.enums.ts` (10 Enum Phase 1 + `PG_ENUM_NAMES`).
+  - Tạo `src/config/typeorm.config.ts` (`SnakeNamingStrategy`, `synchronize: false`, `buildTypeOrmOptions`, `AppDataSource` duy nhất cho TypeORM CLI).
+  - Triển khai `src/database/migrations/1765114800000-InitPhase1Schema.ts`: 10 PostgreSQL ENUM types, 7 bảng P1 (`users`, `refresh_tokens`, `categories`, `products`, `product_images`, `orders`, `order_items`) kèm cột nullable/default cho P2–P3, ràng buộc `PK`/`UNIQUE`/`CHECK`/`FK (ON DELETE RESTRICT/CASCADE)` và 6 B-Tree indexes (bao gồm `idx_orders_vnpay_expiry`).
+  - Gắn `TypeOrmModule.forRootAsync` trong `src/app.module.ts`, cập nhật `src/modules/health/health.service.ts` chạy `SELECT 1` qua `@Optional() @InjectDataSource()` (ném `ServiceUnavailableException` khi DB lỗi), và tạm comment `npm run seed` trong `docker-entrypoint.sh` chờ `T-116`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd test -- --passWithNoTests`: Pass (exit code `0`, `No tests found`)
+  - `docker compose` & `GET /health`: Người dùng đã chạy Docker Compose và kiểm chứng `migration:run` + endpoint `/health` thành công (nghiệm thu hoàn tất `T-102` và `T-104`).
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Nhớ mở lại dòng `npm run seed` trong `docker-entrypoint.sh` khi triển khai `T-116`.
+- **Bước kế tiếp:** Thực hiện **`T-105`** (Implement `UsersModule` — `User` entity & `GET /users/me`).
+
+### [2026-12-07] — Hoàn thành Task T-103 (Common Infrastructure, Swagger /docs & GET /health)
+
+- **Task đã xử lý:** `T-103` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `helmet`, `@nestjs/swagger`, `cors`, `@types/cors`.
+  - Hoàn thiện `src/common/`: `constants/{error-codes.ts (29 mã lỗi),pagination.constants.ts}`, `dto/pagination-query.dto.ts`, `decorators/{transform-boolean.decorator.ts,bypass-envelope.decorator.ts}`, `exceptions/app.exception.ts`, `pipes/{validation.pipe.ts,parse-uuid.pipe.ts}`, `transformers/bigint.transformer.ts`, `interceptors/transform-response.interceptor.ts`, `filters/all-exceptions.filter.ts`.
+  - Hoàn thiện `src/modules/health/{health.controller.ts,health.service.ts,health.module.ts}`, đăng ký `APP_INTERCEPTOR` / `APP_FILTER` trong `src/app.module.ts` và cấu hình `helmet`, CORS, `/api/v1` (exclude `GET /health`), `/uploads/*`, Swagger `/docs` (có `addBearerAuth()`) trong `src/main.ts`.
+  - Tái sử dụng `@TransformBoolean()` và chuẩn hóa format thông báo lỗi trong `src/config/env.validation.ts`.
+  - Audit & sửa lỗi trước commit: sửa `bigintTransformer.from` (parse `Number` trước khi `isSafeInteger`), thêm `return;` ở nhánh bypass `vnpay-ipn` của `AllExceptionsFilter`, sửa đường dẫn Swagger từ `/api` sang `/docs` + `.addBearerAuth()`, và xử lý sạch 7 lỗi ESLint.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, 0 errors)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd test -- --passWithNoTests`: Pass (exit code `0`, `No tests found`)
+  - Smoke test runtime (`dist/main.js`): `bigintTransformer` OK; `GET /health` trả `200` envelope; `GET /docs-json` trả `200` OpenAPI 3.0.0 có `bearer`; `GET /api/v1/non-existent` trả `404 NOT_FOUND` ẩn stack trace; `AllExceptionsFilter` bypass `/api/v1/payments/vnpay-ipn` trả `200 { RspCode: '99' }`.
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `T-102` đã commit file Docker (`b91b67b`), giữ `[ ]` trong `task.md` để nghiệm thu chạy thật `docker compose up --build` ngay sau khi hoàn thành `T-104` (`migration:run` + `SELECT 1` trên `HealthService`).
+- **Bước kế tiếp:** Thực hiện **`T-104`** (Cấu hình TypeORM `SnakeNamingStrategy`, `synchronize: false` & Migration P1 `InitPhase1Schema`).
+
+### [2026-12-04] — Hoàn thành Task T-101 (Khởi tạo NestJS, TypeScript, ESLint/Prettier & env.validation)
+
+- **Task đã xử lý:** `T-101` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cấu hình dự án: `package.json`, `package-lock.json`, `tsconfig.json`, `tsconfig.build.json`, `nest-cli.json`, `.prettierrc`, `.prettierignore`, `eslint.config.mjs`, `test/jest-e2e.json`, `.env.example` (đủ biến P1–P3), cập nhật `.gitignore`.
+  - Mã nguồn đã hoàn thiện: `src/config/env.validation.ts` (`EnvironmentVariables`, `formatValidationErrors`, `validateEnv`), `src/app.module.ts`, `src/main.ts`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`, đã tạo `dist/main.js`)
+  - `npm.cmd test -- --passWithNoTests`: Pass (exit code `0`, `No tests found`)
+  - `validateEnv` (`dist/config/env.validation.js`): Pass (báo lỗi rõ khi thiếu biến bắt buộc; parse `PORT=3000` thành `number` và `AUTO_SEED='false'` thành `boolean false`).
+  - `npm run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Trên Windows PowerShell, `npm.ps1` bị chặn ExecutionPolicy nên cần dùng `npm.cmd` (hoặc bật ExecutionPolicy phù hợp).
+- **Bước kế tiếp:** Thực hiện **`T-102`** (`docker-compose.yml` & `Dockerfile`) hoặc **`T-103`** (Common Infrastructure, Swagger `/docs` & `GET /health`).
+
 ### [2026-12-04] — Hoàn tất bộ tài liệu Requirements, Architecture, Planning & Governance
+
 - **Task đã xử lý:** Khởi tạo toàn bộ khung tài liệu chuẩn trước khi code (Pre-implementation Docs).
 - **Thay đổi chính:**
-  - `requirements/`: `functional-requirements.md` (`FR-001`..`FR-028`), `non-functional-requirements.md` (`NFR-001`..`NFR-015`), `business-rules.md` (`BR-001`..`BR-028` + Error Code Registry).
+  - `docs/requirements/`: `functional-requirements.md` (`FR-001`..`FR-028`), `non-functional-requirements.md` (`NFR-001`..`NFR-015`), `business-rules.md` (`BR-001`..`BR-028` + Error Code Registry).
   - `docs/architecture/`: `architecture.md` (11 domain modules + 3 pure services + transaction/event/cron boundaries), `data-model.md` (ERD 10 bảng + 13 Enum + indexes), `api-specification.md` (41 endpoints + `/docs` + `/uploads/*`), `technical-decisions.md` (`ADR-001`..`ADR-014`).
   - `docs/planning/`: `implementation-plan.md`, `task.md` (`T-101`..`T-306`), `test-plan.md` (`IT-01`..`IT-04` + table-driven unit tests).
   - Root governance: `README.md`, `progress.md`, `AGENTS.md`.
@@ -38,6 +394,7 @@
 
 ```markdown
 ### [YYYY-MM-DD] — <Tiêu đề ngắn gọn của phiên làm việc>
+
 - **Task đã xử lý:** `T-xxx` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có/Không)
 - **Thay đổi chính:**
   - <Module / File đã tạo hoặc sửa>

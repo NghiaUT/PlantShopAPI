@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+uploads
+report
+docs
+.git
+.gitignore
+.env
+.env.*.local
+*.tsbuildinfo
+npm-debug.log
