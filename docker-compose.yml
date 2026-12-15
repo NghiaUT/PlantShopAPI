@@ -29,6 +29,7 @@ services:
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-plantshop}:${POSTGRES_PASSWORD:-plantshop}@postgres:5432/${POSTGRES_DB:-plantshop}
       - UPLOAD_DIR=/app/uploads
+      - AUTO_SEED=true
     ports:
       - '${PORT:-3000}:${PORT:-3000}'
     volumes:
