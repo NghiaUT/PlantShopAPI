@@ -77,9 +77,13 @@ Quét lần lượt theo **6 góc cố định**, mỗi vòng một góc — **t
 | 5 | Data model / entity vs migration | `DATA` |
 | 6 | Tests & coverage | `TEST` |
 
-- Mỗi phát hiện ghi vào sổ lỗi với: ID (`C-1`, `T-1`, `M-1`, `I-1`), mức độ, góc quét, `file:line`, mô tả, bằng chứng (đoạn code/output), dẫn chiếu `FR`/`BR`/`NFR`/`ADR`/AC, gợi ý fix.
+- Mỗi phát hiện ghi vào sổ lỗi theo định dạng 4 phần ở [references/severity-and-report.md](./references/severity-and-report.md) mục 2: Đây là gì / Vấn đề / Cách sửa / Nếu bỏ qua.
 - Một lỗi chỉ ghi một lần (lỗi trùng ở góc khác thì bổ sung góc vào lỗi cũ, không đếm lại).
-- Chỉ ghi lỗi có bằng chứng cụ thể trong code; nghi ngờ chưa chứng minh được thì ghi ⚪ Info.
+- **Không có tình huống cụ thể thì không phải lỗi** (áp dụng cho cả 4 mức): phải chỉ ra được "input/tình huống X dẫn tới kết quả sai Y". Nghi vấn chưa kiểm chứng được thì ghi vào mục **Không kiểm tra**, không đưa vào sổ lỗi.
+- Trước khi kết luận code thừa/không dùng, `git grep` toàn repo (kể cả test, config).
+- Không ghi lỗi về sở thích style, "nên cân nhắc", hay lo ngại mơ hồ.
+- Cách sửa đề xuất là **cách nhỏ nhất** giải quyết được; ưu tiên cách xóa bớt code, không thêm lớp/framework/config không cần thiết.
+- Ranh giới: skill này chỉ đối chiếu code với spec của **một task**. Không quét code thừa (lean) hay tối ưu tốc độ toàn repo — việc đó thuộc `/ponytail-audit`.
 
 ## Bước 5 — Vòng lặp Critical & Điều kiện dừng
 
@@ -98,5 +102,5 @@ Xuất báo cáo trực tiếp trong câu trả lời theo mẫu ở [references
 ## Bước 7 — Dừng sớm khi Critical ≥ 5
 
 - Dừng quét ngay khi ghi nhận Critical thứ 5.
-- Vẫn xuất báo cáo đầy đủ những gì đã tìm (5 Critical + Threat/Minor/Info đã ghi), với banner **`⛔ DỪNG SỚM — chưa quét các góc: ...`**.
+- Vẫn xuất báo cáo đầy đủ những gì đã tìm (5 Critical + Threat/Minor/Info đã ghi), với banner **`⛔ DỪNG SỚM — chưa quét các góc: ...`** và liệt kê các góc chưa quét trong mục **Không kiểm tra**.
 - Đề xuất ghi Blocker vào `progress.md`, khuyên sửa các Critical rồi chạy lại skill. Không tiếp tục phiên làm việc tự động.

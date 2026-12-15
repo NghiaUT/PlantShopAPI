@@ -1,0 +1,112 @@
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import { CurrentUser, type JwtUserPayload } from '../../common/decorators/current-user.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { UserRole } from '../../common/enums/database.enums';
+import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
+import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
+import { CancelOrderDto } from './dto/cancel-order.dto';
+import { CreateOrderDto } from './dto/create-order.dto';
+import { CustomerOrdersQueryDto } from './dto/customer-orders-query.dto';
+import {
+  CreateOrderResponseDto,
+  OrderDetailResponseDto,
+  OrderListItemResponseDto,
+} from './dto/order-response.dto';
+import { OrdersService } from './orders.service';
+
+/**
+ * Customer Controller cho đơn hàng (`POST/GET /api/v1/orders`, `GET /api/v1/orders/:id`, `PATCH /api/v1/orders/:id/cancel`,
+ * `T-114`, `FR-016`..`FR-018`).
+ *
+ * Lưu ý:
+ * - Chỉ `CUSTOMER` được phép truy cập (`ADMIN` bị chặn `403 FORBIDDEN` theo ma trận RBAC).
+ * - TUYỆT ĐỐI KHÔNG gắn `ThrottlerGuard` để tránh gây nhiễu các test concurrency (`IT-01`, `IT-02`, `NFR-002`, `ADR-003`).
+ */
+@ApiTags('Orders')
+@ApiBearerAuth()
+@Roles(UserRole.CUSTOMER)
+@Controller('orders')
+export class OrdersController {
+  constructor(private readonly ordersService: OrdersService) {}
+
+  @Post()
+  @ApiOperation({ summary: 'Tạo đơn hàng mới (Phase 1 hỗ trợ COD)' })
+  @ApiCreatedResponse({ type: CreateOrderResponseDto })
+  @ApiBadRequestResponse({
+    description:
+      'Dữ liệu không hợp lệ (VALIDATION_ERROR), trùng sản phẩm (DUPLICATE_ORDER_ITEM) hoặc sản phẩm không khả dụng (PRODUCT_NOT_AVAILABLE)',
+  })
+  @ApiConflictResponse({ description: 'Không đủ tồn kho (INSUFFICIENT_STOCK)' })
+  @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
+  @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })
+  create(
+    @CurrentUser() currentUser: JwtUserPayload,
+    @Body() dto: CreateOrderDto,
+  ): Promise<CreateOrderResponseDto> {
+    return this.ordersService.createCustomerOrder(currentUser.sub, dto);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Xem lịch sử đơn hàng cá nhân (phân trang)' })
+  @ApiOkResponse({ type: OrderListItemResponseDto, isArray: true })
+  @ApiBadRequestResponse({ description: 'Query parameters không hợp lệ (VALIDATION_ERROR)' })
+  @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
+  @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })
+  findAll(
+    @CurrentUser() currentUser: JwtUserPayload,
+    @Query() query: CustomerOrdersQueryDto,
+  ): Promise<PaginatedResponseData<OrderListItemResponseDto>> {
+    return this.ordersService.findAllByCustomer(currentUser.sub, query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Xem chi tiết đơn hàng cá nhân' })
+  @ApiParam({ name: 'id', format: 'uuid', description: 'UUID đơn hàng' })
+  @ApiOkResponse({ type: OrderDetailResponseDto })
+  @ApiBadRequestResponse({ description: 'UUID không hợp lệ (VALIDATION_ERROR)' })
+  @ApiNotFoundResponse({
+    description: 'Không tìm thấy đơn hàng hoặc đơn thuộc user khác (NOT_FOUND)',
+  })
+  @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
+  @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })
+  findOne(
+    @CurrentUser() currentUser: JwtUserPayload,
+    @Param('id', AppParseUUIDPipe) id: string,
+  ): Promise<OrderDetailResponseDto> {
+    return this.ordersService.findOneByCustomer(currentUser.sub, id);
+  }
+
+  @Patch(':id/cancel')
+  @ApiOperation({ summary: 'Khách hàng hủy đơn chưa xác nhận (PENDING & UNPAID)' })
+  @ApiParam({ name: 'id', format: 'uuid', description: 'UUID đơn hàng' })
+  @ApiOkResponse({ type: OrderDetailResponseDto })
+  @ApiBadRequestResponse({ description: 'UUID hoặc dữ liệu không hợp lệ (VALIDATION_ERROR)' })
+  @ApiNotFoundResponse({
+    description: 'Không tìm thấy đơn hàng hoặc đơn thuộc user khác (NOT_FOUND)',
+  })
+  @ApiConflictResponse({
+    description: 'Trạng thái đơn không cho phép hủy (INVALID_ORDER_TRANSITION)',
+  })
+  @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
+  @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })
+  cancel(
+    @CurrentUser() currentUser: JwtUserPayload,
+    @Param('id', AppParseUUIDPipe) id: string,
+    @Body() dto: CancelOrderDto,
+  ): Promise<OrderDetailResponseDto> {
+    return this.ordersService.cancelByCustomer(currentUser.sub, id, dto);
+  }
+}

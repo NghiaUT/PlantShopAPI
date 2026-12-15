@@ -16,6 +16,7 @@ import { CategoriesModule } from './modules/categories/categories.module';
 import { ProductsModule } from './modules/products/products.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { UsersModule } from './modules/users/users.module';
+import { OrdersModule } from './modules/orders/orders.module';
 
 /**
  * Root Module của PlantShop API.
@@ -36,6 +37,7 @@ import { UsersModule } from './modules/users/users.module';
     CategoriesModule,
     UploadsModule,
     ProductsModule,
+    OrdersModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
