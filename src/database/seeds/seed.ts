@@ -101,13 +101,28 @@ export async function copySeedAssets(
 export async function seedUsers(dataSource: DataSource): Promise<Map<string, string>> {
   const userIdByEmail = new Map<string, string>();
 
+  // Hash trước khi mở transaction: chỉ 1 hash cho mỗi mật khẩu mẫu khác nhau,
+  // tránh giữ kết nối DB trong lúc chạy bcrypt và tránh hash lặp mỗi lần seed.
+  const passwordHashByPlain = new Map<string, string>();
+  for (const input of SEED_USERS) {
+    if (!passwordHashByPlain.has(input.passwordPlain)) {
+      passwordHashByPlain.set(
+        input.passwordPlain,
+        await bcrypt.hash(input.passwordPlain, SEED_BCRYPT_ROUNDS),
+      );
+    }
+  }
+
   await dataSource.transaction(async (manager) => {
     const userRepo = manager.getRepository(User);
 
     for (const input of SEED_USERS) {
       const normalizedEmail = input.email.trim().toLowerCase();
       const existing = await userRepo.findOne({ where: { email: normalizedEmail } });
-      const passwordHash = await bcrypt.hash(input.passwordPlain, SEED_BCRYPT_ROUNDS);
+      const passwordHash = passwordHashByPlain.get(input.passwordPlain);
+      if (!passwordHash) {
+        throw new Error(`Missing seeded password hash for email: ${normalizedEmail}`);
+      }
 
       if (existing) {
         existing.passwordHash = passwordHash;
