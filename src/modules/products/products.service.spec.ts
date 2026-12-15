@@ -172,7 +172,10 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
     findOne: jest.fn(),
     createQueryBuilder: jest.fn(),
   };
-  const defaultImageRepo: Partial<Repository<ProductImage>> = {};
+  const defaultImageRepo: Partial<Repository<ProductImage>> = {
+    findOne: jest.fn(),
+    createQueryBuilder: jest.fn(),
+  };
   const defaultDataSource: Partial<DataSource> = {
     transaction: jest.fn(),
     createQueryBuilder: jest.fn(),
@@ -197,6 +200,7 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
 
   const service = new ProductsService(
     productRepository as unknown as Repository<Product>,
+    productImageRepository as unknown as Repository<ProductImage>,
     dataSource as unknown as DataSource,
     categoriesService as unknown as CategoriesService,
     uploadsService as unknown as UploadsService,
@@ -1056,6 +1060,7 @@ interface PublicProductQueryBuilderMock {
   getManyAndCount: jest.Mock;
   getOne: jest.Mock;
   getMany: jest.Mock;
+  select: jest.Mock;
 }
 
 function createPublicProductQueryBuilderMock(
@@ -1075,6 +1080,7 @@ function createPublicProductQueryBuilderMock(
     skip: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
+    select: jest.fn().mockReturnThis(),
     getManyAndCount: jest.fn().mockResolvedValue(overrides.getManyAndCountResult ?? [[], 0]),
     getOne: jest.fn().mockResolvedValue(overrides.getOneResult ?? null),
     getMany: jest.fn().mockResolvedValue(overrides.getManyResult ?? []),
@@ -2042,15 +2048,46 @@ describe('ProductsModule Recommendations (T-112)', () => {
   });
 
   describe('ProductsService.recommendPlants (FR-014, BR-001, BR-010)', () => {
-    it('nên truy vấn ứng viên PLANT khả dụng, stock > 0, lọc isPetFriendly = true khi hasPets = true, gọi rankPlants và map đúng DTO', async () => {
+    interface RawThumbnailRow {
+      productId: string;
+      key: string;
+    }
+
+    function createRecommendImageQueryBuildersMock(rawImages: RawThumbnailRow[], ids: string[]) {
+      const rankedImagesQb = {
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getQuery: jest.fn().mockReturnValue('SELECT ranked_images_subquery'),
+        getParameters: jest.fn().mockReturnValue({ ids }),
+      };
+      const outerImagesQb = {
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        from: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        setParameters: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue(rawImages),
+      };
+      const createImageQueryBuilder = jest
+        .fn()
+        .mockReturnValueOnce(rankedImagesQb)
+        .mockReturnValueOnce(outerImagesQb);
+
+      return { createImageQueryBuilder, rankedImagesQb, outerImagesQb };
+    }
+
+    it('nên truy vấn ứng viên PLANT khả dụng, stock > 0, lọc isPetFriendly = true khi hasPets = true, gọi rankPlants, tải ảnh đại diện bằng subquery và map đúng DTO', async () => {
       const candidate = createMockProduct({
         isPetFriendly: true,
-        images: [
-          createMockProductImage({ id: 'img-2', key: IMAGE_KEY_2, sortOrder: 2 }),
-          createMockProductImage({ id: 'img-0', key: IMAGE_KEY_1, sortOrder: 0 }),
-        ],
+        images: undefined as unknown as ProductImage[],
       });
       const qb = createPublicProductQueryBuilderMock({ getManyResult: [candidate] });
+      const { createImageQueryBuilder, rankedImagesQb, outerImagesQb } =
+        createRecommendImageQueryBuildersMock(
+          [{ productId: candidate.id, key: IMAGE_KEY_1 }],
+          [candidate.id],
+        );
       const rankPlants = jest.fn().mockReturnValue([
         {
           plant: candidate,
@@ -2061,6 +2098,7 @@ describe('ProductsModule Recommendations (T-112)', () => {
       ]);
       const { service } = createProductsService({
         productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+        productImageRepository: { createQueryBuilder: createImageQueryBuilder },
         plantMatchScoringService: { rankPlants } as unknown as PlantMatchScoringService,
       });
 
@@ -2072,7 +2110,7 @@ describe('ProductsModule Recommendations (T-112)', () => {
       const result = await service.recommendPlants(dto);
 
       expect(qb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
-      expect(qb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
+      expect(qb.leftJoinAndSelect).not.toHaveBeenCalled();
       expect(qb.where).toHaveBeenCalledWith('product.isActive = :isActive', { isActive: true });
       expect(qb.andWhere).toHaveBeenCalledWith('category.isActive = :categoryActive', {
         categoryActive: true,
@@ -2083,6 +2121,27 @@ describe('ProductsModule Recommendations (T-112)', () => {
       expect(qb.andWhere).toHaveBeenCalledWith('product.stock > 0');
       expect(qb.andWhere).toHaveBeenCalledWith('product.isPetFriendly = true');
       expect(rankPlants).toHaveBeenCalledWith([candidate], dto, RECOMMENDED_PLANTS_LIMIT);
+
+      expect(createImageQueryBuilder).toHaveBeenCalledTimes(2);
+      expect(createImageQueryBuilder).toHaveBeenNthCalledWith(1, 'pi');
+      expect(createImageQueryBuilder).toHaveBeenNthCalledWith(2);
+
+      expect(rankedImagesQb.select).toHaveBeenCalledWith('pi.product_id', 'product_id');
+      expect(rankedImagesQb.addSelect).toHaveBeenCalledWith('pi.key', 'key');
+      expect(rankedImagesQb.addSelect).toHaveBeenCalledWith(
+        expect.stringContaining('ROW_NUMBER() OVER'),
+        'row_number',
+      );
+      expect(rankedImagesQb.where).toHaveBeenCalledWith('pi.product_id IN (:...ids)', {
+        ids: [candidate.id],
+      });
+
+      expect(outerImagesQb.select).toHaveBeenCalledWith('ranked.product_id', 'productId');
+      expect(outerImagesQb.addSelect).toHaveBeenCalledWith('ranked.key', 'key');
+      expect(outerImagesQb.from).toHaveBeenCalledWith('(SELECT ranked_images_subquery)', 'ranked');
+      expect(outerImagesQb.where).toHaveBeenCalledWith('ranked.row_number = 1');
+      expect(outerImagesQb.setParameters).toHaveBeenCalledWith({ ids: [candidate.id] });
+      expect(outerImagesQb.getRawMany).toHaveBeenCalledTimes(1);
 
       expect(result).toHaveLength(1);
       expect(result[0]).toEqual(
@@ -2101,10 +2160,12 @@ describe('ProductsModule Recommendations (T-112)', () => {
       expect(result[0]).not.toHaveProperty('updatedAt');
     });
 
-    it('nên không lọc isPetFriendly = true khi hasPets = false và trả về [] khi không có ứng viên', async () => {
+    it('nên không lọc isPetFriendly = true khi hasPets = false, không query bảng ảnh và trả về [] khi không có ứng viên', async () => {
       const qb = createPublicProductQueryBuilderMock({ getManyResult: [] });
+      const createImageQueryBuilder = jest.fn();
       const { service } = createProductsService({
         productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+        productImageRepository: { createQueryBuilder: createImageQueryBuilder },
       });
 
       const result = await service.recommendPlants({
@@ -2114,7 +2175,55 @@ describe('ProductsModule Recommendations (T-112)', () => {
       });
 
       expect(qb.andWhere).not.toHaveBeenCalledWith('product.isPetFriendly = true');
+      expect(createImageQueryBuilder).not.toHaveBeenCalled();
       expect(result).toEqual([]);
+    });
+
+    it('nên gán thumbnailUrl cho cây có ảnh từ subquery và null cho cây không có ảnh', async () => {
+      const plant1 = createMockProduct({
+        id: '30000000-0000-4000-8000-000000000011',
+        images: undefined as unknown as ProductImage[],
+      });
+      const plant2 = createMockProduct({
+        id: '30000000-0000-4000-8000-000000000012',
+        images: undefined as unknown as ProductImage[],
+      });
+      const ids = [plant1.id, plant2.id];
+      const qb = createPublicProductQueryBuilderMock({ getManyResult: [plant1, plant2] });
+      const { createImageQueryBuilder, rankedImagesQb } = createRecommendImageQueryBuildersMock(
+        [{ productId: plant1.id, key: IMAGE_KEY_2 }],
+        ids,
+      );
+      const rankPlants = jest.fn().mockReturnValue([
+        {
+          plant: plant1,
+          matchScore: 100,
+          reasons: ['Phù hợp ánh sáng', 'Chu kỳ tưới phù hợp'],
+          warnings: [],
+        },
+        {
+          plant: plant2,
+          matchScore: 80,
+          reasons: ['Phù hợp ánh sáng', 'Chu kỳ tưới tương đối phù hợp'],
+          warnings: [],
+        },
+      ]);
+      const { service } = createProductsService({
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+        productImageRepository: { createQueryBuilder: createImageQueryBuilder },
+        plantMatchScoringService: { rankPlants } as unknown as PlantMatchScoringService,
+      });
+
+      const result = await service.recommendPlants({
+        lightRequirement: LightRequirement.MEDIUM_LIGHT,
+        hasPets: false,
+        wateringIntervalDays: 5,
+      });
+
+      expect(rankedImagesQb.where).toHaveBeenCalledWith('pi.product_id IN (:...ids)', { ids });
+      expect(result).toHaveLength(2);
+      expect(result[0].thumbnailUrl).toBe(`http://localhost:3000/uploads/${IMAGE_KEY_2}`);
+      expect(result[1].thumbnailUrl).toBeNull();
     });
   });
 

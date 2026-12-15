@@ -51,6 +51,8 @@ export class ProductsService {
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+    @InjectRepository(ProductImage)
+    private readonly productImageRepository: Repository<ProductImage>,
     private readonly dataSource: DataSource,
     private readonly categoriesService: CategoriesService,
     private readonly uploadsService: UploadsService,
@@ -518,7 +520,7 @@ export class ProductsService {
   /**
    * Ánh xạ `Product` entity sang DTO phần tử danh sách công khai (`T-111`).
    */
-  toPublicListItemDto(product: Product): PublicProductListItemResponseDto {
+  toPublicListItemDto(product: Product, thumbnailKey?: string): PublicProductListItemResponseDto {
     return {
       id: product.id,
       categoryId: product.categoryId,
@@ -534,7 +536,9 @@ export class ProductsService {
       isPetFriendly: product.isPetFriendly,
       avgRating: product.avgRating,
       ratingCount: product.ratingCount,
-      thumbnailUrl: this.pickThumbnailAndCreateUrl(product),
+      thumbnailUrl: thumbnailKey
+        ? this.uploadsService.buildPublicUrl(thumbnailKey)
+        : this.pickThumbnailAndCreateUrl(product),
       createdAt: product.createdAt,
     };
   }
@@ -576,7 +580,12 @@ export class ProductsService {
    * Với cấu hình và quy mô hiện tại, việc đưa toàn bộ Plant từ DB lên RAM vẫn còn ổn, tạo dư địa cải thiện thêm sau này
    */
   async recommendPlants(dto: RecommendPlantsDto): Promise<RecommendedPlantResponseDto[]> {
-    const qb = this.createActiveProductQb()
+    // Chỉ load các cây lên, không load ảnh.
+    const qb = this.productRepository
+      .createQueryBuilder('product')
+      .innerJoin('product.category', 'category')
+      .where('product.isActive = :isActive', { isActive: true })
+      .andWhere('category.isActive = :categoryActive', { categoryActive: true })
       .andWhere('product.productType = :productType', {
         productType: ProductType.PLANT,
       })
@@ -587,19 +596,60 @@ export class ProductsService {
     const candidates = await qb.getMany();
 
     // Gọi PlantMatchScoringService để chấm điểm
-    const matchingPlants = this.plantMatchScoringService.rankPlants(
+    const matchingResults = this.plantMatchScoringService.rankPlants(
       candidates,
       dto,
       RECOMMENDED_PLANTS_LIMIT,
     );
 
-    return matchingPlants.map((matchingPlant) => ({
-      ...this.toPublicListItemDto(matchingPlant.plant),
-      wateringIntervalDays: matchingPlant.plant.wateringIntervalDays,
-      matchScore: matchingPlant.matchScore,
-      reasons: matchingPlant.reasons,
-      warnings: matchingPlant.warnings,
-    }));
+    const matchingPlantsIds = matchingResults.map((result) => result.plant.id);
+    // Load các ảnh lên cho các cây
+    let productImages: {
+      productId: string;
+      key: string;
+    }[] = [];
+
+    if (matchingResults.length > 0) {
+      const rankedImages = this.productImageRepository
+        .createQueryBuilder('pi')
+        .select('pi.product_id', 'product_id')
+        .addSelect('pi.key', 'key')
+        .addSelect(
+          `ROW_NUMBER() OVER (
+            PARTITION BY pi.product_id
+            ORDER BY
+              pi.sort_order ASC,
+              pi.id ASC
+          )`,
+          'row_number',
+        )
+        .where('pi.product_id IN (:...ids)', {
+          ids: matchingPlantsIds,
+        });
+
+      productImages = await this.productImageRepository
+        .createQueryBuilder()
+        .select('ranked.product_id', 'productId')
+        .addSelect('ranked.key', 'key')
+        .from(`(${rankedImages.getQuery()})`, 'ranked')
+        .where('ranked.row_number = 1')
+        .setParameters(rankedImages.getParameters())
+        .getRawMany();
+    }
+
+    const imageMap = new Map(productImages.map((image) => [image.productId, image.key]));
+
+    return matchingResults.map((matchingResult) => {
+      const plant = matchingResult.plant;
+
+      return {
+        ...this.toPublicListItemDto(plant, imageMap.get(plant.id)),
+        wateringIntervalDays: plant.wateringIntervalDays,
+        matchScore: matchingResult.matchScore,
+        reasons: matchingResult.reasons,
+        warnings: matchingResult.warnings,
+      };
+    });
   }
 
   /**
