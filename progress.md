@@ -9,17 +9,34 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất Stage 2.2: Reviews & `isReviewed`; chuyển sang Stage 2.3: Wishlists & Notifications) |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Stage 2.3: Hoàn tất `WishlistsModule` `T-204`; tiếp theo `T-205` `NotificationsModule` & `product.restocked`) |
 | **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `21 / 33` (`T-101`..`T-118`, `T-201`..`T-203` hoàn thành)                                                               |
-| **Task tiếp theo (Next Unblocked)** | **`T-204`** — Implement `WishlistsModule` (`US-11`)                                                                     |
+| **Tiến độ Implementation Tasks**    | `22 / 33` (`T-101`..`T-118`, `T-201`..`T-204` hoàn thành)                                                               |
+| **Task tiếp theo (Next Unblocked)** | **`T-205`** — Implement `NotificationsModule` & Event `product.restocked` (`US-11`)                                     |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-16`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-16] — Hoàn thành Task T-204 (`WishlistsModule` — `US-11`)
+
+- **Task đã xử lý:** `T-204` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/wishlists/`: tạo entity `Wishlist` (ánh xạ bảng `wishlists`, `uq_wishlists_user_product`, `idx_wishlists_product_id`, `ON DELETE CASCADE`), DTOs (`WishlistItemResponseDto` tái sử dụng `PublicProductListItemResponseDto` kèm `isAvailable`, `AddWishlistResponseDto`, `RemoveWishlistResponseDto`), `WishlistsService` (`findAllByUser` phân trang trả cả sản phẩm ẩn kèm `isAvailable` và không `addOrderBy image.sortOrder`, `add` kiểm tra sản phẩm khả dụng ném `400 PRODUCT_NOT_AVAILABLE` kèm `details: { productId }` + chèn atomic `.orIgnore()` idempotent, `remove` xóa cô lập theo `userId` idempotent), `WishlistsController` (`@Roles(UserRole.CUSTOMER)`, `@HttpCode(200)` trên `POST :productId`, `AppParseUUIDPipe`, đầy đủ Swagger, không gắn `ThrottlerGuard`) và `WishlistsModule` (import `ProductsModule`, export `WishlistsService`).
+  - `src/app.module.ts`: đăng ký `WishlistsModule`.
+  - `src/modules/wishlists/wishlists.service.spec.ts`: hoàn thiện `25` unit tests phủ Entity metadata, `WishlistsService` và `WishlistsController` (`wishlists.service.ts`, `wishlists.controller.ts`, `wishlist.entity.ts` đạt `100%` Stmts/Branch/Funcs/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`20 passed, 20 total` suites; `788 passed, 788 total` tests; `98.56%` Stmts, `98.68%` Lines, `95.68%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `WishlistsModule` đã sẵn sàng và mở khóa `T-205` (`NotificationsModule` & sự kiện `product.restocked` qua `@nestjs/event-emitter`).
+- **Bước kế tiếp:** Thực hiện **`T-205`** (Implement `NotificationsModule` & Event `product.restocked` — `US-11`).
 
 ### [2026-12-16] — Hoàn thành Task T-203 (Cờ `isReviewed` trên `GET /orders/:id`)
 
