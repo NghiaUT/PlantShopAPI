@@ -9,17 +9,34 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất Stage 2.1 Migration P2; chuyển sang Stage 2.2: Reviews)                    |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Đang ở Stage 2.2: Reviews — hoàn tất T-202, chuyển sang T-203)                      |
 | **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `19 / 33` (`T-101`..`T-118`, `T-201` hoàn thành)                                                                        |
-| **Task tiếp theo (Next Unblocked)** | **`T-202`** — Implement `ReviewsModule` (`US-13`, `US-18`)                                                              |
+| **Tiến độ Implementation Tasks**    | `20 / 33` (`T-101`..`T-118`, `T-201`, `T-202` hoàn thành)                                                               |
+| **Task tiếp theo (Next Unblocked)** | **`T-203`** — Bổ sung cờ `isReviewed` trên `GET /orders/:id`                                                            |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-16`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-16] — Hoàn thành Task T-202 (`ReviewsModule` — `US-13`, `US-18`)
+
+- **Task đã xử lý:** `T-202` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/reviews/`: tạo `reviews.constants.ts`, entity `Review` (ánh xạ bảng `reviews` với `UNIQUE(order_item_id)`, `jsonb tags`, `review_status_enum`), DTOs (`CreateReviewDto` chặn `productId`, `AdminReviewsQueryDto`, `UpdateReviewStatusDto`, `review-response.dto.ts`), `ReviewsService` (`findPublicByProduct` kiểm tra sản phẩm khả dụng & chỉ lộ `author.fullName`, `create` trong 1 transaction kiểm tra sở hữu `404 ORDER_ITEM_NOT_FOUND` + `DELIVERED` `409` + khóa `products` `FOR UPDATE` + bắt PG `23505` + tính lại `avgRating`/`ratingCount`, `findAllAdmin` lọc `status`/`productId`, `updateStatusByAdmin` idempotent + atomic `UPDATE ... RETURNING` alias camelCase), 3 controllers (`ProductReviewsController` `@Public()`, `ReviewsController` `@Roles(CUSTOMER)`, `AdminReviewsController` `@Roles(ADMIN)` đầy đủ Swagger, không gắn `ThrottlerGuard`) và `ReviewsModule`.
+  - `src/app.module.ts`: đăng ký `ReviewsModule`.
+  - `src/modules/reviews/reviews.service.spec.ts`: hoàn thiện `40` unit tests phủ Entity metadata, DTO validation (gồm mass assignment `productId`), toàn bộ nhánh nghiệp vụ/concurrency của `ReviewsService` và metadata/delegation của 3 controllers (`modules/reviews` đạt `100%` Stmts/Branch/Funcs/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`19 passed, 19 total` suites; `758 passed, 758 total` tests; `98.55%` Stmts, `98.68%` Lines, `95.61%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (kiểm thử E2E concurrency rating thực hiện ở `T-209`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất lõi `ReviewsModule` (`US-13`, `US-18`), mở khóa `T-203` (bổ sung cờ `isReviewed` trên `GET /orders/:id`).
+- **Bước kế tiếp:** Thực hiện **`T-203`** (Bổ sung cờ `isReviewed` trên `GET /orders/:id`).
 
 ### [2026-12-16] — Hoàn thành Task T-201 (Migration P2 `AddPhase2Tables`)
 
