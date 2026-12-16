@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
@@ -27,6 +27,7 @@ import { ERROR_CODES } from '../../common/constants/error-codes';
 import { PaymentMethod, ProductSize, ProductType } from '../../common/enums/database.enums';
 import { User } from '../users/entities/user.entity';
 import { Product } from '../products/entities/product.entity';
+import { Review } from '../reviews/entities/review.entity';
 
 interface ClaimedProductRow {
   id: string;
@@ -45,6 +46,8 @@ export class OrdersService {
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
+    @InjectRepository(Review)
+    private readonly reviewRepository: Repository<Review>,
     private readonly dataSource: DataSource,
     private readonly orderPricingService: OrderPricingService,
     private readonly orderStateTransitionGuard: OrderStateTransitionGuard,
@@ -258,6 +261,7 @@ export class OrdersService {
 
   /**
    * Xem chi tiết một đơn hàng cá nhân (`GET /api/v1/orders/:id`, `FR-017`, `NFR-004`, `ADR-013`).
+   * Chỉ endpoint này trả về `isReviewed:boolean`
    */
   async findOneByCustomer(userId: string, orderId: string): Promise<OrderDetailResponseDto> {
     const order = await this.orderRepository.findOne({
@@ -276,8 +280,20 @@ export class OrdersService {
       });
     }
 
-    // Gắn cờ isReviewd cho phase 2.
-    return this.toOrderDetailDto(order);
+    let reviewedOrderItemIds: Set<string>;
+    const orderItems = order.items ?? [];
+    if (orderItems.length > 0) {
+      const reviews = await this.reviewRepository.find({
+        where: { orderItemId: In(orderItems.map((item) => item.id)) },
+        select: { orderItemId: true },
+      });
+
+      reviewedOrderItemIds = new Set<string>(reviews.map((review) => review.orderItemId));
+    } else {
+      reviewedOrderItemIds = new Set<string>();
+    }
+
+    return this.toOrderDetailDto(order, reviewedOrderItemIds);
   }
 
   /**
@@ -545,8 +561,12 @@ export class OrdersService {
 
   /**
    * Ánh xạ `OrderItem` entity sang `OrderItemResponseDto` bằng whitelist tường minh.
+   * chỉ `GET /api/v1/orders/:id` trả về `isReviewed: boolean` (`FR-017`).
    */
-  toOrderItemDto(item: OrderItem): OrderItemResponseDto {
+  toOrderItemDto(
+    item: OrderItem,
+    reviewedOrderItemIds?: ReadonlySet<string>,
+  ): OrderItemResponseDto {
     return {
       id: item.id,
       productId: item.productId,
@@ -555,6 +575,9 @@ export class OrdersService {
       size: item.size,
       unitPrice: item.unitPrice,
       quantity: item.quantity,
+      ...(reviewedOrderItemIds !== undefined
+        ? { isReviewed: reviewedOrderItemIds.has(item.id) }
+        : {}),
     };
   }
 
@@ -588,10 +611,13 @@ export class OrdersService {
   /**
    * Ánh xạ `Order` entity kèm `items` sang `OrderDetailResponseDto` bằng whitelist tường minh.
    */
-  toOrderDetailDto(order: Order): OrderDetailResponseDto {
+  toOrderDetailDto(
+    order: Order,
+    reviewedOrderItemIds?: ReadonlySet<string>,
+  ): OrderDetailResponseDto {
     return {
       ...this.toOrderListItemDto(order),
-      items: (order.items ?? []).map((item) => this.toOrderItemDto(item)),
+      items: (order.items ?? []).map((item) => this.toOrderItemDto(item, reviewedOrderItemIds)),
     };
   }
 

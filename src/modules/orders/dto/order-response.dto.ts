@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CancelledBy,
   OrderStatus,
@@ -9,9 +9,7 @@ import {
 } from '../../../common/enums/database.enums';
 
 /**
- * DTO từng dòng sản phẩm snapshot trong chi tiết đơn hàng (`T-114`, `FR-016`, `FR-017`, `BR-002`).
- *
- * // TODO(T-203): Bổ sung cờ `isReviewed?: boolean` ở Phase 2 cho `GET /api/v1/orders/:id`.
+ * DTO từng dòng sản phẩm snapshot trong chi tiết đơn hàng (`T-114`, `T-203`, `FR-016`, `FR-017`, `BR-002`).
  */
 export class OrderItemResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -34,6 +32,12 @@ export class OrderItemResponseDto {
 
   @ApiProperty({ example: 2 })
   quantity: number;
+
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Cờ đánh dấu dòng sản phẩm đã được đánh giá hay chưa',
+  })
+  isReviewed?: boolean;
 }
 
 /**
