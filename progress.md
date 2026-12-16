@@ -15,11 +15,22 @@
 | **Tiến độ Implementation Tasks**    | `18 / 33` (`T-101`..`T-118` hoàn thành)                                                                                 |
 | **Task tiếp theo (Next Unblocked)** | **`T-201`** — Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`)                      |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
-| **Cập nhật lần cuối**               | `2026-12-15`                                                                                                            |
+| **Cập nhật lần cuối**               | `2026-12-16`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-16] — Nghiệm thu cuối M1 (Docker Compose, E2E & Audit `T-108`..`T-118`)
+
+- **Task đã xử lý:** Nghiệm thu cuối Phase 1 / M1 (`T-108`..`T-118`) trước khi chuyển sang Phase 2 (`M2`)
+- **Kiểm chứng đã chạy (người dùng xác nhận):**
+  - `docker compose down -v && docker compose up --build`: Pass (khởi động sạch, auto-migrate, auto-seed, pass `/health` & Swagger `/docs`)
+  - `npm run test:e2e`: Pass trên PostgreSQL thật
+  - Audit chất lượng toàn bộ `T-108`..`T-118`: Đạt, không còn blocker
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Chốt hoàn tất 100% cổng nghiệm thu **M1 (Phase 1 — Core MVP)**; sẵn sàng bước vào **Phase 2 (M2)**.
+- **Bước kế tiếp:** Thực hiện **`T-201`** (Tạo & chạy Migration P2 `AddPhase2Tables`: `reviews`, `wishlists`, `notifications`).
 
 ### [2026-12-15] — Hoàn thành Task T-118 (Integration Tests P1 & Nghiệm thu M1)
 
