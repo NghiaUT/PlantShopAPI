@@ -36,7 +36,7 @@
 
 | ID | Trạng thái | Task | Refs | Depends on | Acceptance Criteria |
 | :--- | :---: | :--- | :--- | :--- | :--- |
-| `T-201` | [ ] | Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`) | `NFR-012`, `ADR-001` | `T-118` | Tạo đủ 3 bảng với `CHECK (rating 1..5)`, `UNIQUE(order_item_id)`, `UNIQUE(user_id, product_id)`, indexes phù hợp. |
+| `T-201` | [x] | Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`) | `NFR-012`, `ADR-001` | `T-118` | Tạo đủ 3 bảng với `CHECK (rating 1..5)`, `UNIQUE(order_item_id)`, `UNIQUE(user_id, product_id)`, indexes phù hợp. |
 | `T-202` | [ ] | Implement `ReviewsModule` (`US-13`, `US-18`) | `FR-024`..`FR-026`, `BR-012`..`BR-014`, `NFR-010` | `T-201` | `GET /products/:id/reviews` chỉ trả `VISIBLE` (chỉ lộ `fullName`); `POST /reviews` kiểm tra sở hữu (`404`), `DELIVERED` (`409`), chưa review (`409`); Admin toggle `VISIBLE`/`HIDDEN` idempotent; khóa dòng `products` (`FOR UPDATE`) tính lại `avgRating` (2 chữ số) & `ratingCount`. |
 | `T-203` | [ ] | Bổ sung cờ `isReviewed` trên `GET /orders/:id` | `FR-017` | `T-202` | Mỗi phần tử trong `items` của `GET /orders/:id` trả thêm `isReviewed: boolean`. |
 | `T-204` | [ ] | Implement `WishlistsModule` (`US-11`) | `FR-027`, `BR-015` | `T-201` | `GET /wishlists` trả cả sản phẩm ẩn kèm `isAvailable`; `POST /wishlists/:productId` chặn sản phẩm không khả dụng (`400 PRODUCT_NOT_AVAILABLE`) và idempotent khi thêm trùng (`200`); `DELETE` idempotent (`200`). |

@@ -9,17 +9,34 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất 100% Phase 1 — Core MVP & Nghiệm thu M1; chuyển sang Stage 2.1: Reviews)   |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất Stage 2.1 Migration P2; chuyển sang Stage 2.2: Reviews)                    |
 | **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `18 / 33` (`T-101`..`T-118` hoàn thành)                                                                                 |
-| **Task tiếp theo (Next Unblocked)** | **`T-201`** — Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`)                      |
+| **Tiến độ Implementation Tasks**    | `19 / 33` (`T-101`..`T-118`, `T-201` hoàn thành)                                                                        |
+| **Task tiếp theo (Next Unblocked)** | **`T-202`** — Implement `ReviewsModule` (`US-13`, `US-18`)                                                              |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-16`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-16] — Hoàn thành Task T-201 (Migration P2 `AddPhase2Tables`)
+
+- **Task đã xử lý:** `T-201` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/enums/database.enums.ts`: bổ sung 3 Enum Phase 2 (`ReviewTag`, `ReviewStatus`, `NotificationType`) và 2 tên PostgreSQL ENUM (`PG_ENUM_NAMES.REVIEW_STATUS`, `PG_ENUM_NAMES.NOTIFICATION_TYPE`).
+  - `src/database/migrations/1797385200000-AddPhase2Tables.ts`: triển khai migration `AddPhase2Tables` tạo 2 PG ENUM types (`review_status_enum`, `notification_type_enum`), 3 bảng (`reviews` kèm `CHECK (rating 1..5)` & `UNIQUE(order_item_id)`, `wishlists` kèm `UNIQUE(user_id, product_id)`, `notifications`), 3 B-Tree indexes (`idx_reviews_product_status_created_at`, `idx_notifications_user_created_at`, `idx_wishlists_product_id`), gắn trigger `set_updated_at()` và `down()` giữ nguyên hàm `set_updated_at()`.
+  - `src/database/add-phase2-tables.migration.spec.ts`: hoàn thiện `12` unit tests phủ toàn bộ enum Phase 2, câu lệnh SQL `up()` và `down()` (đặt ngoài `src/database/migrations/` để tránh TypeORM glob load nhầm file spec).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`18 passed, 18 total` suites; `718 passed, 718 total` tests; `98.73%` Stmts, `98.89%` Lines, `95.39%` Branch)
+  - `npm.cmd run migration:run` trên PostgreSQL thật: Pass
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Đã có đủ schema 10 bảng (7 bảng P1 + 3 bảng P2) và 13 Enum chuẩn trong `database.enums.ts`; mở khóa `T-202` (`ReviewsModule`), `T-204` (`WishlistsModule`), `T-206` (`OrdersModule` VNPay).
+- **Bước kế tiếp:** Thực hiện **`T-202`** (Implement `ReviewsModule` — `US-13`, `US-18`).
 
 ### [2026-12-16] — Nghiệm thu cuối M1 (Docker Compose, E2E & Audit `T-108`..`T-118`)
 
