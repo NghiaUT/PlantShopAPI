@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { HTTP_CODE_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
@@ -48,6 +48,8 @@ import {
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
 import { PlantMatchScoringService } from './services/plant-match-scoring.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { PRODUCT_RESTOCKED_EVENT } from '../../common/events/product-restocked.event';
 
 const PRODUCT_ID = '30000000-0000-4000-8000-000000000001';
 const CATEGORY_ID = '20000000-0000-4000-8000-000000000001';
@@ -165,6 +167,7 @@ interface MockProductsDeps {
   categoriesService: Partial<CategoriesService>;
   uploadsService: Partial<UploadsService>;
   plantMatchScoringService: Partial<PlantMatchScoringService>;
+  eventEmitter: Partial<EventEmitter2>;
 }
 
 function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
@@ -189,6 +192,9 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
   };
   const defaultPlantMatchScoringService: Partial<PlantMatchScoringService> =
     new PlantMatchScoringService();
+  const defaultEventEmitter: Partial<EventEmitter2> = {
+    emit: jest.fn(),
+  };
 
   const productRepository = { ...defaultProductRepo, ...overrides.productRepository };
   const productImageRepository = { ...defaultImageRepo, ...overrides.productImageRepository };
@@ -197,6 +203,7 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
   const uploadsService = { ...defaultUploadsService, ...overrides.uploadsService };
   const plantMatchScoringService =
     overrides.plantMatchScoringService ?? defaultPlantMatchScoringService;
+  const eventEmitter = { ...defaultEventEmitter, ...overrides.eventEmitter };
 
   const service = new ProductsService(
     productRepository as unknown as Repository<Product>,
@@ -205,6 +212,7 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
     categoriesService as unknown as CategoriesService,
     uploadsService as unknown as UploadsService,
     plantMatchScoringService as unknown as PlantMatchScoringService,
+    eventEmitter as unknown as EventEmitter2,
   );
 
   return {
@@ -215,6 +223,7 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
     categoriesService,
     uploadsService,
     plantMatchScoringService,
+    eventEmitter,
   };
 }
 
@@ -914,6 +923,10 @@ describe('ProductsService (T-110)', () => {
   });
 
   describe('adjustStock', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
     it('nên cập nhật tồn kho nguyên tử thành công với delta dương và delta âm hợp lệ (NFR-009, ADR-006)', async () => {
       const execute = jest.fn().mockResolvedValue({
         affected: 1,
@@ -1004,6 +1017,247 @@ describe('ProductsService (T-110)', () => {
         HttpStatus.NOT_FOUND,
         ERROR_CODES.NOT_FOUND,
       );
+    });
+
+    it('nên phát sự kiện product.restocked sau commit khi oldStock === 0 && newStock > 0 và sản phẩm khả dụng (T-205, FR-028, BR-016)', async () => {
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const callOrder: string[] = [];
+
+      const updateExecute = jest.fn().mockImplementation(() => {
+        callOrder.push('update:execute');
+        return Promise.resolve({
+          affected: 1,
+          raw: [{ id: PRODUCT_ID, stock: 5 }],
+        });
+      });
+      const updateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        setParameter: jest.fn().mockReturnThis(),
+        returning: jest.fn().mockReturnThis(),
+        execute: updateExecute,
+      };
+      const availabilityQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        getRawOne: jest.fn().mockImplementation(() => {
+          callOrder.push('availability:getRawOne');
+          return Promise.resolve({ name: 'Cây Trầu Bà Lá Xẻ' });
+        }),
+      };
+      const emit = jest.fn().mockImplementation(() => {
+        callOrder.push('event:emit');
+        return true;
+      });
+      const { service, productRepository } = createProductsService({
+        dataSource: { createQueryBuilder: jest.fn().mockReturnValue(updateQb) },
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(availabilityQb) },
+        eventEmitter: { emit },
+      });
+
+      const result = await service.adjustStock(PRODUCT_ID, { delta: 5 });
+
+      expect(result).toEqual({ id: PRODUCT_ID, stock: 5 });
+      expect(productRepository.createQueryBuilder).toHaveBeenCalledWith('product');
+      expect(availabilityQb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
+      expect(availabilityQb.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('product.isActive'),
+        expect.objectContaining({ isActive: true }),
+      );
+      expect(availabilityQb.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('category.isActive'),
+        expect.objectContaining({ isActive: true }),
+      );
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledWith(PRODUCT_RESTOCKED_EVENT, {
+        productId: PRODUCT_ID,
+        productName: 'Cây Trầu Bà Lá Xẻ',
+      });
+      expect(callOrder).toEqual(['update:execute', 'availability:getRawOne', 'event:emit']);
+    });
+
+    it.each([
+      {
+        label: 'oldStock > 0 (5 -> 10)',
+        delta: 5,
+        newStock: 10,
+      },
+      {
+        label: 'delta âm giữ kho dương (10 -> 5)',
+        delta: -5,
+        newStock: 5,
+      },
+      {
+        label: 'delta âm đưa kho về 0 (5 -> 0)',
+        delta: -5,
+        newStock: 0,
+      },
+    ])(
+      'không nên phát product.restocked khi $label (T-205, BR-016)',
+      async ({ delta, newStock }) => {
+        const updateQb = {
+          update: jest.fn().mockReturnThis(),
+          set: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          setParameter: jest.fn().mockReturnThis(),
+          returning: jest.fn().mockReturnThis(),
+          execute: jest.fn().mockResolvedValue({
+            affected: 1,
+            raw: [{ id: PRODUCT_ID, stock: newStock }],
+          }),
+        };
+        const { service, productRepository, eventEmitter } = createProductsService({
+          dataSource: { createQueryBuilder: jest.fn().mockReturnValue(updateQb) },
+        });
+
+        const result = await service.adjustStock(PRODUCT_ID, { delta });
+
+        expect(result).toEqual({ id: PRODUCT_ID, stock: newStock });
+        expect(productRepository.createQueryBuilder).not.toHaveBeenCalled();
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      },
+    );
+
+    it('không nên phát product.restocked khi product.isActive = false hoặc category.isActive = false dù tồn kho 0 -> > 0 (T-205, BR-001, BR-016)', async () => {
+      const updateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        setParameter: jest.fn().mockReturnThis(),
+        returning: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({
+          affected: 1,
+          raw: [{ id: PRODUCT_ID, stock: 5 }],
+        }),
+      };
+      const availabilityQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        getRawOne: jest.fn().mockResolvedValue(undefined),
+      };
+      const { service, eventEmitter } = createProductsService({
+        dataSource: { createQueryBuilder: jest.fn().mockReturnValue(updateQb) },
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(availabilityQb) },
+      });
+
+      const result = await service.adjustStock(PRODUCT_ID, { delta: 5 });
+
+      expect(result).toEqual({ id: PRODUCT_ID, stock: 5 });
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('không nên phát product.restocked khi UPDATE thất bại (404 NOT_FOUND hoặc 409 STOCK_WOULD_BE_NEGATIVE) (T-205, BR-016, NFR-013)', async () => {
+      const emptyUpdateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        setParameter: jest.fn().mockReturnThis(),
+        returning: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({ affected: 0, raw: [] }),
+      };
+
+      const notFoundHarness = createProductsService({
+        dataSource: { createQueryBuilder: jest.fn().mockReturnValue(emptyUpdateQb) },
+        productRepository: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      await expectAppError(
+        () => notFoundHarness.service.adjustStock(PRODUCT_ID, { delta: 5 }),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+      expect(notFoundHarness.eventEmitter.emit).not.toHaveBeenCalled();
+
+      const negativeHarness = createProductsService({
+        dataSource: { createQueryBuilder: jest.fn().mockReturnValue(emptyUpdateQb) },
+        productRepository: {
+          findOne: jest.fn().mockResolvedValue(createMockProduct({ stock: 1 })),
+        },
+      });
+      await expectAppError(
+        () => negativeHarness.service.adjustStock(PRODUCT_ID, { delta: -5 }),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.STOCK_WOULD_BE_NEGATIVE,
+      );
+      expect(negativeHarness.eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('nên giữ response adjustStock thành công (fail-safe) nếu eventEmitter.emit ném lỗi sau commit (T-205, NFR-013, ADR-010)', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const updateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        setParameter: jest.fn().mockReturnThis(),
+        returning: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({
+          affected: 1,
+          raw: [{ id: PRODUCT_ID, stock: 5 }],
+        }),
+      };
+      const availabilityQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        getRawOne: jest.fn().mockResolvedValue({ name: 'Cây Trầu Bà Lá Xẻ' }),
+      };
+      const { service } = createProductsService({
+        dataSource: { createQueryBuilder: jest.fn().mockReturnValue(updateQb) },
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(availabilityQb) },
+        eventEmitter: {
+          emit: jest.fn().mockImplementation(() => {
+            throw new Error('Event emitter failed');
+          }),
+        },
+      });
+
+      const result = await service.adjustStock(PRODUCT_ID, { delta: 5 });
+
+      expect(result).toEqual({ id: PRODUCT_ID, stock: 5 });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('nên giữ response adjustStock thành công (fail-safe) nếu truy vấn kiểm tra khả dụng sau commit gặp lỗi (T-205, NFR-013, ADR-010)', async () => {
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const updateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        setParameter: jest.fn().mockReturnThis(),
+        returning: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({
+          affected: 1,
+          raw: [{ id: PRODUCT_ID, stock: 5 }],
+        }),
+      };
+      const availabilityQb = {
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        getRawOne: jest.fn().mockRejectedValue(new Error('DB transient error after commit')),
+      };
+      const { service, eventEmitter } = createProductsService({
+        dataSource: { createQueryBuilder: jest.fn().mockReturnValue(updateQb) },
+        productRepository: { createQueryBuilder: jest.fn().mockReturnValue(availabilityQb) },
+      });
+
+      const result = await service.adjustStock(PRODUCT_ID, { delta: 5 });
+
+      expect(result).toEqual({ id: PRODUCT_ID, stock: 5 });
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
