@@ -7,19 +7,38 @@
 
 ## 1. Live Status Dashboard
 
-| Hạng mục                            | Trạng thái hiện tại                                                                                                     |
-| :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Stage 2.3: Hoàn tất `WishlistsModule` `T-204`; tiếp theo `T-205` `NotificationsModule` & `product.restocked`) |
-| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
-| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `22 / 33` (`T-101`..`T-118`, `T-201`..`T-204` hoàn thành)                                                               |
-| **Task tiếp theo (Next Unblocked)** | **`T-205`** — Implement `NotificationsModule` & Event `product.restocked` (`US-11`)                                     |
-| **Blockers / Open Decisions**       | Không có                                                                                                                |
-| **Cập nhật lần cuối**               | `2026-12-16`                                                                                                            |
+| Hạng mục                            | Trạng thái hiện tại                                                                                                                                                                      |
+| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất Stage 2.3 với `T-205` `NotificationsModule` & `product.restocked`; tiếp theo Stage 2.4 với `T-206` `OrdersModule` VNPay & `confirm-refund`) |
+| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                                                                                      |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)                                                                  |
+| **Tiến độ Implementation Tasks**    | `23 / 33` (`T-101`..`T-118`, `T-201`..`T-205` hoàn thành)                                                                                                                                |
+| **Task tiếp theo (Next Unblocked)** | **`T-206`** — Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund` (`FR-016`, `FR-020`, `BR-018`, `BR-019`)                                                                             |
+| **Blockers / Open Decisions**       | Không có                                                                                                                                                                                 |
+| **Cập nhật lần cuối**               | `2026-12-16`                                                                                                                                                                             |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-16] — Hoàn thành Task T-205 (`NotificationsModule` & Event `product.restocked` — `US-11`)
+
+- **Task đã xử lý:** `T-205` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/event-emitter` (`^12.0.3`), đăng ký `EventEmitterModule.forRoot()` và `NotificationsModule` trong `src/app.module.ts`.
+  - `src/common/events/product-restocked.event.ts`: khai báo hằng số `PRODUCT_RESTOCKED_EVENT = 'product.restocked'` và kiểu payload `ProductRestockedEvent` dùng chung tách rời `ProductsModule` và `NotificationsModule`.
+  - `src/modules/notifications/`: tạo `notifications.constants.ts`, entity `Notification` (ánh xạ bảng `notifications`, `notification_type_enum`, `jsonb metadata`, `is_read`, FK `user_id ON DELETE CASCADE`), `NotificationResponseDto`/`NotificationMetadataDto`, `NotificationsService` (`findAllByUser` phân trang sắp `createdAt DESC, id DESC`; `markAsRead` cô lập `{ id, userId }` trả `404 NOT_FOUND` & idempotent; listener `@OnEvent(PRODUCT_RESTOCKED_EVENT, { async: true })` fail-safe `try/catch` truy vấn `wishlists` theo `productId`, giữ nguyên wishlist và bulk-insert `BACK_IN_STOCK` với `metadata = { productId }`), `NotificationsController` (`@Roles(UserRole.CUSTOMER)`, `AppParseUUIDPipe`, đầy đủ Swagger, không `ThrottlerGuard`) và `NotificationsModule`.
+  - `src/modules/products/products.service.ts`: tiêm `EventEmitter2` vào `ProductsService`, mở rộng `adjustStock` phát `product.restocked` **sau khi `UPDATE ... RETURNING` commit** khi `oldStock === 0 && newStock > 0` và sản phẩm khả dụng (`product.isActive && category.isActive`), bọc `try/catch` fail-safe kèm log stack lỗi; giữ nguyên `OrdersService` không phát sự kiện khi hủy đơn (`BR-017`).
+  - `src/modules/notifications/notifications.service.spec.ts` & `src/modules/products/products.service.spec.ts`: hoàn thiện `17` unit tests cho `NotificationsModule` và `8` unit tests cho nhánh phát/không phát/fail-safe `product.restocked` trong `ProductsService.adjustStock`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`21 passed, 21 total` suites; `813 passed, 813 total` tests; `98.59%` Stmts, `98.7%` Lines, `95.51%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Pass
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 2.3 (`T-204`..`T-205` — Wishlists & Notifications); chuyển sang Stage 2.4 (`T-206`..`T-209` — VNPay Sandbox, IPN, Return, Expiry Cron & CLI).
+- **Bước kế tiếp:** Thực hiện **`T-206`** (Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund`).
 
 ### [2026-12-16] — Hoàn thành Task T-204 (`WishlistsModule` — `US-11`)
 
