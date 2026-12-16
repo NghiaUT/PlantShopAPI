@@ -9,17 +9,35 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Đang ở Stage 2.2: Reviews — hoàn tất T-202, chuyển sang T-203)                      |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất Stage 2.2: Reviews & `isReviewed`; chuyển sang Stage 2.3: Wishlists & Notifications) |
 | **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `20 / 33` (`T-101`..`T-118`, `T-201`, `T-202` hoàn thành)                                                               |
-| **Task tiếp theo (Next Unblocked)** | **`T-203`** — Bổ sung cờ `isReviewed` trên `GET /orders/:id`                                                            |
+| **Tiến độ Implementation Tasks**    | `21 / 33` (`T-101`..`T-118`, `T-201`..`T-203` hoàn thành)                                                               |
+| **Task tiếp theo (Next Unblocked)** | **`T-204`** — Implement `WishlistsModule` (`US-11`)                                                                     |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-16`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-16] — Hoàn thành Task T-203 (Cờ `isReviewed` trên `GET /orders/:id`)
+
+- **Task đã xử lý:** `T-203` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/dto/order-response.dto.ts`: bổ sung `@ApiPropertyOptional() isReviewed?: boolean` trên `OrderItemResponseDto` (`FR-017`).
+  - `src/modules/orders/orders.module.ts`: đăng ký `Review` vào `TypeOrmModule.forFeature([Order, OrderItem, Review])`.
+  - `src/modules/orders/orders.service.ts`: tiêm `@InjectRepository(Review)`, cập nhật `findOneByCustomer` truy vấn batch 1 lần theo `In(orderItemIds)` (xử lý an toàn `order.items ?? []`, tính cả review `HIDDEN` theo `UNIQUE(order_item_id)` của `BR-012`) và truyền `reviewedOrderItemIds?: ReadonlySet<string>` vào `toOrderDetailDto` / `toOrderItemDto` để chỉ `GET /api/v1/orders/:id` trả thêm `isReviewed: boolean`.
+  - `src/modules/orders/orders.service.spec.ts`: cập nhật `createServiceHarness()` với `reviewRepository` mock và hoàn thiện `5` unit tests cho `isReviewed` (`false` khi chưa đánh giá, `true`/`false` trộn lẫn, `true` khi `HIDDEN`, không query khi `items` rỗng, không gắn `isReviewed` ở các endpoint khác).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`19 passed, 19 total` suites; `763 passed, 763 total` tests; `98.56%` Stmts, `98.68%` Lines, `95.65%` Branch — đạt ngưỡng `>= 70%`; `orders.service.ts` đạt `100%` Stmts/Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 2.2 (`T-202`..`T-203`); chuyển sang Stage 2.3 (`T-204` `WishlistsModule` → `T-205` `NotificationsModule`).
+- **Bước kế tiếp:** Thực hiện **`T-204`** (Implement `WishlistsModule` — `US-11`).
 
 ### [2026-12-16] — Hoàn thành Task T-202 (`ReviewsModule` — `US-13`, `US-18`)
 
