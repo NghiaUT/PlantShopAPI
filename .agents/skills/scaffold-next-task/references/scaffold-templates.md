@@ -122,7 +122,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/database.enums';
-import { ParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
+import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { CreateExampleDto } from './dto/create-example.dto';
 import { ExampleService } from './example.service';
 
@@ -154,8 +154,8 @@ export class ExampleController {
   @Public()
   @Get(':id')
   @ApiOperation({ summary: '<Mô tả endpoint theo UUID>' })
-  findOne(@Param('id', ParseUUIDPipe) _id: string): Promise<unknown> {
-    // TODO(T-xxx): Gọi service theo _id (đã validate UUID bởi ParseUUIDPipe).
+  findOne(@Param('id', AppParseUUIDPipe) _id: string): Promise<unknown> {
+    // TODO(T-xxx): Gọi service theo _id (đã validate UUID bởi AppParseUUIDPipe).
     throw new Error('Not implemented');
   }
 }
@@ -203,4 +203,54 @@ describe('ExampleService (T-xxx)', () => {
 ```typescript
 // TODO(T-xxx): Chạy `npm.cmd install <package>` rồi mở comment dòng import bên dưới:
 // import { SomeHelper } from '<package>';
+```
+
+---
+
+## 9. Mẫu Mở rộng Module/Method Có Sẵn (In-Place Extension)
+
+Áp dụng cho các task mở rộng sâu module đã có (`T-206`, `T-301`, `T-302`, `T-303`) để giữ `npm.cmd test` pass xanh toàn repo:
+
+### 9.1. Inline `// TODO(T-xxx)` Hook + Helper Stub riêng
+
+```typescript
+// Bên trong method đang chạy (vd OrdersService.createOrder):
+// Giữ nguyên 100% logic nhánh cũ (COD) đang pass test!
+// TODO(T-206): Nếu dto.paymentMethod === PaymentMethod.VNPAY:
+// 1. Sau khi khóa FOR UPDATE dòng users, kiểm tra tối đa 2 đơn VNPAY PENDING/UNPAID (BR-018 -> 409 TOO_MANY_PENDING_PAYMENTS).
+// 2. Sinh vnpTxnRef 32 hex & paymentExpiresAt = createdAt + 15m, gọi this.buildVnpayPaymentUrl(...) trả paymentUrl 1 lần duy nhất.
+
+/**
+ * Helper stub cho luồng mở rộng tách biệt (`T-206`, `BR-019`).
+ */
+private buildVnpayPaymentUrl(_order: Order): string {
+  // TODO(T-206): Xây dựng query VNPay theo Asia/Ho_Chi_Minh (GMT+7) và ký HMAC-SHA512.
+  throw new Error('Not implemented');
+}
+```
+
+### 9.2. Cập nhật Constructor & `createServiceHarness()` cho dependency đã cài/nội bộ
+
+```typescript
+// Trong *.service.ts (chỉ với dependency đã cài hoặc service/repo nội bộ):
+constructor(
+  // ... các dependency cũ giữ nguyên thứ tự
+  private readonly configService: ConfigService, // thêm ở cuối để ít ảnh hưởng nhất
+) {}
+
+// Trong *.service.spec.ts -> createServiceHarness():
+const configService = {
+  get: jest.fn(),
+  getOrThrow: jest.fn(),
+} as unknown as ConfigService;
+const service = new OrdersService(/* ...deps cũ, */ configService);
+```
+
+### 9.3. Chuyển test chặn tạm P1/P2 bị thay thế sang `it.todo(...)`
+
+```typescript
+// Chỉ áp dụng cho test cũ đang assert nhánh chặn tạm P1/P2 mà task này vừa mở khóa.
+// TUYỆT ĐỐI không chuyển test của luồng đang hoạt động (COD, trừ kho, auth...).
+// TODO(T-206): Thay test chặn tạm VNPAY ở P1 bằng test luồng tạo đơn VNPAY thật:
+it.todo('nên tạo đơn VNPAY với vnpTxnRef 32 hex, paymentExpiresAt +15m và trả paymentUrl (FR-016, BR-018)');
 ```

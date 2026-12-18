@@ -49,16 +49,23 @@ Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện
    - Phạm vi tích hợp: module chính của task, `src/app.module.ts`, các file `src/common/*` mà task dùng/sửa, migration/entity liên quan tới bảng của task và module gọi tới/bị gọi (vd `T-110` → `categories`, `uploads`).
 3. Mọi lần tra docs (từ Bước 4) đều dùng `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)`, bỏ qua `docs/DRAFT.md`, chỉ mở `docs/PRD.md` khi phân xử xung đột.
 
-## Bước 3 — Kiểm chứng compile & test (bắt buộc)
+## Bước 3 — Kiểm chứng compile & test (Lọc theo file thay đổi & Tái sử dụng cùng phiên)
 
-Chạy toàn repo (trên Windows PowerShell dùng `npm.cmd` nếu `npm` bị chặn ExecutionPolicy):
+Xác định **tập file thay đổi (Change Set)** từ `git status --short` + `git diff --name-only` ở Bước 2 *(nếu working tree sạch vì đang re-check task đã commit, lấy tập file thuộc task từ `git show --stat` / phạm vi module của task để áp dụng ma trận bên dưới)*.
 
-1. `npm.cmd run format:check`
-2. `npm.cmd run lint`
-3. `npm.cmd run build`
-4. `npm.cmd run test:cov`
+**Ma trận lệnh cần chạy** (Windows PowerShell dùng `npm.cmd` / `npx.cmd` nếu bị chặn ExecutionPolicy):
 
-- Bất kỳ lệnh nào fail, hoặc `lines`/`statements` < `70%`, hoặc có file nghiệp vụ bị loại khỏi `collectCoverageFrom` → ghi **🔴 Critical** (góc quét `BUILD`), kèm trích output lỗi. Vẫn tiếp tục Bước 4 nếu tổng Critical < 5.
+| Tập file thay đổi | `format:check` & `lint` | `build` / `tsc` | `test:cov` |
+| :--- | :--- | :--- | :--- |
+| Chỉ `docs/**`, `*.md`, `.env.example`, `docker-compose.yml`, `Dockerfile`, `.agents/**` | Bỏ qua | Bỏ qua | Bỏ qua |
+| Chỉ `test/**/*.ts` hoặc `scripts/**/*.ts` | Targeted trên `<changed-ts-files>` | `npx.cmd tsc --noEmit` (bỏ `build`) | Bỏ qua |
+| Chỉ `src/**/*.spec.ts` | Targeted trên `<changed-ts-files>` | Bỏ qua (`tsconfig.build.json` loại `**/*spec.ts`) | Full `npm.cmd run test:cov` |
+| Có non-spec `src/**/*.ts` cục bộ trong 1 module | Targeted `prettier --check <files>` & `eslint <files>` | Full `npm.cmd run build` | Full `npm.cmd run test:cov` |
+| Có file dùng chung (`src/common/*`, `src/config/*`, `eslint.config.mjs`, `tsconfig*.json`, `package.json`) hoặc task nghiệm thu mốc (`T-209`, `T-306`) | Full `npm.cmd run format:check` & `npm.cmd run lint` | Full `npm.cmd run build` | Full `npm.cmd run test:cov` |
+
+- **Tái sử dụng kết quả trong cùng phiên (Same-Session Reuse):** Nếu ngay trước đó **trong cùng phiên chat**, một lệnh với phạm vi tương đương (hoặc rộng hơn) đã chạy và pass, **VÀ xác nhận không có file liên quan nào thay đổi kể từ lúc đó** → được phép tái sử dụng kết quả đã quan sát trực tiếp thay vì chạy lại; bắt buộc ghi rõ *"Tái sử dụng cùng phiên — không có file liên quan thay đổi"* trong báo cáo & bản nháp Session Log. Tuyệt đối không tái sử dụng kết quả từ phiên khác hoặc sau khi file bị sửa.
+- Bất kỳ lệnh áp dụng nào fail, hoặc `lines`/`statements` < `70%`, hoặc có file nghiệp vụ bị loại khỏi `collectCoverageFrom` → ghi **🔴 Critical** (góc quét `BUILD`), kèm trích output lỗi. Vẫn tiếp tục Bước 4 nếu tổng Critical < 5.
+- Mọi lệnh được bỏ qua do không có file liên quan thay đổi đều phải ghi rõ lý do ở mục `2` và mục `4b. Không kiểm tra` của báo cáo.
 - Nếu chạy nhóm lệnh kiểm chứng ở nền song song với việc đọc code/docs, **chờ hệ thống thông báo hoàn tất** — không gọi kiểm tra trạng thái (poll) lặp lại nhiều lần.
 - `npm.cmd run test:e2e` / `docker compose` **chỉ** chạy khi Acceptance Criteria của task yêu cầu (vd `T-118`, `T-209`, `T-306`), và **phải hỏi người dùng trước** (cần PostgreSQL/Docker đang chạy). Nếu không chạy, ghi rõ "Chưa chạy" trong báo cáo.
 

@@ -134,13 +134,12 @@ expect(Reflect.getMetadata(IS_PUBLIC_KEY, descriptor?.value as object)).toBeUnde
 - **Controller (auth metadata & delegation):** ...
 - **Integration / E2E (chỉ viết code):** ... *(nếu có)*
 
-### 3. Kiểm chứng thực tế (Unit Tests only)
-- `npm.cmd run format:check`: Pass / Fail
-- `npm.cmd run lint`: Pass (`0 errors, 0 warnings`) / Fail
-- `npm.cmd run build`: Pass / Fail
-- `npm.cmd run test:cov`: `X passed, Y total` suites; `A passed, B total` tests
-  - Toàn repo: `..%` Stmts, `..%` Lines (ngưỡng `>= 70%`)
-  - Phạm vi mục tiêu (`<file>`): `..%` Stmts, `..%` Lines, `..%` Branches
+### 3. Kiểm chứng thực tế (Targeted trên file test thay đổi)
+- `prettier --write <changed-test-files>`: Pass / Fail
+- `eslint <changed-test-files>`: Pass (`0 errors, 0 warnings`) / Fail
+- `npx.cmd tsc --noEmit`: Pass / Bỏ qua (không sửa `test/**/*.ts`)
+- `jest <target-spec-files>`: `X passed, Y total` suites; `A passed, B total` tests *(hoặc Bỏ qua nếu chỉ viết E2E)*
+- `build` & full `test:cov`: Bỏ qua ở bước này (không sửa production `src/`; coverage gate `>= 70%` chạy 1 lần chốt ở `validate-current-task`)
 
 ### 4. Bug phát hiện trong `src/` (nếu có)
 - Không có. *(Hoặc liệt kê: `file:line` — đặc tả yêu cầu X nhưng code đang trả Y; test đang fail đúng đặc tả để chờ bạn sửa `src/`.)*

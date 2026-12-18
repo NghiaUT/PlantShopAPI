@@ -31,7 +31,7 @@ Mỗi `// TODO(T-xxx)` phải giúp lập trình viên đọc là code được 
 | Nhóm Task | Ví dụ | Cách Scaffold |
 | :--- | :--- | :--- |
 | **Module nghiệp vụ mới** | `T-108`, `T-109`, `T-110`, `T-202`, `T-204`, `T-205`, `T-207` | Tạo đủ thư mục `src/modules/<module>/{dto,entities,...}`, file `*.module.ts`, `*.controller.ts`, `*.service.ts`, `*.spec.ts`, và import vào `src/app.module.ts`. |
-| **Mở rộng module đã có** | `T-111`, `T-115`, `T-203`, `T-206`, `T-301`, `T-302`, `T-303` | Chỉ tạo DTO/Job mới nếu cần và chèn route/method stub mới kèm `// TODO(T-xxx)` vào Controller/Service hiện có. **Không** sửa logic cũ đang chạy. |
+| **Mở rộng module đã có** | `T-111`, `T-115`, `T-203`, `T-206`, `T-301`, `T-302`, `T-303` | Giữ 100% nhánh cũ đang pass + chèn inline `// TODO(T-xxx)` đúng điểm móc; tách method/helper stub cho nhánh/luồng mới; inject dependency đã có vào constructor + cập nhật mock mặc định trong `createServiceHarness()` của `*.spec.ts`; cập nhật thẳng DTO & gỡ nhánh chặn tạm P1/P2 (chỉ chuyển sang `it.todo(...)` các test cũ assert đúng nhánh chặn tạm đó và ghi rõ ở Bước 6). |
 | **Pure Domain Services** | `T-112` (`PlantMatchScoringService`), `T-113` (`OrderPricingService`, `OrderStateTransitionGuard`) | Tạo class `@Injectable()` thuần dưới `src/modules/<module>/services/`, **tuyệt đối không inject TypeORM `Repository` hay `DataSource`**. Tạo kèm `*.spec.ts` với `it.todo(...)` dạng table-driven. |
 | **Migration / Seed / Cron / CLI** | `T-116`, `T-201`, `T-208` | Tạo khung file trong `src/database/seeds/` hoặc `src/modules/<module>/jobs/` hoặc `scripts/` theo `architecture.md` kèm TODO rõ các bước idempotent / `try-catch` fail-safe. (Riêng Migration TypeORM ghi rõ lệnh CLI hoặc khung class `MigrationInterface`). |
 | **Task thuần Test / Docs / Nghiệm thu** | `T-117`, `T-118`, `T-209`, `T-304`, `T-305`, `T-306` | Không tạo module source thừa. Scaffold các file `*.spec.ts` hoặc `test/*.e2e-spec.ts` với `describe` + `it.todo(...)` theo `docs/planning/test-plan.md` (và checklist rà soát nếu là `T-305`/`T-306`). |
@@ -74,13 +74,17 @@ npm.cmd install <package-1> <package-2>
 ### 4. Danh sách file đã scaffold & Bản đồ TODO
 - `src/modules/...` *(tạo mới)* — <mô tả ngắn & số lượng TODO>
 - `src/app.module.ts` *(nối dây tối thiểu)* — đã đăng ký `<ModuleName>`
-- `src/modules/.../*.spec.ts` *(tạo mới)* — <số lượng `it.todo(...)`>
+- `src/modules/.../*.spec.ts` *(tạo mới / cập nhật)* — <số lượng `it.todo(...)`>
+- **Thay đổi trên module/test cũ (nếu là task mở rộng):**
+  - *Constructor / Harness:* <dependency mới đã inject + mock mặc định đã thêm vào `createServiceHarness()`>
+  - *DTO / Nhánh chặn tạm P1–P2 đã mở khóa:* <tên file & nhánh đã gỡ/cập nhật>
+  - *Test cũ đã chuyển sang `it.todo(...)` (chỉ test chặn tạm P1–P2):* <tên từng test case, hoặc "Không có">
 
-### 5. Kết quả kiểm chứng khung scaffold
-- `npm.cmd run format:check`: Pass / ...
-- `npm.cmd run lint`: Pass (`0 errors, 0 warnings`)
-- `npm.cmd run build`: Pass
-- `npm.cmd test`: Pass (`X passed`, `Y todo`, `0 failed`)
+### 5. Kết quả kiểm chứng khung scaffold (Targeted theo file thay đổi)
+- `prettier --write <changed-ts-files>`: Pass / Bỏ qua (không có `.ts` thay đổi)
+- `eslint <changed-ts-files>`: Pass (`0 errors, 0 warnings`) / Bỏ qua
+- `npm.cmd run build`: Pass / Bỏ qua (không sửa non-spec `src/`)
+- `jest --findRelatedTests <files>`: Pass (`X passed`, `Y todo`, `0 failed`) / Bỏ qua
 
 ### 6. Checklist sau khi bạn điền xong code
 - [ ] Điền toàn bộ `// TODO(T-xxx)` và xóa `throw new Error('Not implemented')`

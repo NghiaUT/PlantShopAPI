@@ -55,11 +55,11 @@ Link vị trí dùng `file:///` với đường dẫn tuyệt đối và `#Lxx`.
 - **Góc đã quét:** `AC` ✅, `SEC` ✅, `CONC` ✅, ... (số vòng: n)
 - **Kết luận:** 🔴 x · 🟠 y · 🟡 z · ⚪ w → **ĐẠT / CHƯA ĐẠT**
 
-### 2. Kiểm chứng compile & test (output thật)
-- `npm.cmd run format:check`: Pass / Fail
-- `npm.cmd run lint`: Pass (0 errors, 0 warnings) / Fail
-- `npm.cmd run build`: Pass / Fail
-- `npm.cmd run test:cov`: `X passed, Y total` suites/tests; `..%` Stmts, `..%` Lines
+### 2. Kiểm chứng compile & test (output thật — chỉ chạy theo file thay đổi)
+- Format (`prettier --check <files>` hoặc `format:check`): Pass (targeted/full) / Tái sử dụng cùng phiên / Bỏ qua (lý do) / Fail
+- Lint (`eslint <files>` hoặc `npm.cmd run lint`): Pass (`0 errors, 0 warnings`) / Tái sử dụng cùng phiên / Bỏ qua (lý do) / Fail
+- Build (`npm.cmd run build` hoặc `tsc --noEmit`): Pass / Tái sử dụng cùng phiên / Bỏ qua (lý do) / Fail
+- Unit Tests & Coverage (`npm.cmd run test:cov`): `X passed, Y total` suites/tests; `..%` Stmts, `..%` Lines / Tái sử dụng cùng phiên / Bỏ qua (lý do)
 - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy / Kết quả
 
 ### 3. Đối chiếu Acceptance Criteria

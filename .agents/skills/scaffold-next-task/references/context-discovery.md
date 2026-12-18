@@ -75,6 +75,7 @@ Không được chỉ đọc những gì xuất hiện trong cột `Refs` mà b�
 | Có thao tác DB / Entity mới | `src/common/enums/database.enums.ts` + đoạn bảng tương ứng trong migration (`InitPhase1Schema` / `AddPhase2Tables`) |
 | Có `Depends on` trỏ tới module domain khác (vd `T-110` phụ thuộc `T-108`, `T-109`) | Chỉ đọc signature/export của service & entity ở module phụ thuộc (không đọc toàn bộ thân hàm hay spec cũ) |
 | Là Pure Domain Service (`T-112`, `T-113`) | Bỏ qua `data-model.md` & `src/app.module.ts` nếu không đổi wiring; ưu tiên `business-rules.md` + `test-plan.md` mục 2 |
+| Mở rộng sâu module/method có sẵn (`T-206`, `T-301`, `T-302`, `T-303`) | Đọc `*.module.ts`, phần `constructor` + thân method bị chạm, DTO hiện có, và dùng `git grep -n` trên `*.spec.ts` để xác định `createServiceHarness()` + các test đang assert nhánh chặn tạm P1/P2 |
 
 ---
 
@@ -85,7 +86,7 @@ Chỉ inspect các thành phần code liên quan trực tiếp đến task; **kh
 - `package.json`: chỉ kiểm tra `dependencies`/`devDependencies` (và `scripts` nếu task có CLI/cron/seed/migration).
 - `src/app.module.ts`: chỉ đọc khi cần nối dây module mới.
 - `src/common/`: chỉ đọc đúng file enum, constants, decorator, pipe, util mà task sẽ import.
-- Module mục tiêu: đọc các file hiện có (nếu mở rộng module cũ); nếu tạo module mới, có thể xem lướt 1 module cùng kiểu (vd `users/`) chỉ khi cần đối chiếu convention chưa rõ.
+- Module mục tiêu: đọc các file hiện có (nếu mở rộng module cũ: kiểm tra `constructor`, `*.module.ts`, DTO liên quan và dùng `git grep -n` tìm `createServiceHarness` + các test chặn tạm P1/P2 trong `*.spec.ts` thay vì đọc nguyên file spec dài > 500 dòng); nếu tạo module mới, có thể xem lướt 1 module cùng kiểu (vd `users/`) chỉ khi cần đối chiếu convention chưa rõ.
 
 ---
 

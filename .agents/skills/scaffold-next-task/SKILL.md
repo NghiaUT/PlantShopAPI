@@ -56,12 +56,14 @@ Skill điều phối lập kế hoạch và **scaffold một mạch** bộ khung
 
 1. **Compilable Skeleton + Guided TODOs:**
    - Tạo thư mục/file theo `kebab-case` và cấu trúc `src/` trong `docs/architecture/architecture.md`.
-   - Khai báo đầy đủ khung `Module`, `Controller`, `Service`, `Entity`, `DTO`, `Job`, `Pure Service` với class/method signature, explicit return type, route/auth/Swagger decorators, cột TypeORM (`uuid`, `timestamptz`, `BigintTransformer`, `select: false` nếu nhạy cảm) và `@TransformBoolean()` cho query boolean (cấm `@Type(() => Boolean)`).
+   - Khai báo đầy đủ khung `Module`, `Controller`, `Service`, `Entity`, `DTO`, `Job`, `Pure Service` với class/method signature, explicit return type, route/auth/Swagger decorators, `AppParseUUIDPipe`, cột TypeORM (`uuid`, `timestamptz`, `BigintTransformer`, `select: false` nếu nhạy cảm) và `@TransformBoolean()` cho query boolean (cấm `@Type(() => Boolean)`).
    - Bên trong thân method chưa cài đặt: viết các bước `// TODO(T-xxx): ...` đánh số thứ tự, dẫn chiếu rõ `FR`/`BR`/`NFR`/`ADR`, `ERROR_CODES.*`, HTTP status code và ranh giới concurrency/transaction, kết thúc bằng `throw new Error('Not implemented');`.
    - Tuân thủ ESLint/TypeScript cho stub: tham số chưa dùng đặt tiền tố `_`, **không** đặt `async` trên stub chỉ `throw`, cấm `any`, comment out import của package chưa cài kèm `// TODO(T-xxx)`.
-2. **File đã tồn tại:**
-   - Module mới: import và đăng ký vào `src/app.module.ts` (wiring tối thiểu).
-   - Mở rộng module cũ (`T-111`, `T-115`, `T-203`, `T-206`, `T-301`...): chỉ chèn thêm route/method stub mới kèm `// TODO(T-xxx)`, không động tới logic đang chạy hoặc làm hỏng test cũ.
+2. **File đã tồn tại & Mở rộng sâu module cũ (`T-206`, `T-301`, `T-302`, `T-303`...):**
+   - **Module mới:** import và đăng ký vào `src/app.module.ts` (wiring tối thiểu).
+   - **Mở rộng thân method đang chạy:** giữ nguyên 100% các nhánh nghiệp vụ đang pass, chỉ chèn inline `// TODO(T-xxx)` đúng điểm móc (hook); với nhánh mới tách biệt hoặc luồng riêng (vd `confirmRefund`, `VNPAY`, `loginWithGoogle`), tách thêm method/helper stub riêng với `throw new Error('Not implemented')`.
+   - **Constructor & `*.spec.ts` harness:** nếu dependency mới đã cài sẵn hoặc là service/repo nội bộ (`ConfigService`, `VnpayService`, `@InjectRepository(...)`), inject thẳng vào constructor + khai báo trong `*.module.ts` + cập nhật tối thiểu harness (`createServiceHarness()`) trong `*.spec.ts` hiện có bằng mock mặc định để `npm.cmd test` pass ngay. Nếu là package chưa cài (`google-auth-library`, `nodemailer`), giữ quy tắc comment out kèm `// TODO(T-xxx)`.
+   - **DTO & nhánh chặn tạm P1/P2:** cập nhật thẳng DTO mới và gỡ/thay thế nhánh chặn tạm P1/P2 bị task hiện tại mở khóa (vd `VNPAY`, `usedPoints`); **chỉ** chuyển sang `it.todo(...)` các unit test cũ đang assert trực tiếp nhánh chặn tạm đó (tuyệt đối không đụng hay làm yếu test của luồng nghiệp vụ đang chạy như COD, trừ kho, auth), và liệt kê minh bạch toàn bộ trong báo cáo Bước 6.
 3. **Unit test (`*.spec.ts`):** Tạo mới hoặc bổ sung block `describe(...)` với các `it.todo('...')` bám sát `Acceptance Criteria`, `BR` và `docs/planning/test-plan.md`.
 
 > **Cấm tuyệt đối (Hard Prohibitions):**
@@ -70,16 +72,22 @@ Skill điều phối lập kế hoạch và **scaffold một mạch** bộ khung
 > - Không sửa `package.json` / `package-lock.json`.
 > - Không chạy `git add` / `git commit` tự động (tuân thủ `.agents/rules/git-convention.md`).
 
-### Bước 5 — Kiểm chứng khung scaffold (Verify)
+### Bước 5 — Kiểm chứng khung scaffold (Verify — Nhắm theo file thay đổi)
 
-Chạy kiểm chứng thực tế trên workspace (Windows PowerShell dùng `npm.cmd` nếu `npm` bị chặn ExecutionPolicy):
+Chỉ chạy các lệnh liên quan tới tập file vừa tạo/sửa ở Bước 4 (trên Windows PowerShell dùng `npm.cmd` / `npx.cmd` nếu bị chặn ExecutionPolicy):
 
-1. `npm.cmd run format` (sau đó xác nhận bằng `npm.cmd run format:check` nếu cần).
-2. `npm.cmd run lint` — Bắt buộc `0 errors, 0 warnings`.
-3. `npm.cmd run build` — Bắt buộc exit code `0`.
-4. `npm.cmd test` — Bắt buộc pass xanh (`0 failed`; test mới hiển thị dạng `todo`).
+1. **Format & Lint (chỉ khi có tạo/sửa file `.ts`):**
+   - `npx.cmd prettier --write <changed-ts-files>`
+   - `npx.cmd eslint <changed-ts-files>` — Bắt buộc `0 errors, 0 warnings`.
+   - *(Bỏ qua nếu task chỉ tạo/sửa `docs/`, `*.md`, `docker-compose.yml`, `.env.example`.)*
+2. **Build (chỉ khi có tạo/sửa file non-spec trong `src/` hoặc `tsconfig*.json`):**
+   - `npm.cmd run build` — Bắt buộc exit code `0`.
+   - *(Bỏ qua nếu chỉ sửa `*.spec.ts`, `test/`, `scripts/`, `docs/` vì `tsconfig.build.json` loại trừ `**/*spec.ts`, `test`, `scripts`.)*
+3. **Unit Test (chỉ khi có tạo/sửa file trong `src/`):**
+   - `npx.cmd jest --findRelatedTests <changed-src-and-spec-files> --passWithNoTests` — Bắt buộc `0 failed` (test mới hiển thị dạng `todo`).
+   - *(Bỏ qua nếu chỉ sửa `test/`, `scripts/`, `docs/`, hoặc migration chưa có spec.)*
 
-> **Lưu ý:** Không dùng `npm run test:cov` làm gate ở bước scaffold vì stub `throw new Error('Not implemented')` sẽ tạm thời kéo giảm % coverage.
+> **Lưu ý:** Không chạy `npm run test:cov` hay full test suite ở bước scaffold (cổng coverage toàn repo chạy 1 lần chốt ở `validate-current-task`). Ghi rõ trong báo cáo Bước 6 lệnh nào chạy targeted trên file nào và lệnh nào được bỏ qua.
 
 ### Bước 6 — Xuất Kế hoạch & Báo cáo bàn giao trong câu trả lời
 
