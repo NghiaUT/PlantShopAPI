@@ -41,15 +41,15 @@ export class ReviewsService {
     productId: string,
     query: PaginationQueryDto,
   ): Promise<PaginatedResponseData<PublicReviewItemResponseDto>> {
-    const product = await this.productRepository
+    const isExist = await this.productRepository
       .createQueryBuilder('product')
       .innerJoin('product.category', 'category')
       .where('product.id = :productId', { productId })
       .andWhere('product.isActive = true')
       .andWhere('category.isActive = true')
-      .getOne();
+      .getExists();
 
-    if (!product) {
+    if (!isExist) {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
@@ -64,6 +64,7 @@ export class ReviewsService {
       .andWhere('review.status = :status', { status: ReviewStatus.VISIBLE })
       .addSelect(['user.id', 'user.fullName'])
       .orderBy('review.createdAt', 'DESC')
+      .addOrderBy('review.id', 'DESC')
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();
@@ -105,16 +106,6 @@ export class ReviewsService {
       // Select khóa dòng product FOR UPDATE
       await this.lockProductRow(manager, productId);
 
-      if (
-        (await manager.getRepository(Review).findOneBy({ orderItemId: dto.orderItemId })) !== null
-      ) {
-        throw new AppException({
-          statusCode: HttpStatus.CONFLICT,
-          errorCode: ERROR_CODES.REVIEW_ALREADY_EXISTS,
-          message: 'Đã tồn tại đánh giá cho orderItem này.',
-        });
-      }
-
       // bọc trycatch để bắt lỗi
       try {
         const review = await manager.getRepository(Review).save({
@@ -123,7 +114,7 @@ export class ReviewsService {
           orderItemId: dto.orderItemId,
           rating: dto.rating,
           tags: dto.tags ?? [],
-          comment: dto.comment ?? null,
+          comment: dto.comment || null,
           status: ReviewStatus.VISIBLE,
         });
 
@@ -132,6 +123,8 @@ export class ReviewsService {
         return review;
       } catch (error) {
         if (isUniqueKeyViolation(error)) {
+          // Lỗi tham chiếu khóa này bắt dựa trên "uq_reviews_order_item_id"
+          // Tránh một truy vấn thêm
           throw new AppException({
             statusCode: HttpStatus.CONFLICT,
             errorCode: ERROR_CODES.REVIEW_ALREADY_EXISTS,
@@ -167,6 +160,7 @@ export class ReviewsService {
 
     const [reviews, total] = await qb
       .orderBy('review.createdAt', 'DESC')
+      .addOrderBy('review.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -241,7 +235,7 @@ export class ReviewsService {
       `
         SELECT
           COUNT(*)::int AS rating_count,
-          COALESCE(AVG("rating"), 0)::float8 AS avg_rating
+          ROUND(COALESCE(AVG("rating"), 0), 2)::float8 AS avg_rating
         FROM "reviews"
         WHERE "product_id" = $1
           AND "status" = 'VISIBLE'
@@ -252,7 +246,7 @@ export class ReviewsService {
     const ratingCount = Number(result.rating_count);
     const rawAvg = Number(result.avg_rating);
 
-    const avgRating = ratingCount === 0 ? 0 : Math.round(rawAvg * 100) / 100;
+    const avgRating = ratingCount === 0 ? 0 : (rawAvg * 100) / 100;
 
     await manager.update(Product, productId, {
       avgRating,

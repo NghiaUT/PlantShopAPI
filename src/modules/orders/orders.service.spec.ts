@@ -2165,13 +2165,39 @@ describe('OrdersService.findOneByCustomer - isReviewed (T-203)', () => {
 
   it('nên không truy vấn bảng reviews khi order.items rỗng và trả về items: [] (FR-017)', async () => {
     const { service, orderRepository, reviewRepository } = createServiceHarness();
-    orderRepository.findOne.mockResolvedValue(createMockOrder({ items: [] }));
+    orderRepository.findOne.mockResolvedValue(
+      createMockOrder({ orderStatus: OrderStatus.DELIVERED, items: [] }),
+    );
 
     const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
 
     expect(result.items).toEqual([]);
     expect(reviewRepository.find).not.toHaveBeenCalled();
   });
+
+  it.each([
+    OrderStatus.PENDING,
+    OrderStatus.CONFIRMED,
+    OrderStatus.SHIPPING,
+    OrderStatus.CANCELLED,
+  ])(
+    'nên không truy vấn bảng reviews khi đơn ở trạng thái %s (chưa DELIVERED) và vẫn trả isReviewed: false (BR-012, FR-017)',
+    async (orderStatus) => {
+      const { service, orderRepository, reviewRepository } = createServiceHarness();
+      orderRepository.findOne.mockResolvedValue(
+        createMockOrder({
+          orderStatus,
+          items: [createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A })],
+        }),
+      );
+
+      const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+      expect(reviewRepository.find).not.toHaveBeenCalled();
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].isReviewed).toBe(false);
+    },
+  );
 
   it('nên không gắn cờ isReviewed trên phản hồi của createCustomerOrder, cancelByCustomer, findOneAdmin, updateStatusByAdmin (FR-016, FR-018, FR-019)', () => {
     const { service } = createServiceHarness();

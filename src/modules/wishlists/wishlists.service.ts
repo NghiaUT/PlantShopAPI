@@ -72,15 +72,15 @@ export class WishlistsService {
    * (`POST /api/v1/wishlists/:productId`, `200 OK`, `FR-027`, `BR-001`, `BR-015`, `NFR-013`).
    */
   async add(userId: string, productId: string): Promise<AddWishlistResponseDto> {
-    const product = await this.productRepository
+    const isExist = await this.productRepository
       .createQueryBuilder('product')
       .innerJoin('product.category', 'category')
       .where('product.id = :productId', { productId })
       .andWhere('product.isActive = true')
       .andWhere('category.isActive = true')
-      .getOne();
+      .getExists();
 
-    if (!product) {
+    if (!isExist) {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.PRODUCT_NOT_AVAILABLE,

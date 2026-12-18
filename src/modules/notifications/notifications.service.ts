@@ -96,39 +96,30 @@ export class NotificationsService {
   // (khuyên dùng `{ async: true }` để chạy bất đồng bộ in-process, không chặn response nhập kho của Admin):
   @OnEvent(PRODUCT_RESTOCKED_EVENT, { async: true })
   async handleProductRestocked(event: ProductRestockedEvent): Promise<void> {
+    const message = `Sản phẩm ${event.productName} đã có hàng, hãy trở lại mua sắm ngay tại ... (thêm đường link frontend vào sau)!`;
     try {
-      const wishlists = await this.wishlistRepository
-        .createQueryBuilder('wishlist')
-        .where('wishlist.productId = :productId', { productId: event.productId })
-        .select('wishlist.userId', 'userId')
-        .getRawMany<{ userId: string }>();
-
-      const userIdsToNotify = Array.from(new Set(wishlists.map((wishlist) => wishlist.userId)));
-
-      if (userIdsToNotify.length === 0) return;
-
-      const message = `Sản phẩm ${event.productName} đã có hàng, hãy trở lại mua sắm ngay tại ... (thêm đường link frontend vào sau)!`;
-
-      const payload: Partial<Notification>[] = userIdsToNotify.map((userId) => ({
-        userId,
-        type: NotificationType.BACK_IN_STOCK,
-        title: BACK_IN_STOCK_NOTIFICATION_TITLE,
-        message: message.length > NOTIFICATION_MESSAGE_MAX_LENGTH ? 'Sản phẩm đã có hàng' : message,
-        metadata: { productId: event.productId },
-        isRead: false,
-      }));
-
-      if (payload.length > 0) {
-        await this.notificationRepository
-          .createQueryBuilder()
-          .insert()
-          .into(Notification)
-          .values(payload)
-          .execute();
-      }
+      // Cập nhật trong 1 round-trip, tránh được việc phải load toàn bộ userId lên RAM
+      await this.notificationRepository.query(
+        `
+        INSERT INTO "notifications" 
+          ("user_id", "type", "title", "message", "metadata", "is_read")
+        SELECT "user_id", $1, $2, $3, $4::jsonb, false
+        FROM "wishlists"
+        WHERE
+          "product_id" = $5
+        `,
+        [
+          NotificationType.BACK_IN_STOCK,
+          BACK_IN_STOCK_NOTIFICATION_TITLE,
+          message.length > NOTIFICATION_MESSAGE_MAX_LENGTH ? 'Sản phẩm đã có hàng' : message,
+          JSON.stringify({ productId: event.productId }),
+          event.productId,
+        ],
+      );
+      this.logger.log(`Phát thông báo có hàng trở lại cho sản phẩm ${event.productId}`);
     } catch (error) {
       this.logger.error(
-        'Gặp lỗi khi tạo thông báo hoàn kho cho người dùng',
+        `Gặp lỗi khi tạo thông báo có hàng trở lại cho sản phẩm ${event.productId}`,
         error instanceof Error ? error.stack : String(error),
       );
     }

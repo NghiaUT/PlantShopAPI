@@ -163,7 +163,7 @@ interface MockProductQueryBuilder {
   innerJoin: jest.Mock<MockProductQueryBuilder, [string, string?]>;
   where: jest.Mock<MockProductQueryBuilder, [string, Record<string, unknown>?]>;
   andWhere: jest.Mock<MockProductQueryBuilder, [string, Record<string, unknown>?]>;
-  getOne: jest.Mock<Promise<Product | null>, []>;
+  getExists: jest.Mock<Promise<boolean>, []>;
 }
 
 function createServiceHarness(options: HarnessOptions = {}) {
@@ -215,10 +215,10 @@ function createServiceHarness(options: HarnessOptions = {}) {
       productPredicates.push(clause);
       return productQb;
     }),
-    getOne: jest.fn(() => {
+    getExists: jest.fn(() => {
       const candidate = options.dbProduct ?? null;
       if (!candidate) {
-        return Promise.resolve(null);
+        return Promise.resolve(false);
       }
       const checksProductActive = productPredicates.some((clause) =>
         clause.includes('product.isActive'),
@@ -227,12 +227,12 @@ function createServiceHarness(options: HarnessOptions = {}) {
         clause.includes('category.isActive'),
       );
       if (checksProductActive && !candidate.isActive) {
-        return Promise.resolve(null);
+        return Promise.resolve(false);
       }
       if (joinedCategory && checksCategoryActive && !candidate.category?.isActive) {
-        return Promise.resolve(null);
+        return Promise.resolve(false);
       }
-      return Promise.resolve(candidate);
+      return Promise.resolve(true);
     }),
   };
 
@@ -519,6 +519,7 @@ describe('WishlistsModule (T-204)', () => {
       });
       expect(productQb.andWhere).toHaveBeenCalledWith('product.isActive = true');
       expect(productQb.andWhere).toHaveBeenCalledWith('category.isActive = true');
+      expect(productQb.getExists).toHaveBeenCalledTimes(1);
       expect(wishlistInsertQb.insert).toHaveBeenCalledTimes(1);
       expect(wishlistInsertQb.into).toHaveBeenCalledWith(Wishlist);
       expect(wishlistInsertQb.values).toHaveBeenCalledWith({

@@ -181,14 +181,17 @@ interface MockQueryBuilder<T> {
   where: jest.Mock;
   andWhere: jest.Mock;
   orderBy: jest.Mock;
+  addOrderBy: jest.Mock;
   skip: jest.Mock;
   take: jest.Mock;
   getOne: jest.Mock<Promise<T | null>, []>;
+  getExists: jest.Mock<Promise<boolean>>;
   getManyAndCount: jest.Mock<Promise<[T[], number]>, []>;
 }
 
 function createMockQueryBuilder<T>(result: {
   one?: T | null;
+  exists?: boolean;
   manyAndCount?: [T[], number];
 }): MockQueryBuilder<T> {
   const effectiveWheres: WhereClauseRecord[] = [];
@@ -206,9 +209,11 @@ function createMockQueryBuilder<T>(result: {
       return qb;
     }),
     orderBy: jest.fn(),
+    addOrderBy: jest.fn(),
     skip: jest.fn(),
     take: jest.fn(),
     getOne: jest.fn<Promise<T | null>, []>().mockResolvedValue(result.one ?? null),
+    getExists: jest.fn<Promise<boolean>, []>().mockResolvedValue(result.exists ?? false),
     getManyAndCount: jest
       .fn<Promise<[T[], number]>, []>()
       .mockResolvedValue(result.manyAndCount ?? [[], 0]),
@@ -216,6 +221,7 @@ function createMockQueryBuilder<T>(result: {
   qb.innerJoin.mockReturnValue(qb);
   qb.addSelect.mockReturnValue(qb);
   qb.orderBy.mockReturnValue(qb);
+  qb.addOrderBy.mockReturnValue(qb);
   qb.skip.mockReturnValue(qb);
   qb.take.mockReturnValue(qb);
   return qb;
@@ -498,7 +504,7 @@ describe('ReviewsModule (T-202)', () => {
   });
 
   describe('ReviewsService.findPublicByProduct', () => {
-    it('nên chỉ trả review VISIBLE sắp xếp createdAt DESC, chỉ lộ fullName và meta phân trang đúng (FR-024, BR-014, NFR-004)', async () => {
+    it('nên chỉ trả review VISIBLE sắp xếp createdAt DESC, id DESC, chỉ lộ fullName và meta phân trang đúng (FR-024, BR-014, NFR-004)', async () => {
       const review = createMockReview({
         user: createMockUser({
           fullName: 'Trần Thị B',
@@ -506,7 +512,7 @@ describe('ReviewsModule (T-202)', () => {
           passwordHash: 'secret-hash',
         }),
       });
-      const productQb = createMockQueryBuilder<Product>({ one: createMockProduct() });
+      const productQb = createMockQueryBuilder<Product>({ exists: true });
       const reviewQb = createMockQueryBuilder<Review>({ manyAndCount: [[review], 15] });
       const { service } = createServiceHarness({ productQb, reviewQb });
 
@@ -514,6 +520,7 @@ describe('ReviewsModule (T-202)', () => {
       const result = await service.findPublicByProduct(PRODUCT_ID, query);
 
       expect(productQb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
+      expect(productQb.getExists).toHaveBeenCalledTimes(1);
       expect(productQb.effectiveWheres).toEqual([
         { clause: 'product.id = :productId', params: { productId: PRODUCT_ID } },
         { clause: 'product.isActive = true', params: undefined },
@@ -527,6 +534,7 @@ describe('ReviewsModule (T-202)', () => {
         { clause: 'review.status = :status', params: { status: ReviewStatus.VISIBLE } },
       ]);
       expect(reviewQb.orderBy).toHaveBeenCalledWith('review.createdAt', 'DESC');
+      expect(reviewQb.addOrderBy).toHaveBeenCalledWith('review.id', 'DESC');
       expect(reviewQb.skip).toHaveBeenCalledWith(5);
       expect(reviewQb.take).toHaveBeenCalledWith(5);
 
@@ -552,7 +560,7 @@ describe('ReviewsModule (T-202)', () => {
     });
 
     it('nên ném 404 NOT_FOUND khi sản phẩm không tồn tại hoặc không khả dụng (BR-001, FR-024, BR-014)', async () => {
-      const productQb = createMockQueryBuilder<Product>({ one: null });
+      const productQb = createMockQueryBuilder<Product>({ exists: false });
       const { service, reviewCreateQueryBuilder } = createServiceHarness({ productQb });
 
       const query = plainToInstance(PaginationQueryDto, { page: 1, limit: 10 });
@@ -573,13 +581,15 @@ describe('ReviewsModule (T-202)', () => {
         productId: PRODUCT_ID,
         order: createMockOrder({ userId: USER_ID, orderStatus: OrderStatus.DELIVERED }),
       });
-      const queryImpl = jest
-        .fn()
-        .mockResolvedValue([{ rating_count: '3', avg_rating: '4.6666666667' }]);
-      const { service, txProductRepo, txReviewSave, managerUpdate } = createServiceHarness({
-        orderItemData: orderItem,
-        queryImpl,
+      const queryImpl = jest.fn().mockImplementation((sql: string) => {
+        expect(sql).toContain('ROUND(COALESCE(AVG("rating"), 0), 2)::float8 AS avg_rating');
+        return Promise.resolve([{ rating_count: '3', avg_rating: '4.67' }]);
       });
+      const { service, txProductRepo, txReviewRepo, txReviewSave, managerUpdate } =
+        createServiceHarness({
+          orderItemData: orderItem,
+          queryImpl,
+        });
 
       const dto: CreateReviewDto = {
         orderItemId: ORDER_ITEM_ID_1,
@@ -593,6 +603,7 @@ describe('ReviewsModule (T-202)', () => {
         where: { id: PRODUCT_ID },
         lock: { mode: 'pessimistic_write' },
       });
+      expect(txReviewRepo.findOneBy).not.toHaveBeenCalled();
       expect(txReviewSave).toHaveBeenCalledWith({
         userId: USER_ID,
         productId: PRODUCT_ID,
@@ -649,6 +660,30 @@ describe('ReviewsModule (T-202)', () => {
       expect(secondResult.orderItemId).toBe(ORDER_ITEM_ID_2);
       expect(firstResult.productId).toBe(PRODUCT_ID);
       expect(secondResult.productId).toBe(PRODUCT_ID);
+    });
+
+    it('tạo review với comment là null khi client gửi lên chuỗi rỗng', async () => {
+      const { service, txReviewSave } = createServiceHarness({
+        orderItemData: createMockOrderItem(),
+      });
+
+      const dto = plainToInstance(CreateReviewDto, {
+        orderItemId: ORDER_ITEM_ID_1,
+        rating: 5,
+        tags: [],
+        comment: '   ',
+      });
+      const result = await service.create(USER_ID, dto);
+
+      expect(txReviewSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tags: [],
+          comment: null,
+          status: ReviewStatus.VISIBLE,
+        }),
+      );
+      expect(result.tags).toEqual([]);
+      expect(result.comment).toBeNull();
     });
 
     it('nên mặc định tags = [] và comment = null khi client không truyền (BR-012)', async () => {
@@ -737,27 +772,7 @@ describe('ReviewsModule (T-202)', () => {
       expect(txReviewSave).not.toHaveBeenCalled();
     });
 
-    it('nên ném 409 REVIEW_ALREADY_EXISTS khi orderItemId đã được đánh giá (BR-012)', async () => {
-      const { service, txReviewSave, managerUpdate } = createServiceHarness({
-        orderItemData: createMockOrderItem(),
-        existingReview: createMockReview(),
-      });
-
-      await expectAppError(
-        () =>
-          service.create(USER_ID, {
-            orderItemId: ORDER_ITEM_ID_1,
-            rating: 5,
-          }),
-        HttpStatus.CONFLICT,
-        ERROR_CODES.REVIEW_ALREADY_EXISTS,
-      );
-
-      expect(txReviewSave).not.toHaveBeenCalled();
-      expect(managerUpdate).not.toHaveBeenCalled();
-    });
-
-    it('nên bắt lỗi PG 23505 (uq_reviews_order_item_id) và ném 409 REVIEW_ALREADY_EXISTS khi tạo trùng đồng thời (NFR-010)', async () => {
+    it('nên bắt lỗi PG 23505 (uq_reviews_order_item_id) và ném 409 REVIEW_ALREADY_EXISTS khi orderItemId đã được đánh giá hoặc tạo trùng đồng thời (BR-012, NFR-010)', async () => {
       const pgUniqueError = new QueryFailedError(
         'INSERT INTO "reviews" ...',
         [],
@@ -766,7 +781,7 @@ describe('ReviewsModule (T-202)', () => {
         }),
       );
       const saveImpl = jest.fn().mockRejectedValueOnce(pgUniqueError);
-      const { service, managerUpdate } = createServiceHarness({
+      const { service, txReviewRepo, managerUpdate } = createServiceHarness({
         orderItemData: createMockOrderItem(),
         saveImpl,
       });
@@ -781,6 +796,7 @@ describe('ReviewsModule (T-202)', () => {
         ERROR_CODES.REVIEW_ALREADY_EXISTS,
       );
 
+      expect(txReviewRepo.findOneBy).not.toHaveBeenCalled();
       expect(managerUpdate).not.toHaveBeenCalled();
     });
 
@@ -820,6 +836,7 @@ describe('ReviewsModule (T-202)', () => {
       expect(reviewQb.addSelect).toHaveBeenCalledWith(['user.id', 'user.fullName']);
       expect(reviewQb.effectiveWheres).toEqual([]);
       expect(reviewQb.orderBy).toHaveBeenCalledWith('review.createdAt', 'DESC');
+      expect(reviewQb.addOrderBy).toHaveBeenCalledWith('review.id', 'DESC');
       expect(reviewQb.skip).toHaveBeenCalledWith(0);
       expect(reviewQb.take).toHaveBeenCalledWith(20);
       expect(result.meta).toEqual({ page: 1, limit: 20, totalItems: 2, totalPages: 1 });
@@ -977,7 +994,10 @@ describe('ReviewsModule (T-202)', () => {
           ].every((alias) => sql.includes(alias));
           return Promise.resolve([[hasCamelAliases ? camelUpdatedRow : rawUpdatedRow], 1]);
         })
-        .mockResolvedValueOnce([{ rating_count: '3', avg_rating: '4.3333333' }]);
+        .mockImplementationOnce((sql: string) => {
+          expect(sql).toContain('ROUND(COALESCE(AVG("rating"), 0), 2)::float8 AS avg_rating');
+          return Promise.resolve([{ rating_count: '3', avg_rating: '4.33' }]);
+        });
 
       const { service, txProductRepo, managerUpdate } = createServiceHarness({
         reviewById: existing,

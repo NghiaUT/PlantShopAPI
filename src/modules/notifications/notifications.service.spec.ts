@@ -80,9 +80,7 @@ interface HarnessOptions {
   findAndCountResult?: [Notification[], number];
   foundNotification?: Notification | null;
   savedNotification?: Notification;
-  wishlistRawRows?: Array<{ userId: string }>;
-  wishlistQueryError?: unknown;
-  insertError?: unknown;
+  queryError?: unknown;
 }
 
 function createServiceHarness(options: HarnessOptions = {}) {
@@ -98,36 +96,19 @@ function createServiceHarness(options: HarnessOptions = {}) {
       Promise.resolve(options.savedNotification ?? { ...entity, updatedAt: UPDATED_AT_READ }),
     );
 
-  const insertExecute =
-    'insertError' in options
-      ? jest.fn().mockRejectedValue(options.insertError)
-      : jest.fn().mockResolvedValue({ identifiers: [], generatedMaps: [], raw: [] });
-  const insertValues = jest.fn<unknown, [Array<Partial<Notification>>]>().mockReturnThis();
-  const insertQb = {
-    insert: jest.fn().mockReturnThis(),
-    into: jest.fn().mockReturnThis(),
-    values: insertValues,
-    execute: insertExecute,
-  };
-  const notificationCreateQueryBuilder = jest.fn().mockReturnValue(insertQb);
+  const notificationQuery =
+    'queryError' in options
+      ? jest.fn<Promise<unknown>, [string, unknown[]?]>().mockRejectedValue(options.queryError)
+      : jest.fn<Promise<unknown>, [string, unknown[]?]>().mockResolvedValue([]);
 
-  const getRawMany =
-    'wishlistQueryError' in options
-      ? jest.fn().mockRejectedValue(options.wishlistQueryError)
-      : jest.fn().mockResolvedValue(options.wishlistRawRows ?? []);
-  const wishlistQb = {
-    where: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    getRawMany,
-  };
-  const wishlistCreateQueryBuilder = jest.fn().mockReturnValue(wishlistQb);
+  const wishlistCreateQueryBuilder = jest.fn();
   const wishlistDelete = jest.fn();
 
   const notificationRepository = {
     findAndCount,
     findOne,
     save,
-    createQueryBuilder: notificationCreateQueryBuilder,
+    query: notificationQuery,
   } as unknown as Repository<Notification>;
 
   const wishlistRepository = {
@@ -142,12 +123,8 @@ function createServiceHarness(options: HarnessOptions = {}) {
     findAndCount,
     findOne,
     save,
-    notificationCreateQueryBuilder,
-    insertQb,
-    insertExecute,
+    notificationQuery,
     wishlistCreateQueryBuilder,
-    wishlistQb,
-    getRawMany,
     wishlistDelete,
   };
 }
@@ -386,18 +363,10 @@ describe('NotificationsModule (T-205)', () => {
   });
 
   describe('NotificationsService.handleProductRestocked', () => {
-    it('nên truy vấn toàn bộ userId trong wishlists theo productId, khử trùng, bulk-insert thông báo BACK_IN_STOCK kèm metadata { productId } và isRead = false, đồng thời giữ nguyên bản ghi wishlists (FR-028, BR-015, BR-016)', async () => {
-      const {
-        service,
-        wishlistCreateQueryBuilder,
-        wishlistQb,
-        wishlistDelete,
-        notificationCreateQueryBuilder,
-        insertQb,
-        insertExecute,
-      } = createServiceHarness({
-        wishlistRawRows: [{ userId: USER_ID_1 }, { userId: USER_ID_2 }, { userId: USER_ID_1 }],
-      });
+    it('nên chạy 1 câu SQL INSERT ... SELECT từ wishlists theo productId với 5 bind params (BACK_IN_STOCK, metadata { productId }, is_read=false), không load wishlists lên RAM và giữ nguyên wishlists (FR-028, BR-015, BR-016)', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const { service, notificationQuery, wishlistCreateQueryBuilder, wishlistDelete } =
+        createServiceHarness();
       const event: ProductRestockedEvent = {
         productId: PRODUCT_ID,
         productName: 'Cây Trầu Bà Lá Xẻ',
@@ -405,107 +374,68 @@ describe('NotificationsModule (T-205)', () => {
 
       await service.handleProductRestocked(event);
 
-      expect(wishlistCreateQueryBuilder).toHaveBeenCalledWith('wishlist');
-      expect(wishlistQb.where).toHaveBeenCalledWith('wishlist.productId = :productId', {
-        productId: PRODUCT_ID,
-      });
-      expect(wishlistQb.select).toHaveBeenCalledWith('wishlist.userId', 'userId');
+      expect(wishlistCreateQueryBuilder).not.toHaveBeenCalled();
       expect(wishlistDelete).not.toHaveBeenCalled();
+      expect(notificationQuery).toHaveBeenCalledTimes(1);
 
-      expect(notificationCreateQueryBuilder).toHaveBeenCalledTimes(1);
-      expect(insertQb.insert).toHaveBeenCalledTimes(1);
-      expect(insertQb.into).toHaveBeenCalledWith(Notification);
-      expect(insertExecute).toHaveBeenCalledTimes(1);
-
-      const insertedRows = insertQb.values.mock.calls[0]?.[0] ?? [];
-      expect(insertedRows).toHaveLength(2);
-      expect(insertedRows.map((row) => row.userId)).toEqual([USER_ID_1, USER_ID_2]);
-      for (const row of insertedRows) {
-        expect(row.type).toBe(NotificationType.BACK_IN_STOCK);
-        expect(row.title).toBe(BACK_IN_STOCK_NOTIFICATION_TITLE);
-        expect((row.title ?? '').length).toBeLessThanOrEqual(NOTIFICATION_TITLE_MAX_LENGTH);
-        expect(row.message).toContain(event.productName);
-        expect((row.message ?? '').length).toBeLessThanOrEqual(NOTIFICATION_MESSAGE_MAX_LENGTH);
-        expect(row.metadata).toEqual({ productId: PRODUCT_ID });
-        expect(row.isRead).toBe(false);
-      }
-    });
-
-    it('nên bỏ qua không gọi INSERT khi không có user nào lưu sản phẩm trong wishlists (BR-016)', async () => {
-      const { service, notificationCreateQueryBuilder, insertExecute } = createServiceHarness({
-        wishlistRawRows: [],
-      });
-
-      await service.handleProductRestocked({
-        productId: PRODUCT_ID,
-        productName: 'Cây Lưỡi Hổ',
-      });
-
-      expect(notificationCreateQueryBuilder).not.toHaveBeenCalled();
-      expect(insertExecute).not.toHaveBeenCalled();
+      const [sql, params] = notificationQuery.mock.calls[0] ?? ['', []];
+      const normalizedSql = sql.replace(/\s+/g, ' ').trim();
+      expect(normalizedSql).toContain(
+        'INSERT INTO "notifications" ("user_id", "type", "title", "message", "metadata", "is_read")',
+      );
+      expect(normalizedSql).toContain(
+        'SELECT "user_id", $1, $2, $3, $4::jsonb, false FROM "wishlists" WHERE "product_id" = $5',
+      );
+      expect(params).toHaveLength(5);
+      expect(params?.[0]).toBe(NotificationType.BACK_IN_STOCK);
+      expect(params?.[1]).toBe(BACK_IN_STOCK_NOTIFICATION_TITLE);
+      expect(typeof params?.[1]).toBe('string');
+      expect((params?.[1] as string).length).toBeLessThanOrEqual(NOTIFICATION_TITLE_MAX_LENGTH);
+      expect(typeof params?.[2]).toBe('string');
+      expect(params?.[2] as string).toContain(event.productName);
+      expect((params?.[2] as string).length).toBeLessThanOrEqual(NOTIFICATION_MESSAGE_MAX_LENGTH);
+      expect(params?.[3]).toBe(JSON.stringify({ productId: PRODUCT_ID }));
+      expect(params?.[4]).toBe(PRODUCT_ID);
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(PRODUCT_ID));
     });
 
     it('nên tạo message chứa productName không vượt quá 500 ký tự khi productName đạt 200 ký tự và fallback an toàn nếu chuỗi vượt 500 ký tự (data-model.md §4.2)', async () => {
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
       const maxLengthProductName = 'A'.repeat(200);
-      const harness200 = createServiceHarness({
-        wishlistRawRows: [{ userId: USER_ID_1 }],
-      });
+      const harness200 = createServiceHarness();
 
       await harness200.service.handleProductRestocked({
         productId: PRODUCT_ID,
         productName: maxLengthProductName,
       });
 
-      const rows200 = harness200.insertQb.values.mock.calls[0]?.[0] ?? [];
-      expect(rows200[0]?.message).toContain(maxLengthProductName);
-      expect((rows200[0]?.message ?? '').length).toBeLessThanOrEqual(
-        NOTIFICATION_MESSAGE_MAX_LENGTH,
-      );
+      const rawMessage200 = harness200.notificationQuery.mock.calls[0]?.[1]?.[2];
+      expect(typeof rawMessage200).toBe('string');
+      const message200 = rawMessage200 as string;
+      expect(message200).toContain(maxLengthProductName);
+      expect(message200.length).toBeLessThanOrEqual(NOTIFICATION_MESSAGE_MAX_LENGTH);
 
       const overLimitProductName = 'B'.repeat(NOTIFICATION_MESSAGE_MAX_LENGTH + 50);
-      const harnessOver = createServiceHarness({
-        wishlistRawRows: [{ userId: USER_ID_1 }],
-      });
+      const harnessOver = createServiceHarness();
 
       await harnessOver.service.handleProductRestocked({
         productId: PRODUCT_ID,
         productName: overLimitProductName,
       });
 
-      const rowsOver = harnessOver.insertQb.values.mock.calls[0]?.[0] ?? [];
-      expect((rowsOver[0]?.message ?? '').length).toBeGreaterThan(0);
-      expect((rowsOver[0]?.message ?? '').length).toBeLessThanOrEqual(
-        NOTIFICATION_MESSAGE_MAX_LENGTH,
-      );
+      const rawMessageOver = harnessOver.notificationQuery.mock.calls[0]?.[1]?.[2];
+      expect(typeof rawMessageOver).toBe('string');
+      const messageOver = rawMessageOver as string;
+      expect(messageOver.length).toBeGreaterThan(0);
+      expect(messageOver.length).toBeLessThanOrEqual(NOTIFICATION_MESSAGE_MAX_LENGTH);
     });
 
-    it('nên fail-safe khi truy vấn wishlists gặp lỗi: ghi log ERROR và resolve bình thường, không rethrow (FR-028, BR-016, NFR-013, ADR-010)', async () => {
-      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-      const dbError = new Error('Wishlist query failed');
-      const { service, notificationCreateQueryBuilder } = createServiceHarness({
-        wishlistQueryError: dbError,
-      });
-
-      await expect(
-        service.handleProductRestocked({
-          productId: PRODUCT_ID,
-          productName: 'Cây Sen Đá',
-        }),
-      ).resolves.toBeUndefined();
-
-      expect(notificationCreateQueryBuilder).not.toHaveBeenCalled();
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(errorSpy).toHaveBeenCalledWith(expect.any(String), dbError.stack);
-    });
-
-    it('nên fail-safe khi bulk-insert notifications gặp lỗi (cả Error lẫn non-Error): ghi log ERROR và resolve bình thường, không rethrow (FR-028, BR-016, NFR-013, ADR-010)', async () => {
+    it('nên fail-safe khi INSERT ... SELECT notifications gặp lỗi (cả Error lẫn non-Error): ghi log ERROR kèm productId và resolve bình thường, không rethrow (FR-028, BR-016, NFR-013, ADR-010)', async () => {
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-      const insertErr = new Error('Insert notifications failed');
-      const harnessError = createServiceHarness({
-        wishlistRawRows: [{ userId: USER_ID_1 }],
-        insertError: insertErr,
-      });
+      const dbError = new Error('Insert notifications failed');
+      const harnessError = createServiceHarness({ queryError: dbError });
 
       await expect(
         harnessError.service.handleProductRestocked({
@@ -513,13 +443,12 @@ describe('NotificationsModule (T-205)', () => {
           productName: 'Cây Kim Tiền',
         }),
       ).resolves.toBeUndefined();
-      expect(errorSpy).toHaveBeenCalledWith(expect.any(String), insertErr.stack);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(PRODUCT_ID), dbError.stack);
 
       errorSpy.mockClear();
 
       const harnessStringError = createServiceHarness({
-        wishlistRawRows: [{ userId: USER_ID_1 }],
-        insertError: 'unexpected-non-error-failure',
+        queryError: 'unexpected-non-error-failure',
       });
 
       await expect(
@@ -528,7 +457,10 @@ describe('NotificationsModule (T-205)', () => {
           productName: 'Cây Kim Tiền',
         }),
       ).resolves.toBeUndefined();
-      expect(errorSpy).toHaveBeenCalledWith(expect.any(String), 'unexpected-non-error-failure');
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(PRODUCT_ID),
+        'unexpected-non-error-failure',
+      );
     });
   });
 

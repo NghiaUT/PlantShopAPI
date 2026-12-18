@@ -24,7 +24,12 @@ import {
 import { createPaginationMeta } from '../../common/utils/create-pagination-meta.util';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
-import { PaymentMethod, ProductSize, ProductType } from '../../common/enums/database.enums';
+import {
+  OrderStatus,
+  PaymentMethod,
+  ProductSize,
+  ProductType,
+} from '../../common/enums/database.enums';
 import { User } from '../users/entities/user.entity';
 import { Product } from '../products/entities/product.entity';
 import { Review } from '../reviews/entities/review.entity';
@@ -282,7 +287,7 @@ export class OrdersService {
 
     let reviewedOrderItemIds: Set<string>;
     const orderItems = order.items ?? [];
-    if (orderItems.length > 0) {
+    if (order.orderStatus === OrderStatus.DELIVERED && orderItems.length > 0) {
       const reviews = await this.reviewRepository.find({
         where: { orderItemId: In(orderItems.map((item) => item.id)) },
         select: { orderItemId: true },
