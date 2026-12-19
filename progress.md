@@ -9,17 +9,89 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                                                                                      |
 | :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất Stage 2.3 với `T-205` `NotificationsModule` & `product.restocked`; tiếp theo Stage 2.4 với `T-206` `OrdersModule` VNPay & `confirm-refund`) |
-| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                                                                                      |
+| **Phase hiện tại**                  | Phase 2 — Hoàn tất 100% & Nghiệm thu M2 đạt (Sẵn sàng chuyển sang Phase 3 — `T-301` Kích hoạt `Green Points` trong `OrdersModule`) |
+| **Milestone mục tiêu**              | **M3 (31/12/2026)** *(Đã đạt M2)*                                                                                                                                                        |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)                                                                  |
-| **Tiến độ Implementation Tasks**    | `23 / 33` (`T-101`..`T-118`, `T-201`..`T-205` hoàn thành)                                                                                                                                |
-| **Task tiếp theo (Next Unblocked)** | **`T-206`** — Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund` (`FR-016`, `FR-020`, `BR-018`, `BR-019`)                                                                             |
+| **Tiến độ Implementation Tasks**    | `27 / 33` (`T-101`..`T-118`, `T-201`..`T-209` hoàn thành)                                                                                                                                |
+| **Task tiếp theo (Next Unblocked)** | **`T-301`** — Kích hoạt `Green Points` (`US-14`) trong `OrdersModule` (`FR-016`, `FR-018`, `FR-019`, `BR-004`..`BR-007`)                                                                |
 | **Blockers / Open Decisions**       | Không có                                                                                                                                                                                 |
-| **Cập nhật lần cuối**               | `2026-12-16`                                                                                                                                                                             |
+| **Cập nhật lần cuối**               | `2026-12-19`                                                                                                                                                                             |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-19] — Hoàn thành Task T-209 (Unit Tests P2 + Integration Test `IT-04` & Nghiệm thu M2)
+
+- **Task đã xử lý:** `T-209` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `test/utils/e2e-test-app.helper.ts`: cập nhật `resetTestDatabase` để `TRUNCATE` đầy đủ 10 bảng Phase 1 + Phase 2 (`notifications`, `wishlists`, `reviews`, `order_items`, `orders`, `product_images`, `products`, `categories`, `refresh_tokens`, `users`).
+  - `test/phase2-e2e.e2e-spec.ts`: hoàn thiện toàn bộ `11` E2E test cases Phase 2 trên PostgreSQL thật, bao gồm `IT-04` (VNPay IPN lặp tuần tự & song song `00` -> `02`), giới hạn tối đa 2 đơn `VNPAY` `PENDING/UNPAID` (`409 TOO_MANY_PENDING_PAYMENTS`), thứ tự ưu tiên `RspCode` (`97 -> 01 -> 04 -> 00 -> 02`) JSON thô HTTP 200, Late IPN (`REFUND_PENDING`) & Admin `confirm-refund` (`REFUNDED`), `vnpay-return`, `Promise.all` 2 review tính `avgRating = 4.5` & resource isolation `404`, restock `0 -> 5` phát `BACK_IN_STOCK` vs hủy đơn `0 -> 2` không phát event (`BR-017`), và kiểm tra Swagger `/docs-json` đủ 11 paths Phase 2.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`24 passed, 24 total` suites; `872 passed, 872 total` tests; `98.52%` Stmts, `98.6%` Lines, `93.77%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Pass (`4 passed, 4 total` suites; `28 passed, 28 total` tests; `20.86 s`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Nghiệm thu Milestone `M2` đạt (`IT-04` pass, unit + E2E P1/P2 pass, coverage `98.6%` Lines). Sẵn sàng bắt đầu Phase 3 (`T-301` Kích hoạt `Green Points`).
+- **Bước kế tiếp:** Thực hiện **`T-301`** (Kích hoạt `Green Points` (`US-14`) trong `OrdersModule`).
+
+### [2026-12-19] — Hoàn thành Task T-208 (Implement `VnpayOrderExpiryJob` & CLI `vnpay:mock-ipn` — `US-07`)
+
+- **Task đã xử lý:** `T-208` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/jobs/vnpay-order-expiry.job.ts` & `src/modules/orders/orders.module.ts`: triển khai `VnpayOrderExpiryJob` (`@Cron('*/5 * * * *')`) truy vấn qua index `(payment_method, order_status, payment_status, payment_expires_at)` các đơn `VNPAY` `PENDING/UNPAID` quá `paymentExpiresAt + 5 phút`, dùng `OrderStateTransitionGuard` (`SYSTEM_CRON`, `EXPIRE_PAYMENT`), cập nhật nguyên tử `CANCELLED/EXPIRED` (`SYSTEM`, `PAYMENT_EXPIRED`, `affected === 1`), hoàn kho theo `productId ASC` không phát `product.restocked` (`BR-017`), và bọc `try/catch` fail-safe cho cả vòng quét lẫn từng đơn.
+  - `package.json` & `scripts/vnpay-mock-ipn.ts`: thêm script `vnpay:mock-ipn` và triển khai CLI đọc tham số `<orderId> [success|fail]`, truy vấn đơn `VNPAY` từ PostgreSQL, ký `HMAC-SHA512` (`GMT+7`) và gọi `GET /api/v1/payments/vnpay-ipn`.
+  - `src/modules/orders/jobs/vnpay-order-expiry.job.spec.ts`: hoàn thiện `9` unit tests cho metadata `@Cron`, query quá hạn + early return, atomic transition + hoàn kho theo `productId ASC`, không phát `product.restocked`, `affected !== 1`, guard `null` và fail-safe logging.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`24 passed, 24 total` suites; `872 passed, 872 total` tests; `98.52%` Stmts, `98.6%` Lines, `93.77%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `VnpayOrderExpiryJob` và CLI `vnpay:mock-ipn` đã sẵn sàng, mở khóa `T-209` (Unit Tests P2 + Integration Test `IT-04` & Nghiệm thu M2).
+- **Bước kế tiếp:** Thực hiện **`T-209`** (Viết Unit Tests P2 + Integration Test `IT-04` & Nghiệm thu M2 — `NFR-014`).
+
+### [2026-12-19] — Hoàn thành Task T-207 (Implement `PaymentsModule` — `vnpay-ipn` & `vnpay-return` — `US-07`)
+
+- **Task đã xử lý:** `T-207` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/payments/payments.constants.ts` & `dto/vnpay-response.dto.ts`: định nghĩa `VNPAY_SUCCESS_CODE`, `VNPAY_IPN_RESPONSES` (`00`, `01`, `02`, `04`, `97`, `99`) và `VnpayIpnResponseDto`, `VnpayReturnResponseDto` kèm Swagger decorators.
+  - `src/modules/payments/payments.service.ts`: triển khai `verifyVnpaySignature` (HMAC-SHA512 + `timingSafeEqual`, loại `vnp_SecureHash`/`vnp_SecureHashType`, chặn array params), `handleVnpayIpn` (đúng thứ tự 6 bước `BR-023`, `OrderStateTransitionGuard` #8/#9/#16, atomic `UPDATE` kiểm tra `affected === 1`, hoàn kho theo `productId ASC` không phát `product.restocked`, log `ERROR` khi IPN đến muộn chuyển `REFUND_PENDING`, `try/catch` trả `99`) và `handleVnpayReturn` (chỉ verify chữ ký + đọc trạng thái đơn, không sửa DB).
+  - `src/modules/payments/payments.controller.ts`, `payments.module.ts` & `src/app.module.ts`: expose `GET /api/v1/payments/vnpay-return` (`@Public()`) và `GET /api/v1/payments/vnpay-ipn` (`@Public()`, `@BypassEnvelope()`, `@HttpCode(200)`); đăng ký `PaymentsModule` trong `AppModule`.
+  - `src/modules/payments/payments.service.spec.ts`: hoàn thiện `22` unit tests cho `verifyVnpaySignature`, `handleVnpayIpn`, `handleVnpayReturn`, `PaymentsController` và bypass `TransformResponseInterceptor` / `AllExceptionsFilter`.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check <7 changed ts files>`: Pass (exit code `0`)
+  - `npx.cmd eslint <7 changed ts files>`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`23 passed, 23 total` suites; `863 passed, 863 total` tests; `98.53%` Stmts, `98.62%` Lines, `94.54%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `PaymentsModule` (`vnpay-ipn` & `vnpay-return`) đã sẵn sàng, mở khóa `T-208` (`VnpayOrderExpiryJob` & CLI `vnpay:mock-ipn`).
+- **Bước kế tiếp:** Thực hiện **`T-208`** (Implement `VnpayOrderExpiryJob` & CLI `vnpay:mock-ipn` — `FR-023`, `NFR-015`).
+
+### [2026-12-19] — Hoàn thành Task T-206 (Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund` — `US-07`, `US-17`)
+
+- **Task đã xử lý:** `T-206` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/utils/crypto.util.ts` & `src/common/utils/crypto.util.spec.ts`: triển khai `hmacSha512Hex(secret, data)` bằng `node:crypto` và bổ sung `7` unit tests table-driven (`sha256Hex`, `hmacSha512Hex`).
+  - `src/modules/orders/orders.constants.ts`, `dto/create-order.dto.ts`, `dto/order-response.dto.ts`: thêm hằng số `VNPAY_EXPIRE_MINUTES = 15`, `VNPAY_CANCEL_GRACE_MINUTES = 5`, `VNPAY_MAX_PENDING_ORDERS = 2`; mở rộng Swagger cho `paymentMethod` và thêm `paymentUrl?: string` trên `CreateOrderResponseDto`.
+  - `src/modules/orders/orders.service.ts`: mở khóa nhánh `VNPAY` trong `createCustomerOrder` (sau `SELECT ... FOR UPDATE` dòng `users`, đếm tối đa `2` đơn `VNPAY` `PENDING/UNPAID` trả `409 TOO_MANY_PENDING_PAYMENTS`, sinh `vnpTxnRef` 32 ký tự hex & `paymentExpiresAt = createdAt + 15 phút`, build `paymentUrl` ký `HMAC-SHA512` theo múi giờ `GMT+7` trả duy nhất 1 lần); triển khai `confirmRefundByAdmin` dùng `OrderStateTransitionGuard` (`CONFIRM_REFUND`) và atomic `UPDATE ... WHERE` (`affected === 1`) chuyển `CANCELLED/REFUND_PENDING -> CANCELLED/REFUNDED`.
+  - `src/modules/orders/orders.controller.ts` & `admin-orders.controller.ts`: truyền `@Ip() clientIp` ở `POST /orders` và thêm `PATCH /api/v1/admin/orders/:id/confirm-refund` (`@Roles(UserRole.ADMIN)`, `AppParseUUIDPipe`, Swagger đầy đủ).
+  - `src/modules/orders/orders.service.spec.ts`: hoàn thiện `19` unit tests mới cho luồng tạo đơn `VNPAY`, `confirmRefundByAdmin` và controller metadata.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`22 passed, 22 total` suites; `841 passed, 841 total` tests; `98.53%` Stmts, `98.63%` Lines, `95.32%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `OrdersModule` đã sẵn sàng cho `VNPAY` và `confirm-refund`, mở khóa `T-207` (`PaymentsModule`: `vnpay-ipn` & `vnpay-return`).
+- **Bước kế tiếp:** Thực hiện **`T-207`** (Implement `PaymentsModule` — `FR-021`, `FR-022`, `BR-023`, `BR-024`).
 
 ### [2026-12-16] — Hoàn thành Task T-205 (`NotificationsModule` & Event `product.restocked` — `US-11`)
 
