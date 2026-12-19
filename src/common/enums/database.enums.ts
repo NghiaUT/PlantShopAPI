@@ -1,8 +1,8 @@
 /**
- * Các Enum chuẩn cho Phase 1 (`docs/architecture/data-model.md` mục 3).
+ * Các Enum chuẩn cho Phase 1 & Phase 2 (`docs/architecture/data-model.md` mục 3).
  *
- * Lưu ý: 3 Enum của Phase 2 (`ReviewTag`, `ReviewStatus`, `NotificationType`)
- * sẽ được bổ sung khi triển khai Phase 2 (`T-201`).
+ * Bao gồm 13 Enum: 10 Enum Phase 1 (`InitPhase1Schema`) và 3 Enum Phase 2
+ * (`ReviewTag`, `ReviewStatus`, `NotificationType` — `T-201`, `AddPhase2Tables`).
  */
 
 export enum UserRole {
@@ -69,9 +69,27 @@ export enum CancelledBy {
   SYSTEM = 'SYSTEM',
 }
 
+export enum ReviewTag {
+  PACKAGING_SAFE = 'PACKAGING_SAFE',
+  HEALTHY_ROOTS = 'HEALTHY_ROOTS',
+  MATCHES_PHOTO = 'MATCHES_PHOTO',
+  FAST_DELIVERY = 'FAST_DELIVERY',
+}
+
+export enum ReviewStatus {
+  VISIBLE = 'VISIBLE',
+  HIDDEN = 'HIDDEN',
+}
+
+export enum NotificationType {
+  BACK_IN_STOCK = 'BACK_IN_STOCK',
+}
+
 /**
- * Tên kiểu ENUM trong PostgreSQL dùng chung giữa Migration (`InitPhase1Schema`)
+ * Tên kiểu ENUM trong PostgreSQL dùng chung giữa Migrations (`InitPhase1Schema`, `AddPhase2Tables`)
  * và các TypeORM Entity (`@Column({ type: 'enum', enum: ..., enumName: PG_ENUM_NAMES... })`).
+ *
+ * Lưu ý: `ReviewTag` lưu dưới dạng `jsonb` array trong `reviews.tags`, không tạo PostgreSQL ENUM type.
  */
 export const PG_ENUM_NAMES = {
   USER_ROLE: 'user_role_enum',
@@ -84,4 +102,6 @@ export const PG_ENUM_NAMES = {
   ORDER_STATUS: 'order_status_enum',
   PAYMENT_STATUS: 'payment_status_enum',
   CANCELLED_BY: 'cancelled_by_enum',
+  REVIEW_STATUS: 'review_status_enum',
+  NOTIFICATION_TYPE: 'notification_type_enum',
 } as const;

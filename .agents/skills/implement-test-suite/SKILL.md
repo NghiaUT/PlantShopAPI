@@ -6,14 +6,14 @@ description: >-
   PlantShop API repository according to docs/planning/test-plan.md and task
   specifications (for an explicit task T-xxx, module, file, or the "Task tiếp
   theo" on the progress.md dashboard). Writes tests strictly in test files
-  without modifying production code, runs only unit-test verification
-  (format/lint/build/test:cov), and NEVER executes e2e tests or Docker/PostgreSQL
-  commands.
+  without modifying production code, runs only targeted verification
+  (prettier/eslint/jest on touched test files, skipping build and full coverage),
+  and NEVER executes e2e tests or Docker/PostgreSQL commands.
 ---
 
 # Implement Test Suite (PlantShop API)
 
-Skill triển khai bộ test bám sát `docs/planning/test-plan.md`, `docs/planning/task.md` và bộ tài liệu nghiệp vụ/kiến trúc. Chạy một mạch từ đọc tài liệu -> thiết kế ma trận test case -> viết/hoàn thiện file test -> kiểm chứng unit test (`format`, `lint`, `build`, `test:cov`).
+Skill triển khai bộ test bám sát `docs/planning/test-plan.md`, `docs/planning/task.md` và bộ tài liệu nghiệp vụ/kiến trúc. Chạy một mạch từ đọc tài liệu -> thiết kế ma trận test case -> viết/hoàn thiện file test -> kiểm chứng nhanh trên đúng file test vừa sửa (`prettier`, `eslint`, targeted `jest`; cổng full `test:cov` chạy 1 lần chốt ở `validate-current-task`).
 
 > **Nguồn chuẩn (theo `AGENTS.md`):**
 > `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > mã nguồn hiện tại.
@@ -77,15 +77,18 @@ Skill triển khai bộ test bám sát `docs/planning/test-plan.md`, `docs/plann
    - Viết đầy đủ kịch bản Supertest + `Promise.all` (concurrency `IT-01`..`IT-04`, security/contract tests) sạch sẽ, compile & lint được với `test/jest-e2e.json`.
    - Tuyệt đối không chạy file này ở Bước 5.
 
-### Bước 5 — Kiểm chứng Unit Test, Compile & Lint (KHÔNG chạy E2E/Docker)
+### Bước 5 — Kiểm chứng nhanh trên file test thay đổi (KHÔNG chạy `build`, full `test:cov`, E2E/Docker)
 
-Chạy tuần tự các lệnh sau (trên Windows PowerShell dùng `npm.cmd`):
+Vì skill này **không sửa file production trong `src/`** (và `tsconfig.build.json` đã loại trừ `**/*spec.ts` và `test/`), **bỏ qua `npm.cmd run build`** và chỉ chạy các lệnh liên quan tới file test vừa tạo/sửa (Windows PowerShell dùng `npx.cmd`):
 
-1. `npm.cmd run format` (chỉ định dạng sạch code test vừa viết/sửa; xác nhận lại bằng `npm.cmd run format:check` nếu cần).
-2. `npm.cmd run lint` — Bắt buộc `0 errors, 0 warnings` (quét cả `src/**/*.ts` và `test/**/*.ts`, đảm bảo file `*.e2e-spec.ts` cũng sạch lint & type-check).
-3. `npm.cmd run build` — Bắt buộc exit code `0`.
-4. `npm.cmd run test:cov` — Chạy Unit Tests & kiểm tra coverage thực tế:
-   - Nếu có file `test/*.e2e-spec.ts` mới/sửa, có thể kiểm tra biên dịch TypeScript cho `test/` qua `npx.cmd tsc --noEmit` (KHÔNG chạy `test:e2e`).
+1. **Format & Lint (chỉ trên các file test vừa tạo/sửa):**
+   - `npx.cmd prettier --write <changed-test-files>`
+   - `npx.cmd eslint <changed-test-files>` — Bắt buộc `0 errors, 0 warnings` (quét cả `*.spec.ts` và `test/*.e2e-spec.ts` vừa sửa).
+2. **Type-check E2E (chỉ khi có tạo/sửa `test/**/*.ts`):**
+   - `npx.cmd tsc --noEmit` (vẫn tuyệt đối KHÔNG chạy `test:e2e`).
+3. **Unit Test nhắm mục tiêu (chỉ khi có tạo/sửa `src/**/*.spec.ts`):**
+   - `npx.cmd jest <target-spec-files>` (KHÔNG kèm `--coverage` để tối ưu tốc độ; đo coverage toàn repo `>= 70%` thực hiện ở `validate-current-task`).
+   - *(Bỏ qua nếu phiên này chỉ tạo/sửa `test/*.e2e-spec.ts`.)*
    - **Xử lý khi Unit Test fail:**
      - Nếu lỗi do setup/mock trong file test → tự sửa file test và chạy lại.
      - Nếu test viết đúng đặc tả (`PRD`/`FR`/`BR`/`test-plan.md`) nhưng fail vì **bug thật trong code production (`src/`)** → **KHÔNG sửa `src/` và KHÔNG làm yếu assertion của test**. Giữ nguyên test đúng đặc tả và ghi rõ lỗi `src/` (`file:line`, kỳ vọng theo docs vs thực tế) vào mục **Bug phát hiện trong `src/`** của báo cáo.
@@ -95,6 +98,6 @@ Chạy tuần tự các lệnh sau (trên Windows PowerShell dùng `npm.cmd`):
 Trình bày ngắn gọn, trung thực số liệu đã quan sát theo mẫu trong [references/test-patterns.md](./references/test-patterns.md) mục 7, bao gồm:
 1. Phạm vi & danh sách file test đã tạo/cập nhật.
 2. Tóm tắt các nhóm test case đã phủ (đối chiếu với `test-plan.md` & `Acceptance Criteria`).
-3. Kết quả thực tế từ `format:check`, `lint`, `build`, `test:cov` (tổng repo + % coverage riêng của module/file mục tiêu).
+3. Kết quả thực tế từ `prettier`, `eslint`, targeted `jest` (và `tsc --noEmit` nếu có E2E), ghi rõ `build` / full `test:cov` được bỏ qua để chạy chốt tại `validate-current-task`.
 4. **Bug phát hiện trong `src/`** (nếu có test fail do lệch đặc tả).
 5. **Lệnh chạy tay cho Integration/E2E Tests** (nếu có viết `test/*.e2e-spec.ts` — ghi rõ điều kiện cần PostgreSQL/Docker và lệnh `npm.cmd run test:e2e`, nhấn mạnh skill chưa tự chạy).

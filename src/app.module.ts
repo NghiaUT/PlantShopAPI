@@ -17,18 +17,22 @@ import { ProductsModule } from './modules/products/products.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { UsersModule } from './modules/users/users.module';
 import { OrdersModule } from './modules/orders/orders.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
+import { WishlistsModule } from './modules/wishlists/wishlists.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 
 /**
  * Root Module của PlantShop API.
  *
  * 1. Import `ConfigModule` từ `@nestjs/config` và `validateEnv` từ `./config/env.validation`.
  * 2. Đăng ký `ConfigModule.forRoot({ isGlobal: true, validate: validateEnv })` trong mảng `imports`.
- * Các module tiếp theo (`OrdersModule` ở T-114, ...) sẽ được import ở các task sau.
  *
  */
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    EventEmitterModule.forRoot(),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
     HealthModule,
@@ -38,6 +42,9 @@ import { OrdersModule } from './modules/orders/orders.module';
     UploadsModule,
     ProductsModule,
     OrdersModule,
+    ReviewsModule,
+    WishlistsModule,
+    NotificationsModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

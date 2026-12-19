@@ -7,12 +7,13 @@ import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
 import { OrderPricingService } from './services/order-pricing.service';
 import { OrderStateTransitionGuard } from './services/order-state-transition.guard';
+import { Review } from '../reviews/entities/review.entity';
 
 /**
- * Module quản lý đơn hàng (`T-113` Pure Services; `T-114` Customer COD; `T-115` Admin Orders).
+ * Module quản lý đơn hàng (`T-113` Pure Services; `T-114` Customer COD; `T-115` Admin Orders; `T-203` isReviewed).
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([Order, OrderItem])],
+  imports: [TypeOrmModule.forFeature([Order, OrderItem, Review])],
   controllers: [OrdersController, AdminOrdersController],
   providers: [OrdersService, OrderPricingService, OrderStateTransitionGuard],
   exports: [OrdersService, OrderPricingService, OrderStateTransitionGuard],

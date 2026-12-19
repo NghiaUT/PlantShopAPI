@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository, SelectQueryBuilder } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
@@ -42,12 +42,19 @@ import {
 } from './products.constants';
 import { PlantMatchScoringService } from './services/plant-match-scoring.service';
 import { createPaginationMeta } from '../../common/utils/create-pagination-meta.util';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  PRODUCT_RESTOCKED_EVENT,
+  ProductRestockedEvent,
+} from '../../common/events/product-restocked.event';
 
 /**
  * Service quản lý sản phẩm & tồn kho.
  */
 @Injectable()
 export class ProductsService {
+  private readonly logger = new Logger(ProductsService.name);
+
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
@@ -57,6 +64,7 @@ export class ProductsService {
     private readonly categoriesService: CategoriesService,
     private readonly uploadsService: UploadsService,
     private readonly plantMatchScoringService: PlantMatchScoringService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   /**
@@ -280,6 +288,7 @@ export class ProductsService {
       .execute();
     const rows = claimResult.raw as Array<{ id: string; stock: number }>;
     const updated = rows[0];
+
     if (!claimResult.affected || !updated) {
       if (!(await this.productRepository.findOne({ where: { id } }))) {
         throw new AppException({
@@ -295,7 +304,37 @@ export class ProductsService {
         });
       }
     }
-    // Ghi chú cho Phase 2 (`T-205`, `FR-028`, `BR-016`): sau khi transaction commit, nếu `oldStock === 0 && newStock > 0` và sản phẩm khả dụng sẽ phát sự kiện nội bộ `product.restocked` (chưa cài ở P1).
+    // Đên đây thì kho đã được thay đổi thành công
+    // Kiểm tra có phải phát sự kiện không
+    const oldStock = updated.stock - dto.delta;
+    if (oldStock === 0 && updated.stock > 0) {
+      try {
+        const product = await this.productRepository
+          .createQueryBuilder('product')
+          .innerJoin('product.category', 'category')
+          .where('product.id = :id', { id })
+          .andWhere('product.isActive = :isActive', { isActive: true })
+          .andWhere('category.isActive = :isActive', { isActive: true })
+          .select('product.name', 'name')
+          .getRawOne<{ name: string }>();
+
+        if (product) {
+          this.eventEmitter.emit(PRODUCT_RESTOCKED_EVENT, {
+            productId: updated.id,
+            productName: product.name,
+          } satisfies ProductRestockedEvent);
+          this.logger.log(`Phát sự kiện hoàn kho thành công #${updated.id}`);
+        }
+      } catch (error) {
+        // chỉ log không ném lỗi
+        this.logger.error(
+          `Gặp lỗi khi phát sự kiện hoàn cho sản phẩm #${updated.id}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+
+    // Ghi nhớ `BR-017`: tuyệt đối KHÔNG phát `product.restocked` từ các luồng hoàn kho do hủy đơn trong `OrdersService`.
     return { id: updated.id, stock: updated.stock };
   }
 

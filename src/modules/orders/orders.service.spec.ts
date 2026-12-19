@@ -5,6 +5,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
   getMetadataArgsStorage,
+  In,
   type DataSource,
   type EntityManager,
   type Repository,
@@ -21,6 +22,7 @@ import {
   PG_ENUM_NAMES,
   ProductSize,
   ProductType,
+  ReviewStatus,
   UserRole,
 } from '../../common/enums/database.enums';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -29,6 +31,7 @@ import { createGlobalValidationPipe } from '../../common/pipes/validation.pipe';
 import { bigintTransformer } from '../../common/transformers/bigint.transformer';
 import { type Category } from '../categories/entities/category.entity';
 import { Product } from '../products/entities/product.entity';
+import { type Review } from '../reviews/entities/review.entity';
 import { User } from '../users/entities/user.entity';
 import { AdminOrdersController } from './admin-orders.controller';
 import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
@@ -164,6 +167,9 @@ function createServiceHarness() {
     createQueryBuilder: jest.fn(),
     findOne: jest.fn(),
   };
+  const reviewRepository = {
+    find: jest.fn().mockResolvedValue([]),
+  };
   const dataSource = {
     transaction: jest.fn(),
   };
@@ -172,12 +178,20 @@ function createServiceHarness() {
 
   const service = new OrdersService(
     orderRepository as unknown as Repository<Order>,
+    reviewRepository as unknown as Repository<Review>,
     dataSource as unknown as DataSource,
     pricingService,
     transitionGuard,
   );
 
-  return { service, orderRepository, dataSource, pricingService, transitionGuard };
+  return {
+    service,
+    orderRepository,
+    reviewRepository,
+    dataSource,
+    pricingService,
+    transitionGuard,
+  };
 }
 
 function createOrderListQb(orders: Order[], total: number) {
@@ -1012,6 +1026,7 @@ describe('OrdersModule — Customer COD (T-114)', () => {
           size: ProductSize.LARGE,
           unitPrice: 200_000,
           quantity: 1,
+          isReviewed: false,
         },
       ]);
     });
@@ -2075,5 +2090,123 @@ describe('OrdersModule Admin (T-115)', () => {
       expect(mockService.findOneAdmin).toHaveBeenCalledWith(ORDER_ID);
       expect(mockService.updateStatusByAdmin).toHaveBeenCalledWith(ORDER_ID, updateDto);
     });
+  });
+});
+
+describe('OrdersService.findOneByCustomer - isReviewed (T-203)', () => {
+  it('nên trả isReviewed: false cho mọi phần tử items khi đơn hàng chưa có đánh giá nào (FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    const order = createMockOrder({
+      orderStatus: OrderStatus.DELIVERED,
+      items: [
+        createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A }),
+        createMockOrderItem({ id: ORDER_ITEM_ID_2, productId: PRODUCT_ID_B }),
+      ],
+    });
+    orderRepository.findOne.mockResolvedValue(order);
+    reviewRepository.find.mockResolvedValue([]);
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(reviewRepository.find).toHaveBeenCalledTimes(1);
+    expect(reviewRepository.find).toHaveBeenCalledWith({
+      select: {
+        orderItemId: true,
+      },
+      where: { orderItemId: In([ORDER_ITEM_ID_1, ORDER_ITEM_ID_2]) },
+    });
+    expect(result.items.map((item) => ({ id: item.id, isReviewed: item.isReviewed }))).toEqual([
+      { id: ORDER_ITEM_ID_1, isReviewed: false },
+      { id: ORDER_ITEM_ID_2, isReviewed: false },
+    ]);
+  });
+
+  it('nên trả đúng isReviewed: true cho item đã đánh giá và false cho item chưa đánh giá trong cùng đơn nhiều sản phẩm (FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    const order = createMockOrder({
+      orderStatus: OrderStatus.DELIVERED,
+      items: [
+        createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A }),
+        createMockOrderItem({ id: ORDER_ITEM_ID_2, productId: PRODUCT_ID_B }),
+      ],
+    });
+    orderRepository.findOne.mockResolvedValue(order);
+    reviewRepository.find.mockResolvedValue([
+      { orderItemId: ORDER_ITEM_ID_1, status: ReviewStatus.VISIBLE },
+    ]);
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(result.items.map((item) => ({ id: item.id, isReviewed: item.isReviewed }))).toEqual([
+      { id: ORDER_ITEM_ID_1, isReviewed: true },
+      { id: ORDER_ITEM_ID_2, isReviewed: false },
+    ]);
+  });
+
+  it('nên trả isReviewed: true ngay cả khi review của orderItem đang ở trạng thái HIDDEN vì UNIQUE(order_item_id) (BR-012, FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    const order = createMockOrder({
+      orderStatus: OrderStatus.DELIVERED,
+      items: [createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A })],
+    });
+    orderRepository.findOne.mockResolvedValue(order);
+    reviewRepository.find.mockImplementation((opts: { where?: Record<string, unknown> }) => {
+      if (opts?.where && 'status' in opts.where) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve([{ orderItemId: ORDER_ITEM_ID_1, status: ReviewStatus.HIDDEN }]);
+    });
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].isReviewed).toBe(true);
+  });
+
+  it('nên không truy vấn bảng reviews khi order.items rỗng và trả về items: [] (FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    orderRepository.findOne.mockResolvedValue(
+      createMockOrder({ orderStatus: OrderStatus.DELIVERED, items: [] }),
+    );
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(result.items).toEqual([]);
+    expect(reviewRepository.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    OrderStatus.PENDING,
+    OrderStatus.CONFIRMED,
+    OrderStatus.SHIPPING,
+    OrderStatus.CANCELLED,
+  ])(
+    'nên không truy vấn bảng reviews khi đơn ở trạng thái %s (chưa DELIVERED) và vẫn trả isReviewed: false (BR-012, FR-017)',
+    async (orderStatus) => {
+      const { service, orderRepository, reviewRepository } = createServiceHarness();
+      orderRepository.findOne.mockResolvedValue(
+        createMockOrder({
+          orderStatus,
+          items: [createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A })],
+        }),
+      );
+
+      const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+      expect(reviewRepository.find).not.toHaveBeenCalled();
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].isReviewed).toBe(false);
+    },
+  );
+
+  it('nên không gắn cờ isReviewed trên phản hồi của createCustomerOrder, cancelByCustomer, findOneAdmin, updateStatusByAdmin (FR-016, FR-018, FR-019)', () => {
+    const { service } = createServiceHarness();
+    const order = createMockOrder();
+
+    const detailDto = service.toOrderDetailDto(order);
+
+    expect(detailDto.items).toHaveLength(1);
+    expect('isReviewed' in detailDto.items[0]).toBe(false);
+    expect(detailDto.items[0].isReviewed).toBeUndefined();
   });
 });

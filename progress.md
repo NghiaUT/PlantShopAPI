@@ -7,19 +7,107 @@
 
 ## 1. Live Status Dashboard
 
-| Hạng mục                            | Trạng thái hiện tại                                                                                                     |
-| :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất 100% Phase 1 — Core MVP & Nghiệm thu M1; chuyển sang Stage 2.1: Reviews)   |
-| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
-| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `18 / 33` (`T-101`..`T-118` hoàn thành)                                                                                 |
-| **Task tiếp theo (Next Unblocked)** | **`T-201`** — Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`)                      |
-| **Blockers / Open Decisions**       | Không có                                                                                                                |
-| **Cập nhật lần cuối**               | `2026-12-16`                                                                                                            |
+| Hạng mục                            | Trạng thái hiện tại                                                                                                                                                                      |
+| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất Stage 2.3 với `T-205` `NotificationsModule` & `product.restocked`; tiếp theo Stage 2.4 với `T-206` `OrdersModule` VNPay & `confirm-refund`) |
+| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                                                                                      |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)                                                                  |
+| **Tiến độ Implementation Tasks**    | `23 / 33` (`T-101`..`T-118`, `T-201`..`T-205` hoàn thành)                                                                                                                                |
+| **Task tiếp theo (Next Unblocked)** | **`T-206`** — Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund` (`FR-016`, `FR-020`, `BR-018`, `BR-019`)                                                                             |
+| **Blockers / Open Decisions**       | Không có                                                                                                                                                                                 |
+| **Cập nhật lần cuối**               | `2026-12-16`                                                                                                                                                                             |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-16] — Hoàn thành Task T-205 (`NotificationsModule` & Event `product.restocked` — `US-11`)
+
+- **Task đã xử lý:** `T-205` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/event-emitter` (`^12.0.3`), đăng ký `EventEmitterModule.forRoot()` và `NotificationsModule` trong `src/app.module.ts`.
+  - `src/common/events/product-restocked.event.ts`: khai báo hằng số `PRODUCT_RESTOCKED_EVENT = 'product.restocked'` và kiểu payload `ProductRestockedEvent` dùng chung tách rời `ProductsModule` và `NotificationsModule`.
+  - `src/modules/notifications/`: tạo `notifications.constants.ts`, entity `Notification` (ánh xạ bảng `notifications`, `notification_type_enum`, `jsonb metadata`, `is_read`, FK `user_id ON DELETE CASCADE`), `NotificationResponseDto`/`NotificationMetadataDto`, `NotificationsService` (`findAllByUser` phân trang sắp `createdAt DESC, id DESC`; `markAsRead` cô lập `{ id, userId }` trả `404 NOT_FOUND` & idempotent; listener `@OnEvent(PRODUCT_RESTOCKED_EVENT, { async: true })` fail-safe `try/catch` truy vấn `wishlists` theo `productId`, giữ nguyên wishlist và bulk-insert `BACK_IN_STOCK` với `metadata = { productId }`), `NotificationsController` (`@Roles(UserRole.CUSTOMER)`, `AppParseUUIDPipe`, đầy đủ Swagger, không `ThrottlerGuard`) và `NotificationsModule`.
+  - `src/modules/products/products.service.ts`: tiêm `EventEmitter2` vào `ProductsService`, mở rộng `adjustStock` phát `product.restocked` **sau khi `UPDATE ... RETURNING` commit** khi `oldStock === 0 && newStock > 0` và sản phẩm khả dụng (`product.isActive && category.isActive`), bọc `try/catch` fail-safe kèm log stack lỗi; giữ nguyên `OrdersService` không phát sự kiện khi hủy đơn (`BR-017`).
+  - `src/modules/notifications/notifications.service.spec.ts` & `src/modules/products/products.service.spec.ts`: hoàn thiện `17` unit tests cho `NotificationsModule` và `8` unit tests cho nhánh phát/không phát/fail-safe `product.restocked` trong `ProductsService.adjustStock`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`21 passed, 21 total` suites; `813 passed, 813 total` tests; `98.59%` Stmts, `98.7%` Lines, `95.51%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Pass
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 2.3 (`T-204`..`T-205` — Wishlists & Notifications); chuyển sang Stage 2.4 (`T-206`..`T-209` — VNPay Sandbox, IPN, Return, Expiry Cron & CLI).
+- **Bước kế tiếp:** Thực hiện **`T-206`** (Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund`).
+
+### [2026-12-16] — Hoàn thành Task T-204 (`WishlistsModule` — `US-11`)
+
+- **Task đã xử lý:** `T-204` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/wishlists/`: tạo entity `Wishlist` (ánh xạ bảng `wishlists`, `uq_wishlists_user_product`, `idx_wishlists_product_id`, `ON DELETE CASCADE`), DTOs (`WishlistItemResponseDto` tái sử dụng `PublicProductListItemResponseDto` kèm `isAvailable`, `AddWishlistResponseDto`, `RemoveWishlistResponseDto`), `WishlistsService` (`findAllByUser` phân trang trả cả sản phẩm ẩn kèm `isAvailable` và không `addOrderBy image.sortOrder`, `add` kiểm tra sản phẩm khả dụng ném `400 PRODUCT_NOT_AVAILABLE` kèm `details: { productId }` + chèn atomic `.orIgnore()` idempotent, `remove` xóa cô lập theo `userId` idempotent), `WishlistsController` (`@Roles(UserRole.CUSTOMER)`, `@HttpCode(200)` trên `POST :productId`, `AppParseUUIDPipe`, đầy đủ Swagger, không gắn `ThrottlerGuard`) và `WishlistsModule` (import `ProductsModule`, export `WishlistsService`).
+  - `src/app.module.ts`: đăng ký `WishlistsModule`.
+  - `src/modules/wishlists/wishlists.service.spec.ts`: hoàn thiện `25` unit tests phủ Entity metadata, `WishlistsService` và `WishlistsController` (`wishlists.service.ts`, `wishlists.controller.ts`, `wishlist.entity.ts` đạt `100%` Stmts/Branch/Funcs/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`20 passed, 20 total` suites; `788 passed, 788 total` tests; `98.56%` Stmts, `98.68%` Lines, `95.68%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `WishlistsModule` đã sẵn sàng và mở khóa `T-205` (`NotificationsModule` & sự kiện `product.restocked` qua `@nestjs/event-emitter`).
+- **Bước kế tiếp:** Thực hiện **`T-205`** (Implement `NotificationsModule` & Event `product.restocked` — `US-11`).
+
+### [2026-12-16] — Hoàn thành Task T-203 (Cờ `isReviewed` trên `GET /orders/:id`)
+
+- **Task đã xử lý:** `T-203` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/dto/order-response.dto.ts`: bổ sung `@ApiPropertyOptional() isReviewed?: boolean` trên `OrderItemResponseDto` (`FR-017`).
+  - `src/modules/orders/orders.module.ts`: đăng ký `Review` vào `TypeOrmModule.forFeature([Order, OrderItem, Review])`.
+  - `src/modules/orders/orders.service.ts`: tiêm `@InjectRepository(Review)`, cập nhật `findOneByCustomer` truy vấn batch 1 lần theo `In(orderItemIds)` (xử lý an toàn `order.items ?? []`, tính cả review `HIDDEN` theo `UNIQUE(order_item_id)` của `BR-012`) và truyền `reviewedOrderItemIds?: ReadonlySet<string>` vào `toOrderDetailDto` / `toOrderItemDto` để chỉ `GET /api/v1/orders/:id` trả thêm `isReviewed: boolean`.
+  - `src/modules/orders/orders.service.spec.ts`: cập nhật `createServiceHarness()` với `reviewRepository` mock và hoàn thiện `5` unit tests cho `isReviewed` (`false` khi chưa đánh giá, `true`/`false` trộn lẫn, `true` khi `HIDDEN`, không query khi `items` rỗng, không gắn `isReviewed` ở các endpoint khác).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`19 passed, 19 total` suites; `763 passed, 763 total` tests; `98.56%` Stmts, `98.68%` Lines, `95.65%` Branch — đạt ngưỡng `>= 70%`; `orders.service.ts` đạt `100%` Stmts/Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 2.2 (`T-202`..`T-203`); chuyển sang Stage 2.3 (`T-204` `WishlistsModule` → `T-205` `NotificationsModule`).
+- **Bước kế tiếp:** Thực hiện **`T-204`** (Implement `WishlistsModule` — `US-11`).
+
+### [2026-12-16] — Hoàn thành Task T-202 (`ReviewsModule` — `US-13`, `US-18`)
+
+- **Task đã xử lý:** `T-202` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/reviews/`: tạo `reviews.constants.ts`, entity `Review` (ánh xạ bảng `reviews` với `UNIQUE(order_item_id)`, `jsonb tags`, `review_status_enum`), DTOs (`CreateReviewDto` chặn `productId`, `AdminReviewsQueryDto`, `UpdateReviewStatusDto`, `review-response.dto.ts`), `ReviewsService` (`findPublicByProduct` kiểm tra sản phẩm khả dụng & chỉ lộ `author.fullName`, `create` trong 1 transaction kiểm tra sở hữu `404 ORDER_ITEM_NOT_FOUND` + `DELIVERED` `409` + khóa `products` `FOR UPDATE` + bắt PG `23505` + tính lại `avgRating`/`ratingCount`, `findAllAdmin` lọc `status`/`productId`, `updateStatusByAdmin` idempotent + atomic `UPDATE ... RETURNING` alias camelCase), 3 controllers (`ProductReviewsController` `@Public()`, `ReviewsController` `@Roles(CUSTOMER)`, `AdminReviewsController` `@Roles(ADMIN)` đầy đủ Swagger, không gắn `ThrottlerGuard`) và `ReviewsModule`.
+  - `src/app.module.ts`: đăng ký `ReviewsModule`.
+  - `src/modules/reviews/reviews.service.spec.ts`: hoàn thiện `40` unit tests phủ Entity metadata, DTO validation (gồm mass assignment `productId`), toàn bộ nhánh nghiệp vụ/concurrency của `ReviewsService` và metadata/delegation của 3 controllers (`modules/reviews` đạt `100%` Stmts/Branch/Funcs/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`19 passed, 19 total` suites; `758 passed, 758 total` tests; `98.55%` Stmts, `98.68%` Lines, `95.61%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (kiểm thử E2E concurrency rating thực hiện ở `T-209`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất lõi `ReviewsModule` (`US-13`, `US-18`), mở khóa `T-203` (bổ sung cờ `isReviewed` trên `GET /orders/:id`).
+- **Bước kế tiếp:** Thực hiện **`T-203`** (Bổ sung cờ `isReviewed` trên `GET /orders/:id`).
+
+### [2026-12-16] — Hoàn thành Task T-201 (Migration P2 `AddPhase2Tables`)
+
+- **Task đã xử lý:** `T-201` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/enums/database.enums.ts`: bổ sung 3 Enum Phase 2 (`ReviewTag`, `ReviewStatus`, `NotificationType`) và 2 tên PostgreSQL ENUM (`PG_ENUM_NAMES.REVIEW_STATUS`, `PG_ENUM_NAMES.NOTIFICATION_TYPE`).
+  - `src/database/migrations/1797385200000-AddPhase2Tables.ts`: triển khai migration `AddPhase2Tables` tạo 2 PG ENUM types (`review_status_enum`, `notification_type_enum`), 3 bảng (`reviews` kèm `CHECK (rating 1..5)` & `UNIQUE(order_item_id)`, `wishlists` kèm `UNIQUE(user_id, product_id)`, `notifications`), 3 B-Tree indexes (`idx_reviews_product_status_created_at`, `idx_notifications_user_created_at`, `idx_wishlists_product_id`), gắn trigger `set_updated_at()` và `down()` giữ nguyên hàm `set_updated_at()`.
+  - `src/database/add-phase2-tables.migration.spec.ts`: hoàn thiện `12` unit tests phủ toàn bộ enum Phase 2, câu lệnh SQL `up()` và `down()` (đặt ngoài `src/database/migrations/` để tránh TypeORM glob load nhầm file spec).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`18 passed, 18 total` suites; `718 passed, 718 total` tests; `98.73%` Stmts, `98.89%` Lines, `95.39%` Branch)
+  - `npm.cmd run migration:run` trên PostgreSQL thật: Pass
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Đã có đủ schema 10 bảng (7 bảng P1 + 3 bảng P2) và 13 Enum chuẩn trong `database.enums.ts`; mở khóa `T-202` (`ReviewsModule`), `T-204` (`WishlistsModule`), `T-206` (`OrdersModule` VNPay).
+- **Bước kế tiếp:** Thực hiện **`T-202`** (Implement `ReviewsModule` — `US-13`, `US-18`).
 
 ### [2026-12-16] — Nghiệm thu cuối M1 (Docker Compose, E2E & Audit `T-108`..`T-118`)
 
