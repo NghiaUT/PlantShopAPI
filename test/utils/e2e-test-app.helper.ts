@@ -134,11 +134,11 @@ export async function createE2eTestApp(): Promise<E2eTestContext> {
 }
 
 /**
- * Dọn sạch dữ liệu 7 bảng Phase 1 giữa các test case để đảm bảo tính cô lập trên PostgreSQL thật.
+ * Dọn sạch dữ liệu 10 bảng Phase 1 + Phase 2 giữa các test case để đảm bảo tính cô lập trên PostgreSQL thật.
  */
 export async function resetTestDatabase(dataSource: DataSource): Promise<void> {
   await dataSource.query(
-    'TRUNCATE TABLE "order_items", "orders", "product_images", "products", "categories", "refresh_tokens", "users" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "notifications", "wishlists", "reviews", "order_items", "orders", "product_images", "products", "categories", "refresh_tokens", "users" RESTART IDENTITY CASCADE',
   );
 }
 
