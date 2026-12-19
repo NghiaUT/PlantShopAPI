@@ -23,7 +23,8 @@
     "migration:revert": "typeorm migration:revert -d dist/database/data-source.js",
     "migration:show": "typeorm migration:show -d dist/database/data-source.js",
     "seed": "node dist/database/seeds/seed.js",
-    "dev:sample-data": "ts-node -r tsconfig-paths/register scripts/dev-sample-data.ts"
+    "dev:sample-data": "ts-node -r tsconfig-paths/register scripts/dev-sample-data.ts",
+    "vnpay:mock-ipn": "ts-node -r tsconfig-paths/register scripts/vnpay-mock-ipn.ts"
   },
   "jest": {
     "moduleFileExtensions": [
