@@ -1,61 +1,61 @@
-# Checklist 6 góc quét (`validate-current-task`)
+# 6-Angle Scan Checklist (`validate-current-task`)
 
-Mỗi góc là một vòng quét. Chỉ áp dụng các mục liên quan tới task; mục không áp dụng thì bỏ qua (không ghi lỗi). Mức độ gợi ý trong ngoặc là mặc định, có thể nâng/hạ theo tác động thực tế (xem `severity-and-report.md`).
+Each angle is one scan round. Apply only items relevant to the task; skip inapplicable items (do not log findings for them). Suggested severities in parentheses are defaults and may be raised/lowered based on actual impact (see `severity-and-report.md`).
 
 ---
 
-## Vòng 1 — `AC`: Acceptance Criteria & API contract
+## Round 1 — `AC`: Acceptance Criteria & API Contract
 
-- Đối chiếu **từng gạch đầu dòng** Acceptance Criteria trong `docs/planning/task.md` với code: có cài đặt, đúng hành vi, đúng nhánh lỗi. AC không được đáp ứng → 🔴.
-- Endpoint khớp `api-specification.md`: method, path, global prefix `/api/v1`, HTTP status thành công (`200`/`201`), shape response trong envelope, phân trang (`page`, `limit`, `MAX_LIMIT=50`).
-- Công thức/quy tắc nghiệp vụ khớp `business-rules.md` (tiền, điểm, phí ship, slug, state machine 18 dòng...). Sai công thức → 🔴.
-- Không có tính năng **Out-of-Scope V1** lọt vào (danh sách trong `AGENTS.md` mục 4.5 / `implementation-plan.md` mục 4) → 🔴 nếu có.
-- Không làm hỏng hành vi của task trước đó (module bị task gọi/sửa).
+- Check **every bullet** of Acceptance Criteria in `docs/planning/task.md` against the code: implemented, correct behavior, correct error branches. Unmet AC → 🔴.
+- Endpoints match `api-specification.md`: HTTP method, path, `/api/v1` global prefix, success status (`200`/`201`), response shape inside envelope, pagination (`page`, `limit`, `MAX_LIMIT=50`).
+- Business formulas/rules match `business-rules.md` (pricing, points, shipping fee, slug, 18-row state machine...). Wrong formula → 🔴.
+- No **Out-of-Scope V1** features leaked in (list in `AGENTS.md` Section 4.5 / `implementation-plan.md` Section 4) → 🔴 if present.
+- Does not break behavior of prior tasks (modules called or modified by this task).
 
-## Vòng 2 — `SEC`: Security & phân quyền
+## Round 2 — `SEC`: Security & Authorization
 
-- Route đúng `@Public()` / `@Roles(...)` theo ma trận phân quyền `functional-requirements.md`; route Admin thiếu `@Roles(UserRole.ADMIN)` → 🔴.
-- Truy cập tài nguyên của user khác (order, orderItem, notification) phải trả **`404`**, không `403`, và query luôn lọc theo `userId` từ `@CurrentUser()` → 🔴 nếu lộ dữ liệu.
-- Không lộ `passwordHash`, `emailVerifyTokenHash`, token thô trong response/log; response luôn qua DTO whitelist → 🔴.
-- Mass assignment: DTO không cho client gửi `role`, `stock`, `greenPoints`, `orderStatus`, `paymentStatus`... trái spec → 🔴.
-- Upload: kiểm tra magic bytes, giới hạn 5MB, tên file UUID, chống path traversal trong `imageKeys` → 🔴.
-- Secret/credential hard-code, so sánh chữ ký không an toàn (VNPay HMAC) → 🔴.
-- `GET /api/v1/payments/vnpay-ipn` là route duy nhất được bypass envelope/filter.
+- Routes have exact `@Public()` / `@Roles(...)` per `functional-requirements.md` RBAC matrix; Admin route missing `@Roles(UserRole.ADMIN)` → 🔴.
+- Accessing another user's resource (order, orderItem, notification) must return **`404`**, not `403`, and queries always filter by `userId` from `@CurrentUser()` → 🔴 if data leaks.
+- Never expose `passwordHash`, `emailVerifyTokenHash`, or raw tokens in responses/logs; responses always go through DTO whitelisting → 🔴.
+- Mass assignment: DTOs must prevent clients from submitting `role`, `stock`, `greenPoints`, `orderStatus`, `paymentStatus`, etc. against spec → 🔴.
+- Uploads: magic-bytes check, 5MB limit, UUID filename, path-traversal protection on `imageKeys` → 🔴.
+- Hardcoded secrets/credentials or unsafe signature comparison (VNPay HMAC) → 🔴.
+- `GET /api/v1/payments/vnpay-ipn` is the only route allowed to bypass the envelope/filter.
 
-## Vòng 3 — `CONC`: Concurrency & transaction
+## Round 3 — `CONC`: Concurrency & Transactions
 
-- `POST /orders`: `SELECT ... FOR UPDATE` dòng `users`, sort `items` theo `productId ASC`, trừ kho atomic `UPDATE products ... RETURNING` trong cùng transaction → 🔴 nếu thiếu.
-- `PATCH /admin/products/:id/stock`: atomic `stock + delta >= 0` (không đọc-rồi-ghi) → 🔴.
-- Chuyển trạng thái đơn / IPN / Cron: hoàn kho/điểm hoặc cộng điểm **chỉ khi** `affected === 1` → 🔴.
-- Review rating recalc: `FOR UPDATE` dòng `products` trong cùng transaction.
-- Event `product.restocked` chỉ phát **sau commit**, khi `oldStock === 0 && newStock > 0` và sản phẩm khả dụng; listener `try/catch` fail-safe; không phát khi hủy đơn.
-- Transaction: dùng đúng `EntityManager` của transaction (không lẫn repository ngoài transaction), rollback khi lỗi, không giữ lock khi gọi I/O ngoài.
-- Check-then-insert dựa vào unique constraint + bắt PG `23505` thay vì chỉ kiểm tra trước (🟠 nếu chỉ kiểm tra trước).
-- Cron job bọc `try/catch`, idempotent.
+- `POST /orders`: `SELECT ... FOR UPDATE` on `users` row, sort `items` by `productId ASC`, atomic stock deduction `UPDATE products ... RETURNING` in the same transaction → 🔴 if missing.
+- `PATCH /admin/products/:id/stock`: atomic `stock + delta >= 0` (never read-then-write) → 🔴.
+- Order state transitions / IPN / Cron: restore stock/points or award points **only when** `affected === 1` → 🔴.
+- Review rating recalc: `FOR UPDATE` on `products` row within the same transaction.
+- Event `product.restocked` emitted **only after commit**, when `oldStock === 0 && newStock > 0` and product is available; listener uses fail-safe `try/catch`; never emitted on order cancellation.
+- Transaction discipline: use the transaction's `EntityManager` consistently (do not mix non-transactional repositories), roll back on error, never hold DB locks across external I/O.
+- Check-then-insert relies on unique constraint + catching PG `23505` instead of pre-checking only (🟠 if pre-check only).
+- Cron jobs wrapped in `try/catch` and idempotent.
 
-## Vòng 4 — `VAL`: Validation/DTO & error codes
+## Round 4 — `VAL`: Validation/DTO & Error Codes
 
-- `ValidationPipe` global (`whitelist`, `forbidNonWhitelisted`, `transform`) không bị override sai; route param UUID dùng `ParseUUIDPipe`.
-- Query boolean dùng `@TransformBoolean()`, **không** `@Type(() => Boolean)` → 🔴 (vi phạm Hard Guardrail).
-- Ràng buộc DTO khớp spec: độ dài, min/max (`price` 1.000–50.000.000, qty 1–99, 1–20 dòng, 1–10 `imageKeys`), regex, enum, `@IsOptional` đúng chỗ, `PATCH` chặn `null` vào trường bắt buộc.
-- Lỗi nghiệp vụ ném `AppException` với `ERROR_CODES.*` có trong `src/common/constants/error-codes.ts` và khớp bảng 8 `business-rules.md`; sai mã lỗi/HTTP status → 🟠 (🔴 nếu làm sai luồng client bắt buộc theo AC).
-- Không dùng `any`; public method của Service có explicit return type (🟡).
-- Swagger: `@ApiTags`, `@ApiBearerAuth`, `@ApiOperation`, `@ApiProperty`/`@ApiPropertyOptional`, response type (🟡).
+- Global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`) is not improperly overridden; UUID route params use `ParseUUIDPipe`.
+- Query booleans use `@TransformBoolean()`, **never** `@Type(() => Boolean)` → 🔴 (Hard Guardrail violation).
+- DTO constraints match spec: lengths, min/max (`price` 1,000–50,000,000, qty 1–99, 1–20 items, 1–10 `imageKeys`), regex, enums, `@IsOptional` in the right places, `PATCH` rejects `null` on required fields.
+- Business errors throw `AppException` using `ERROR_CODES.*` from `src/common/constants/error-codes.ts` matching Table 8 of `business-rules.md`; wrong error code/HTTP status → 🟠 (🔴 if it breaks a required AC client flow).
+- No `any`; public Service methods declare explicit return types (🟡).
+- Swagger: `@ApiTags`, `@ApiBearerAuth`, `@ApiOperation`, `@ApiProperty`/`@ApiPropertyOptional`, response types (🟡).
 
-## Vòng 5 — `DATA`: Data model / entity vs migration
+## Round 5 — `DATA`: Data Model / Entity vs Migration
 
-- Entity khớp migration và `data-model.md`: tên bảng, kiểu cột, `nullable`, `default`, `length`, `unique`, enum (`PG_ENUM_NAMES`), quan hệ & `ON DELETE` → lệch gây lỗi runtime → 🔴.
-- `id` `uuid`, `created_at`/`updated_at` `timestamptz`; tiền đơn giá `integer`, tổng tiền `bigint` + `BigintTransformer`; không `float`/`decimal` cho tiền → 🔴.
-- `select: false` cho `passwordHash`, `emailVerifyTokenHash` → 🔴 nếu thiếu.
-- `synchronize: false`; thay đổi schema phải có migration (không sửa migration đã chạy nếu không được duyệt) → 🔴.
-- Entity mới được đăng ký (`TypeOrmModule.forFeature`) và module được import vào `AppModule`.
-- Index cần thiết theo `data-model.md` cho truy vấn của task (🟠 nếu thiếu).
+- Entities match migrations and `data-model.md`: table name, column types, `nullable`, `default`, `length`, `unique`, enums (`PG_ENUM_NAMES`), relations & `ON DELETE` → mismatch causing runtime errors → 🔴.
+- `id` `uuid`, `created_at`/`updated_at` `timestamptz`; unit price `integer`, order totals `bigint` + `BigintTransformer`; never `float`/`decimal` for money → 🔴.
+- `select: false` on `passwordHash`, `emailVerifyTokenHash` → 🔴 if missing.
+- `synchronize: false`; schema changes must go through migrations (do not edit already-run migrations without approval) → 🔴.
+- New entities registered (`TypeOrmModule.forFeature`) and module imported in `AppModule`.
+- Required indexes per `data-model.md` for the task's queries (🟠 if missing).
 
-## Vòng 6 — `TEST`: Tests & coverage
+## Round 6 — `TEST`: Tests & Coverage
 
-- Spec của task tồn tại, không còn `it.todo`/`it.skip`/`describe.skip`/`fit` cho task.
-- Test phủ các nhánh AC quan trọng: happy path, từng mã lỗi trong AC, nhánh phân quyền, nhánh concurrency (`affected === 0`). Thiếu test cho nhánh quan trọng → 🟠.
-- Pure services (`PlantMatchScoringService`, `OrderPricingService`, `OrderStateTransitionGuard`) không inject `Repository`/`DataSource` và có test table-driven → 🔴 nếu inject DB.
-- Assertion có ý nghĩa (không chỉ `toBeDefined()`); mock không che mất logic cần kiểm chứng (🟡/🟠).
-- Coverage tổng `lines`/`statements` ≥ 70% từ output `test:cov` thật; không loại file nghiệp vụ khỏi `collectCoverageFrom` → 🔴.
-- Integration test `IT-xx` theo `test-plan.md` nếu AC của task yêu cầu.
+- Task specs exist, with zero `it.todo`/`it.skip`/`describe.skip`/`fit` remaining for the task.
+- Tests cover key AC branches: happy paths, every error code in AC, auth branches, concurrency branches (`affected === 0`). Missing tests for key branches → 🟠.
+- Pure services (`PlantMatchScoringService`, `OrderPricingService`, `OrderStateTransitionGuard`) do not inject `Repository`/`DataSource` and have table-driven tests → 🔴 if DB is injected.
+- Meaningful assertions (not just `toBeDefined()`); mocks do not mask logic that needs verification (🟡/🟠).
+- Total coverage `lines`/`statements` ≥ 70% from actual `test:cov` output; no business files excluded from `collectCoverageFrom` → 🔴.
+- Integration test `IT-xx` per `test-plan.md` if required by the task's AC.

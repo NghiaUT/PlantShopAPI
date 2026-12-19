@@ -1,142 +1,142 @@
 # Progressive Context Discovery (`scaffold-next-task`)
 
-> **Nguyên tắc cốt lõi:** Tối ưu context không phải là đọc ít nhất có thể, mà là **đọc ít nhất nhưng vẫn đủ để ra quyết định chính xác**. Không mở toàn bộ file `docs/` theo mặc định; chỉ truy xuất đúng section/khoảng dòng cần thiết và mở rộng dần khi phát hiện thiếu thông tin.
+> **Core Principle:** Optimizing context does not mean reading as little as possible, but **reading the minimum needed to make accurate decisions**. Do not open full `docs/` files by default; retrieve only the necessary sections/line ranges and expand progressively when information is missing.
 
 ---
 
-## 1. Build Context Map (Nội bộ)
+## 1. Build Context Map (Internal)
 
-Từ dữ liệu đã lấy ở Bước 1 (`progress.md` Dashboard + dòng task trong `docs/planning/task.md`), lập **Context Map nội bộ** trong quá trình suy luận (không ghi file vào repo):
+From Step 1 data (`progress.md` Dashboard + the task row in `docs/planning/task.md`), build an **internal Context Map** in reasoning (do not write a file into the repo):
 
-- **Task ID & mục tiêu:** `T-xxx`, Phase (`P1`/`P2`/`P3`), phạm vi ngắn gọn.
-- **Module / domain bị ảnh hưởng:** module mới hay mở rộng module đã có.
+- **Task ID & goal:** `T-xxx`, Phase (`P1`/`P2`/`P3`), brief scope.
+- **Affected module / domain:** new module or extending an existing module.
 - **Direct Refs:** `FR-xxx`, `BR-xxx`, `NFR-xxx`, `ADR-xxx`, `US-xx`, `DM-x`.
-- **Acceptance Criteria:** từng yêu cầu cụ thể phải đáp ứng.
-- **Implicit Dependencies (dự đoán ban đầu):** entity, endpoint, `ERROR_CODES`, concurrency/transaction, module trong `Depends on`.
+- **Acceptance Criteria:** each specific requirement to satisfy.
+- **Implicit Dependencies (initial prediction):** entities, endpoints, `ERROR_CODES`, concurrency/transactions, modules in `Depends on`.
 
 ---
 
-## 2. Discover Relevant Sections (Tìm chính xác trước khi đọc)
+## 2. Discover Relevant Sections (Locate Before Reading)
 
-**Không** mở nguyên các file lớn trong `docs/` ngay từ đầu. Hãy tìm vị trí dòng trước rồi đọc đúng khoảng dòng (`StartLine`/`EndLine`):
+Do **not** open large `docs/` files in full upfront. Locate line numbers first, then read only the exact line range (`StartLine`/`EndLine`):
 
-- **Công cụ tìm kiếm ưu tiên trên repo này:**
-  - Dùng `git grep -n` (luôn có sẵn trên Windows/Linux/macOS) hoặc công cụ search nội bộ / PowerShell `Select-String`; chỉ dùng `rg` nếu môi trường đã cài.
-  - Ví dụ tra chính xác ID và heading trong `docs/`:
+- **Preferred search tools in this repo:**
+  - Use `git grep -n` (always available on Windows/Linux/macOS) or built-in search / PowerShell `Select-String`; use `rg` only if installed.
+  - Examples for looking up exact IDs and headings in `docs/`:
     ```powershell
     git grep -n -E "FR-015|BR-009|NFR-009|NFR-011" -- docs/
     git grep -n -C 5 "products" -- docs/architecture/data-model.md docs/architecture/api-specification.md
     ```
-  - Dùng `read_file` với `StartLine` / `EndLine` để mở đúng section chứa kết quả khớp.
-- **Loại trừ mặc định:**
-  - **Bỏ qua hoàn toàn** `docs/DRAFT.md` (bản nháp cũ).
-  - **Không** mở `docs/PRD.md` trừ khi phát hiện xung đột giữa các tài liệu (cần phân xử theo thứ tự ưu tiên của `AGENTS.md`).
+  - Use `read_file` with `StartLine` / `EndLine` to open only the section containing the match.
+- **Default exclusions:**
+  - **Completely skip** `docs/DRAFT.md` (outdated draft).
+  - Do **not** open `docs/PRD.md` unless a conflict between documents is found (to arbitrate per `AGENTS.md` priority order).
 
-**Thứ tự ưu tiên truy xuất:**
-1. Các `Refs` khai báo trực tiếp trong dòng task của `docs/planning/task.md`.
-2. `ERROR_CODES` nếu task có xử lý lỗi (ưu tiên đọc nhanh `src/common/constants/error-codes.ts` trước khi mở bảng lỗi ở `business-rules.md`).
-3. Entity, enum, constraint liên quan trong `docs/architecture/data-model.md` (và `src/common/enums/database.enums.ts`).
-4. API contract (route, HTTP code, DTO, Swagger, phân quyền) nếu task tạo/sửa endpoint.
-5. Architecture convention của module bị ảnh hưởng (layout, Pure Service, transaction/event/cron).
-6. `ADR` liên quan trực tiếp đến quyết định triển khai.
-7. Chiến lược test (`docs/planning/test-plan.md`) tương ứng với loại task (để sinh `it.todo(...)` sát spec).
-8. `docs/planning/implementation-plan.md` (chỉ phần Phase/Stage tương ứng & mục Out-of-Scope V1).
+**Retrieval Priority Order:**
+1. `Refs` declared directly in the task's row in `docs/planning/task.md`.
+2. `ERROR_CODES` if the task handles errors (prefer reading `src/common/constants/error-codes.ts` quickly before opening the error table in `business-rules.md`).
+3. Related entities, enums, and constraints in `docs/architecture/data-model.md` (and `src/common/enums/database.enums.ts`).
+4. API contract (routes, HTTP codes, DTOs, Swagger, authorization) if the task creates/modifies endpoints.
+5. Architecture conventions of the affected module (layout, Pure Service, transaction/event/cron).
+6. `ADR` items directly related to implementation decisions.
+7. Test strategy (`docs/planning/test-plan.md`) matching the task type (to generate spec-aligned `it.todo(...)`).
+8. `docs/planning/implementation-plan.md` (only the corresponding Phase/Stage & Out-of-Scope V1 section).
 
 ---
 
 ## 3. Conditional Documentation Loading
 
-Các tài liệu dưới đây là **nguồn có thể truy xuất khi thỏa điều kiện**, KHÔNG phải danh sách bắt buộc đọc hết:
+The documents below are **conditional retrieval sources**, NOT a mandatory reading list:
 
-| Tài liệu | Điều kiện truy xuất | Cách đọc gọn |
+| Document | Retrieval Condition | Compact Read Strategy |
 | :--- | :--- | :--- |
-| `docs/requirements/functional-requirements.md` | Task có `FR-xxx`, cần xác minh hành vi hoặc ma trận phân quyền | `git grep -n "FR-xxx"` rồi đọc đúng section |
-| `docs/requirements/business-rules.md` | Task có `BR-xxx`, công thức, state machine hoặc mã lỗi | `git grep -n "BR-xxx"` + mục 8 (Error Code Registry) nếu cần |
-| `docs/requirements/non-functional-requirements.md` | Task liên quan security, validation, upload, concurrency, cron | `git grep -n "NFR-xxx"` rồi đọc đúng section |
-| `docs/architecture/architecture.md` | Cần biết cấu trúc thư mục module, Pure Service, transaction/event/cron | Chỉ đọc mục liên quan (layout `src/`, mục transaction/event/cron) |
-| `docs/architecture/data-model.md` | Task đọc/ghi DB, tạo/sửa entity hoặc migration | `git grep -n` theo tên bảng/enum, đọc đúng khối định nghĩa |
-| `docs/architecture/api-specification.md` | Task tạo/sửa endpoint, DTO hoặc response contract | `git grep -n` theo prefix route (vd `/categories`, `/products`) |
-| `docs/architecture/technical-decisions.md` | Task có `ADR-xxx` hoặc liên quan thư viện/quyết định kiến trúc | `git grep -n "ADR-"` theo từ khóa / mã ADR |
-| `docs/planning/implementation-plan.md` | Cần xác nhận Stage/Phase hoặc ranh giới Out-of-Scope V1 | Chỉ đọc Stage của task & mục 4 (Out-of-Scope V1) |
-| `docs/planning/test-plan.md` | Cần lấy test case chuẩn để sinh `it.todo(...)` | Chỉ đọc mục khớp với module/Pure Service/IT của task |
+| `docs/requirements/functional-requirements.md` | Task has `FR-xxx`, needs behavior or RBAC matrix verification | `git grep -n "FR-xxx"` then read that section |
+| `docs/requirements/business-rules.md` | Task has `BR-xxx`, formulas, state machine, or error codes | `git grep -n "BR-xxx"` + Section 8 (Error Code Registry) if needed |
+| `docs/requirements/non-functional-requirements.md` | Task involves security, validation, upload, concurrency, cron | `git grep -n "NFR-xxx"` then read that section |
+| `docs/architecture/architecture.md` | Need module folder layout, Pure Service, transaction/event/cron | Read only the relevant section (`src/` layout, transaction/event/cron) |
+| `docs/architecture/data-model.md` | Task reads/writes DB, creates/edits entities or migrations | `git grep -n` by table/enum name, read only that definition block |
+| `docs/architecture/api-specification.md` | Task creates/edits endpoints, DTOs, or response contracts | `git grep -n` by route prefix (e.g., `/categories`, `/products`) |
+| `docs/architecture/technical-decisions.md` | Task has `ADR-xxx` or involves library/architecture choices | `git grep -n "ADR-"` by keyword / ADR ID |
+| `docs/planning/implementation-plan.md` | Need to confirm Stage/Phase or Out-of-Scope V1 boundaries | Read only the task's Stage & Section 4 (Out-of-Scope V1) |
+| `docs/planning/test-plan.md` | Need standard test cases to generate `it.todo(...)` | Read only the section matching the task's module/Pure Service/IT |
 
 ---
 
-## 4. Implicit Dependency Triggers (Chống bỏ sót phụ thuộc ngầm)
+## 4. Implicit Dependency Triggers (Prevent Missed Hidden Constraints)
 
-Không được chỉ đọc những gì xuất hiện trong cột `Refs` mà bỏ qua ràng buộc ngầm của hệ thống. Nếu task khớp điều kiện bên trái, **bắt buộc** truy xuất thêm nguồn tương ứng bên phải:
+Never read only what appears in the `Refs` column and miss system-wide constraints. If the task matches a condition on the left, you **must** retrieve the corresponding source on the right:
 
-| Dấu hiệu của Task | Nguồn ngầm bắt buộc kiểm tra (đọc đúng phần cần) |
+| Task Signal | Mandatory Implicit Source (Read Only Needed Part) |
 | :--- | :--- |
-| Có tạo/sửa endpoint hoặc xử lý lỗi nghiệp vụ | `src/common/constants/error-codes.ts` + section route tương ứng trong `api-specification.md` |
-| Có query boolean (`isActive`, `isPetFriendly`, ...) | `src/common/decorators/transform-boolean.decorator.ts` (nhắc dùng `@TransformBoolean()`, cấm `@Type(() => Boolean)`) |
-| Đụng tiền tệ / tổng đơn / đơn giá | `src/common/transformers/bigint.transformer.ts` + quy tắc VND (`integer` / `bigint`) |
-| Đụng tồn kho, đặt đơn, hủy đơn, IPN, refresh token, review rating, restock | Mục Concurrency / Transaction / Events trong `docs/architecture/architecture.md` và `NFR` tương ứng |
-| Có thao tác DB / Entity mới | `src/common/enums/database.enums.ts` + đoạn bảng tương ứng trong migration (`InitPhase1Schema` / `AddPhase2Tables`) |
-| Có `Depends on` trỏ tới module domain khác (vd `T-110` phụ thuộc `T-108`, `T-109`) | Chỉ đọc signature/export của service & entity ở module phụ thuộc (không đọc toàn bộ thân hàm hay spec cũ) |
-| Là Pure Domain Service (`T-112`, `T-113`) | Bỏ qua `data-model.md` & `src/app.module.ts` nếu không đổi wiring; ưu tiên `business-rules.md` + `test-plan.md` mục 2 |
-| Mở rộng sâu module/method có sẵn (`T-206`, `T-301`, `T-302`, `T-303`) | Đọc `*.module.ts`, phần `constructor` + thân method bị chạm, DTO hiện có, và dùng `git grep -n` trên `*.spec.ts` để xác định `createServiceHarness()` + các test đang assert nhánh chặn tạm P1/P2 |
+| Creates/edits endpoints or business errors | `src/common/constants/error-codes.ts` + matching route section in `api-specification.md` |
+| Has query booleans (`isActive`, `isPetFriendly`, ...) | `src/common/decorators/transform-boolean.decorator.ts` (enforce `@TransformBoolean()`, forbid `@Type(() => Boolean)`) |
+| Touches currency / order totals / unit prices | `src/common/transformers/bigint.transformer.ts` + VND rules (`integer` / `bigint`) |
+| Touches stock, order placement, cancellation, IPN, refresh token, review rating, restock | Concurrency / Transaction / Events section in `docs/architecture/architecture.md` and matching `NFR` |
+| Has DB operations / new Entity | `src/common/enums/database.enums.ts` + matching table block in migrations (`InitPhase1Schema` / `AddPhase2Tables`) |
+| Has `Depends on` pointing to another domain module (e.g., `T-110` depends on `T-108`, `T-109`) | Read only signatures/exports of services & entities in the dependency module (do not read full method bodies or old specs) |
+| Is a Pure Domain Service (`T-112`, `T-113`) | Skip `data-model.md` & `src/app.module.ts` if wiring is unchanged; prioritize `business-rules.md` + `test-plan.md` Section 2 |
+| Deep extension of existing module/method (`T-206`, `T-301`, `T-302`, `T-303`) | Read `*.module.ts`, `constructor` + touched method body, existing DTOs, and `git grep -n` on `*.spec.ts` to locate `createServiceHarness()` + tests asserting temporary P1/P2 guards |
 
 ---
 
 ## 5. Targeted Source Code Inspection
 
-Chỉ inspect các thành phần code liên quan trực tiếp đến task; **không** duyệt toàn bộ `src/`:
+Inspect only code components directly relevant to the task; do **not** browse all of `src/`:
 
-- `package.json`: chỉ kiểm tra `dependencies`/`devDependencies` (và `scripts` nếu task có CLI/cron/seed/migration).
-- `src/app.module.ts`: chỉ đọc khi cần nối dây module mới.
-- `src/common/`: chỉ đọc đúng file enum, constants, decorator, pipe, util mà task sẽ import.
-- Module mục tiêu: đọc các file hiện có (nếu mở rộng module cũ: kiểm tra `constructor`, `*.module.ts`, DTO liên quan và dùng `git grep -n` tìm `createServiceHarness` + các test chặn tạm P1/P2 trong `*.spec.ts` thay vì đọc nguyên file spec dài > 500 dòng); nếu tạo module mới, có thể xem lướt 1 module cùng kiểu (vd `users/`) chỉ khi cần đối chiếu convention chưa rõ.
+- `package.json`: check only `dependencies`/`devDependencies` (and `scripts` if the task has CLI/cron/seed/migration).
+- `src/app.module.ts`: read only when wiring a new module.
+- `src/common/`: read only the exact enums, constants, decorators, pipes, or utils the task will import.
+- Target module: read existing files (if extending an existing module: inspect `constructor`, `*.module.ts`, related DTOs, and use `git grep -n` to find `createServiceHarness` + temporary P1/P2 guard tests in `*.spec.ts` instead of reading > 500-line spec files in full); if creating a new module, you may skim one similar module (e.g., `users/`) only to verify unclear conventions.
 
 ---
 
 ## 6. Progressive Expansion
 
-Chỉ mở rộng context khi phát sinh một trong các điều kiện sau:
-- Không tìm thấy ID/section bằng từ khóa ban đầu.
-- Section vừa đọc dẫn chiếu tới `FR`/`BR`/`ADR` khác cần biết để thiết kế DTO/signature/TODO.
-- Phát hiện liên kết sang module khác trong codebase.
-- Có điểm vênh giữa tài liệu và mã nguồn hiện tại.
-- Chưa xác định rõ API contract, transaction boundary hoặc test expectation.
+Expand context only when one of these conditions occurs:
+- Initial keywords do not find the ID/section.
+- A read section references another `FR`/`BR`/`ADR` needed to design DTOs/signatures/TODOs.
+- A link to another module in the codebase is discovered.
+- A discrepancy appears between documentation and current source code.
+- API contract, transaction boundary, or test expectation is still unclear.
 
-Quy trình mở rộng:
-1. Nêu rõ đúng mẩu thông tin đang thiếu.
-2. Chọn nguồn duy nhất có khả năng chứa thông tin đó.
-3. Tìm và đọc đoạn nhỏ nhất có thể.
-4. Không đọc lại nội dung đã có trong context.
-
----
-
-## 7. Context Sufficiency Check (Cổng sang Bước 3)
-
-Trước khi chuyển sang Bước 3, tự kiểm tra đã nắm đủ 6 điểm sau (nếu điểm nào áp dụng cho task):
-
-- [ ] Hành vi nghiệp vụ & Acceptance Criteria cần triển khai.
-- [ ] Ràng buộc nghiệp vụ, concurrency/transaction và các `ERROR_CODES` liên quan.
-- [ ] Data contract (entity, cột, enum, constraint) và API contract (route, HTTP code, DTO, auth/roles).
-- [ ] Ranh giới kiến trúc (module wiring, Pure Service, Out-of-Scope V1).
-- [ ] Dependencies hiện có trong `package.json` & package còn thiếu (nếu có).
-- [ ] Kỳ vọng kiểm thử để viết `it.todo(...)` sát `test-plan.md`.
-
-Nếu thiếu bất kỳ mục quan trọng nào:
-- Quay lại mục 6 để truy xuất đúng nguồn còn thiếu.
-- Nếu không tìm thấy trong docs hoặc có xung đột giữa các tài liệu → **dừng lại hỏi người dùng**, tuyệt đối không tự suy đoán quy tắc nghiệp vụ.
+Expansion procedure:
+1. State the exact missing piece of information.
+2. Pick the single most likely source containing it.
+3. Search and read the smallest possible slice.
+4. Do not re-read content already in context.
 
 ---
 
-## 8. Ví dụ Context Map mẫu (Minh họa cho `T-110`)
+## 7. Context Sufficiency Check (Gate to Step 3)
 
-> **Lưu ý:** Chỉ là ví dụ minh họa cách lập Context Map nội bộ. Agent **bắt buộc** trích xuất `Refs`, `Depends on` và `Acceptance Criteria` thực tế từ `docs/planning/task.md`, không hardcode ví dụ này.
+Before moving to Step 3, verify you have sufficient knowledge across all 6 points (where applicable to the task):
 
-- **Direct Refs (từ `task.md`):** `FR-015`, `BR-009`, `NFR-009`, `NFR-011`.
-- **Conditional Docs (theo mục 3):**
-  - `data-model.md` (chỉ phần bảng `products`, `product_images` + enums liên quan).
-  - `api-specification.md` (chỉ nhóm endpoint Admin Products & Stock Delta).
-  - `architecture.md` (chỉ layout `src/modules/products/` & mục atomic stock update).
-  - `test-plan.md` (chỉ phần ma trận trường `productType` & stock).
-- **Implicit Dependencies (theo mục 4):**
+- [ ] Business behavior & Acceptance Criteria to implement.
+- [ ] Business constraints, concurrency/transactions, and related `ERROR_CODES`.
+- [ ] Data contract (entities, columns, enums, constraints) and API contract (routes, HTTP codes, DTOs, auth/roles).
+- [ ] Architectural boundaries (module wiring, Pure Service, Out-of-Scope V1).
+- [ ] Existing dependencies in `package.json` & missing packages (if any).
+- [ ] Test expectations to write `it.todo(...)` aligned with `test-plan.md`.
+
+If any critical item is missing:
+- Return to Section 6 to retrieve the missing source.
+- If not found in docs or a conflict exists between docs → **stop and ask the user**, never invent business rules.
+
+---
+
+## 8. Sample Context Map (Illustrated for `T-110`)
+
+> **Note:** This is only an illustrative example of building an internal Context Map. The agent **must** extract actual `Refs`, `Depends on`, and `Acceptance Criteria` from `docs/planning/task.md`, never hardcode this example.
+
+- **Direct Refs (from `task.md`):** `FR-015`, `BR-009`, `NFR-009`, `NFR-011`.
+- **Conditional Docs (per Section 3):**
+  - `data-model.md` (only `products`, `product_images` tables + related enums).
+  - `api-specification.md` (only Admin Products & Stock Delta endpoints).
+  - `architecture.md` (only `src/modules/products/` layout & atomic stock update section).
+  - `test-plan.md` (only `productType` field matrix & stock section).
+- **Implicit Dependencies (per Section 4):**
   - `src/common/constants/error-codes.ts` (`INVALID_IMAGE_KEY`, `STOCK_WOULD_BE_NEGATIVE`, ...).
   - `src/common/enums/database.enums.ts` (`ProductType`, `LightRequirement`, `SizeCategory`, ...).
-  - `src/common/utils/vietnamese-text.util.ts` (cho `search_text`).
-  - Export/entity của module phụ thuộc `T-108` (`categories`) & `T-109` (`uploads`).
-- **Targeted Code:** `package.json`, `src/app.module.ts`, `src/modules/products/` (nếu đã có).
+  - `src/common/utils/vietnamese-text.util.ts` (for `search_text`).
+  - Exports/entities of dependency modules `T-108` (`categories`) & `T-109` (`uploads`).
+- **Targeted Code:** `package.json`, `src/app.module.ts`, `src/modules/products/` (if present).

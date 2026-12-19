@@ -10,85 +10,87 @@ description: >-
 
 # Scaffold Next Task (PlantShop API)
 
-Skill điều phối lập kế hoạch và **scaffold một mạch** bộ khung thư mục/file có thể compile & lint được, kèm `// TODO(T-xxx)` dẫn chiếu chính xác tới `FR`/`BR`/`NFR`/`ADR` và `ERROR_CODES` để lập trình viên tự điền logic.
+Skill that orchestrates planning and **scaffolding in one pass** a folder/file skeleton that compiles and lints cleanly, complete with `// TODO(T-xxx)` comments referencing exact `FR`/`BR`/`NFR`/`ADR` rules and `ERROR_CODES` so the developer can fill in the logic.
 
-> **Nguyên tắc nguồn chuẩn (theo `AGENTS.md`):**
-> `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > mã nguồn hiện tại.
+> **Source of Truth (per `AGENTS.md`):**
+> `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > current source code.
 >
-> **Nguyên tắc nạp reference:** Chỉ mở file trong `references/` khi bước tương ứng được kích hoạt.
+> **Reference Loading Rule:** Only open files in `references/` when the corresponding step is triggered.
+>
+> **Output Language Rule:** Always reply to the user in the user's language (e.g., Vietnamese when the user writes in Vietnamese).
 
 ---
 
-## Quy trình thực hiện 6 bước
+## 6-Step Execution Workflow
 
-### Bước 1 — Xác định & Kiểm tra Task mục tiêu (Pre-flight)
+### Step 1 — Identify & Verify Target Task (Pre-flight)
 
-1. **Bắt buộc chỉ đọc phần đầu `progress.md` với `StartLine: 1, EndLine: 65`** (Live Status Dashboard + 1–2 Session Log mới nhất để nắm lưu ý/blocker) — **tuyệt đối không đọc toàn bộ `progress.md`** dù người dùng có chỉ định mã task hay không.
-   - Nếu người dùng chỉ định rõ mã task (ví dụ `T-109`), lấy mã task đó làm mục tiêu.
-   - Nếu không chỉ định, lấy task tại dòng `Task tiếp theo (Next Unblocked)` trong Dashboard.
-2. Đọc `docs/planning/task.md`, tìm đúng dòng của task mục tiêu để lấy: `Trạng thái`, `Depends on`, `Refs` và `Acceptance Criteria`.
-3. **Điều kiện dừng bắt buộc (Hard Stop):** Nếu gặp một trong các trường hợp sau, **dừng lại hỏi người dùng ngay**, tuyệt đối không tự suy đoán:
-   - Có ít nhất 1 task trong `Depends on` chưa đánh dấu `[x]`.
-   - Task mục tiêu đã được đánh dấu `[x]`.
-   - Phát hiện xung đột giữa các tài liệu ảnh hưởng đến logic nghiệp vụ hoặc hợp đồng API.
+1. **Must read ONLY the top of `progress.md` with `StartLine: 1, EndLine: 65`** (Live Status Dashboard + 1–2 latest Session Logs to catch notes/blockers) — **never read the entire `progress.md`** regardless of whether the user specified a task ID.
+   - If the user explicitly specifies a task ID (e.g., `T-109`), use that task ID as the target.
+   - Otherwise, take the task listed on the `Task tiếp theo (Next Unblocked)` row in the Dashboard.
+2. Read `docs/planning/task.md` and locate the target task's row to extract: `Trạng thái` (Status), `Depends on`, `Refs`, and `Acceptance Criteria`.
+3. **Mandatory Hard Stop Conditions:** If any of the following occurs, **stop and ask the user immediately** — never guess:
+   - At least one task in `Depends on` is not marked `[x]`.
+   - The target task is already marked `[x]`.
+   - A conflict between documents is detected that affects business logic or API contracts.
 
-### Bước 2 — Progressive Context Discovery
+### Step 2 — Progressive Context Discovery
 
-Đọc [references/context-discovery.md](./references/context-discovery.md) và thực hiện đúng quy trình truy xuất có điều kiện:
+Read [references/context-discovery.md](./references/context-discovery.md) and execute the conditional retrieval process:
 
-1. **Build Context Map** nội bộ từ dữ liệu Bước 1 (không ghi file vào repo).
-2. **Discover Relevant Sections:** Dùng `git grep -n` (hoặc công cụ search nội bộ / `Select-String`; chỉ dùng `rg` nếu máy có cài) + `read_file` theo `StartLine`/`EndLine` để chỉ mở đúng section liên quan. **Không** đọc toàn bộ 9 file trong `docs/` theo mặc định; bỏ qua `docs/DRAFT.md`, chỉ mở `docs/PRD.md` khi cần phân xử xung đột.
-3. **Conditional Documentation Loading & Implicit Dependency Triggers:** Truy xuất có điều kiện theo `Refs` kết hợp bảng dependency ngầm (`src/common/constants/error-codes.ts`, `src/common/enums/database.enums.ts`, concurrency/events khi đụng kho/đơn/review/restock, interface của module `Depends on`).
-4. **Targeted Source Code Inspection:** Chỉ đọc phần liên quan trong `package.json`, `src/app.module.ts` (khi cần wiring), các file cần dùng trong `src/common/`, và module mục tiêu.
-5. **Progressive Expansion & Context Sufficiency Check:** Chỉ mở rộng thêm khi thiếu thông tin cụ thể; xác nhận đủ context nghiệp vụ/API/data/architecture/test trước khi sang Bước 3 (nếu thiếu hoặc xung đột → dừng hỏi người dùng).
+1. **Build Context Map** internally from Step 1 data (do not write any file into the repo).
+2. **Discover Relevant Sections:** Use `git grep -n` (or built-in search / `Select-String`; use `rg` only if installed) + `read_file` with `StartLine`/`EndLine` to open only the relevant sections. Do **not** read all 9 files in `docs/` by default; skip `docs/DRAFT.md`, and open `docs/PRD.md` only when resolving a conflict.
+3. **Conditional Documentation Loading & Implicit Dependency Triggers:** Retrieve conditionally based on `Refs` combined with the implicit dependency table (`src/common/constants/error-codes.ts`, `src/common/enums/database.enums.ts`, concurrency/events when touching stock/orders/reviews/restock, and interfaces of `Depends on` modules).
+4. **Targeted Source Code Inspection:** Read only the relevant parts in `package.json`, `src/app.module.ts` (when wiring is needed), required files in `src/common/`, and the target module.
+5. **Progressive Expansion & Context Sufficiency Check:** Expand only when specific details are missing; confirm sufficient business/API/data/architecture/test context before moving to Step 3 (if missing or conflicting → stop and ask the user).
 
-### Bước 3 — Lập kế hoạch triển khai (không ghi file plan vào repo)
+### Step 3 — Formulate Implementation Plan (do not write plan files into the repo)
 
-Đọc [references/plan-and-todo-guide.md](./references/plan-and-todo-guide.md) để áp dụng đúng quy tắc lập kế hoạch và phân loại task.
+Read [references/plan-and-todo-guide.md](./references/plan-and-todo-guide.md) to apply planning and task-classification rules.
 
-1. Đối chiếu package cần dùng theo `Refs`/`ADR` với `package.json`: nếu thiếu thư viện ngoài, **chỉ ghi rõ lệnh `npm install ...` vào kế hoạch** — không tự chạy `npm install` hay sửa `package.json`/`package-lock.json`.
-2. Loại bỏ hoàn toàn mọi ý tưởng/endpoint thuộc **Out-of-Scope V1**.
-3. Lên danh sách cây thư mục/file sẽ tạo mới, file sẽ nối wiring tối thiểu và luồng thực thi theo từng lớp (`Entity` → `DTO` → `Pure Service / Helper` → `Service` → `Controller` → `Module` → `Spec`).
+1. Cross-check required packages from `Refs`/`ADR` against `package.json`: if external libraries are missing, **only list the `npm install ...` command in the plan** — do not run `npm install` or modify `package.json`/`package-lock.json`.
+2. Exclude all **Out-of-Scope V1** ideas/endpoints (Section 4 of `docs/planning/implementation-plan.md`).
+3. List the folder/file tree to create, minimal wiring files to update, and execution flow by layer (`Entity` → `DTO` → `Pure Service / Helper` → `Service` → `Controller` → `Module` → `Spec`).
 
-### Bước 4 — Scaffold một mạch (Compilable Skeleton + Guided `// TODO(T-xxx)`)
+### Step 4 — Scaffold in One Pass (Compilable Skeleton + Guided `// TODO(T-xxx)`)
 
-Đọc [references/scaffold-templates.md](./references/scaffold-templates.md) trước khi viết file để đảm bảo code skeleton tuân thủ `tsconfig.json` và `eslint.config.mjs`.
+Read [references/scaffold-templates.md](./references/scaffold-templates.md) before writing files to ensure code skeletons comply with `tsconfig.json` and `eslint.config.mjs`.
 
 1. **Compilable Skeleton + Guided TODOs:**
-   - Tạo thư mục/file theo `kebab-case` và cấu trúc `src/` trong `docs/architecture/architecture.md`.
-   - Khai báo đầy đủ khung `Module`, `Controller`, `Service`, `Entity`, `DTO`, `Job`, `Pure Service` với class/method signature, explicit return type, route/auth/Swagger decorators, `AppParseUUIDPipe`, cột TypeORM (`uuid`, `timestamptz`, `BigintTransformer`, `select: false` nếu nhạy cảm) và `@TransformBoolean()` cho query boolean (cấm `@Type(() => Boolean)`).
-   - Bên trong thân method chưa cài đặt: viết các bước `// TODO(T-xxx): ...` đánh số thứ tự, dẫn chiếu rõ `FR`/`BR`/`NFR`/`ADR`, `ERROR_CODES.*`, HTTP status code và ranh giới concurrency/transaction, kết thúc bằng `throw new Error('Not implemented');`.
-   - Tuân thủ ESLint/TypeScript cho stub: tham số chưa dùng đặt tiền tố `_`, **không** đặt `async` trên stub chỉ `throw`, cấm `any`, comment out import của package chưa cài kèm `// TODO(T-xxx)`.
-2. **File đã tồn tại & Mở rộng sâu module cũ (`T-206`, `T-301`, `T-302`, `T-303`...):**
-   - **Module mới:** import và đăng ký vào `src/app.module.ts` (wiring tối thiểu).
-   - **Mở rộng thân method đang chạy:** giữ nguyên 100% các nhánh nghiệp vụ đang pass, chỉ chèn inline `// TODO(T-xxx)` đúng điểm móc (hook); với nhánh mới tách biệt hoặc luồng riêng (vd `confirmRefund`, `VNPAY`, `loginWithGoogle`), tách thêm method/helper stub riêng với `throw new Error('Not implemented')`.
-   - **Constructor & `*.spec.ts` harness:** nếu dependency mới đã cài sẵn hoặc là service/repo nội bộ (`ConfigService`, `VnpayService`, `@InjectRepository(...)`), inject thẳng vào constructor + khai báo trong `*.module.ts` + cập nhật tối thiểu harness (`createServiceHarness()`) trong `*.spec.ts` hiện có bằng mock mặc định để `npm.cmd test` pass ngay. Nếu là package chưa cài (`google-auth-library`, `nodemailer`), giữ quy tắc comment out kèm `// TODO(T-xxx)`.
-   - **DTO & nhánh chặn tạm P1/P2:** cập nhật thẳng DTO mới và gỡ/thay thế nhánh chặn tạm P1/P2 bị task hiện tại mở khóa (vd `VNPAY`, `usedPoints`); **chỉ** chuyển sang `it.todo(...)` các unit test cũ đang assert trực tiếp nhánh chặn tạm đó (tuyệt đối không đụng hay làm yếu test của luồng nghiệp vụ đang chạy như COD, trừ kho, auth), và liệt kê minh bạch toàn bộ trong báo cáo Bước 6.
-3. **Unit test (`*.spec.ts`):** Tạo mới hoặc bổ sung block `describe(...)` với các `it.todo('...')` bám sát `Acceptance Criteria`, `BR` và `docs/planning/test-plan.md`.
+   - Create folders/files using `kebab-case` matching the `src/` layout in `docs/architecture/architecture.md`.
+   - Declare full `Module`, `Controller`, `Service`, `Entity`, `DTO`, `Job`, `Pure Service` skeletons with class/method signatures, explicit return types, route/auth/Swagger decorators, `AppParseUUIDPipe`, TypeORM columns (`uuid`, `timestamptz`, `BigintTransformer`, `select: false` if sensitive), and `@TransformBoolean()` for query booleans (never `@Type(() => Boolean)`).
+   - Inside unimplemented method bodies: write numbered `// TODO(T-xxx): ...` steps referencing exact `FR`/`BR`/`NFR`/`ADR`, `ERROR_CODES.*`, HTTP status codes, and concurrency/transaction boundaries, ending with `throw new Error('Not implemented');`.
+   - Obey ESLint/TypeScript rules for stubs: prefix unused parameters with `_`, do **not** put `async` on stubs that only `throw`, forbid `any`, and comment out imports of uninstalled packages with `// TODO(T-xxx)`.
+2. **Existing Files & Deep Extension of Existing Modules (`T-206`, `T-301`, `T-302`, `T-303`...):**
+   - **New module:** import and register it in `src/app.module.ts` (minimal wiring).
+   - **Extending an active method body:** keep 100% of passing legacy branches intact, inserting inline `// TODO(T-xxx)` comments only at hook points; for distinct new branches or flows (e.g., `confirmRefund`, `VNPAY`, `loginWithGoogle`), extract separate method/helper stubs with `throw new Error('Not implemented')`.
+   - **Constructor & `*.spec.ts` harness:** if a new dependency is already installed or is an internal service/repo (`ConfigService`, `VnpayService`, `@InjectRepository(...)`), inject it directly into the constructor + declare it in `*.module.ts` + minimally update the `createServiceHarness()` in existing `*.spec.ts` with default mocks so `npm.cmd test` passes immediately. If it is an uninstalled package (`google-auth-library`, `nodemailer`), keep it commented out with `// TODO(T-xxx)`.
+   - **DTO & temporary P1/P2 guard branches:** update the DTO directly and remove/replace temporary P1/P2 guard branches unlocked by the current task (e.g., `VNPAY`, `usedPoints`); convert **only** the old unit tests directly asserting those temporary guards into `it.todo(...)` (never touch or weaken tests for active flows such as COD, stock deduction, or auth), and list all of them transparently in the Step 6 report.
+3. **Unit Tests (`*.spec.ts`):** Create or add `describe(...)` blocks with `it.todo('...')` stubs aligned with `Acceptance Criteria`, `BR`, and `docs/planning/test-plan.md`.
 
-> **Cấm tuyệt đối (Hard Prohibitions):**
-> - Không đánh dấu `[x]` trong `docs/planning/task.md` và không sửa `progress.md`.
-> - Không lưu file plan tạm (`.md`) vào repository.
-> - Không sửa `package.json` / `package-lock.json`.
-> - Không chạy `git add` / `git commit` tự động (tuân thủ `.agents/rules/git-convention.md`).
+> **Hard Prohibitions:**
+> - Do not mark `[x]` in `docs/planning/task.md` and do not modify `progress.md`.
+> - Do not save temporary plan (`.md`) files into the repository.
+> - Do not modify `package.json` / `package-lock.json`.
+> - Do not run `git add` / `git commit` automatically (follow `.agents/rules/git-convention.md`).
 
-### Bước 5 — Kiểm chứng khung scaffold (Verify — Nhắm theo file thay đổi)
+### Step 5 — Verify Scaffold Skeleton (Targeted by Changed Files)
 
-Chỉ chạy các lệnh liên quan tới tập file vừa tạo/sửa ở Bước 4 (trên Windows PowerShell dùng `npm.cmd` / `npx.cmd` nếu bị chặn ExecutionPolicy):
+Run only commands relevant to the files created/modified in Step 4 (on Windows PowerShell use `npm.cmd` / `npx.cmd` if ExecutionPolicy blocks scripts):
 
-1. **Format & Lint (chỉ khi có tạo/sửa file `.ts`):**
+1. **Format & Lint (only when `.ts` files were created/modified):**
    - `npx.cmd prettier --write <changed-ts-files>`
-   - `npx.cmd eslint <changed-ts-files>` — Bắt buộc `0 errors, 0 warnings`.
-   - *(Bỏ qua nếu task chỉ tạo/sửa `docs/`, `*.md`, `docker-compose.yml`, `.env.example`.)*
-2. **Build (chỉ khi có tạo/sửa file non-spec trong `src/` hoặc `tsconfig*.json`):**
-   - `npm.cmd run build` — Bắt buộc exit code `0`.
-   - *(Bỏ qua nếu chỉ sửa `*.spec.ts`, `test/`, `scripts/`, `docs/` vì `tsconfig.build.json` loại trừ `**/*spec.ts`, `test`, `scripts`.)*
-3. **Unit Test (chỉ khi có tạo/sửa file trong `src/`):**
-   - `npx.cmd jest --findRelatedTests <changed-src-and-spec-files> --passWithNoTests` — Bắt buộc `0 failed` (test mới hiển thị dạng `todo`).
-   - *(Bỏ qua nếu chỉ sửa `test/`, `scripts/`, `docs/`, hoặc migration chưa có spec.)*
+   - `npx.cmd eslint <changed-ts-files>` — Must pass with `0 errors, 0 warnings`.
+   - *(Skip if the task only creates/modifies `docs/`, `*.md`, `docker-compose.yml`, `.env.example`.)*
+2. **Build (only when non-spec files in `src/` or `tsconfig*.json` were created/modified):**
+   - `npm.cmd run build` — Must exit with code `0`.
+   - *(Skip if only `*.spec.ts`, `test/`, `scripts/`, `docs/` were modified because `tsconfig.build.json` excludes `**/*spec.ts`, `test`, `scripts`.)*
+3. **Unit Test (only when files in `src/` were created/modified):**
+   - `npx.cmd jest --findRelatedTests <changed-src-and-spec-files> --passWithNoTests` — Must have `0 failed` (new tests appear as `todo`).
+   - *(Skip if only `test/`, `scripts/`, `docs/`, or migrations without specs were modified.)*
 
-> **Lưu ý:** Không chạy `npm run test:cov` hay full test suite ở bước scaffold (cổng coverage toàn repo chạy 1 lần chốt ở `validate-current-task`). Ghi rõ trong báo cáo Bước 6 lệnh nào chạy targeted trên file nào và lệnh nào được bỏ qua.
+> **Note:** Do not run `npm run test:cov` or the full test suite during scaffold (the repo-wide coverage gate runs once at `validate-current-task`). Explicitly state in the Step 6 report which commands ran on which files and which commands were skipped.
 
-### Bước 6 — Xuất Kế hoạch & Báo cáo bàn giao trong câu trả lời
+### Step 6 — Output Plan & Handoff Report in Response
 
-Xuất kết quả trực tiếp theo mẫu mục 4 của [references/plan-and-todo-guide.md](./references/plan-and-todo-guide.md), gồm: tóm tắt task & AC, 2–3 dòng **Context đã tra cứu** (các section/file thực sự đã đọc để đối chiếu), lệnh `npm install` nếu có, kế hoạch triển khai, danh sách file & bản đồ TODO, kết quả kiểm chứng và checklist hoàn thiện sau khi điền xong code.
+Output the result directly using the template in Section 4 of [references/plan-and-todo-guide.md](./references/plan-and-todo-guide.md), including: task & AC summary, 2–3 lines of **Context Inspected** (exact sections/files actually read), `npm install` command if any, implementation plan, file list & TODO map, verification results, and post-implementation completion checklist.
