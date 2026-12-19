@@ -22,12 +22,12 @@ import { OrdersService } from './orders.service';
 
 /**
  * Admin Controller quản lý đơn hàng (`GET /api/v1/admin/orders`, `GET /api/v1/admin/orders/:id`,
- * `PATCH /api/v1/admin/orders/:id/status`, `T-115`, `FR-019`, `BR-020`..`BR-022`).
+ * `PATCH /api/v1/admin/orders/:id/status`, `PATCH /api/v1/admin/orders/:id/confirm-refund`,
+ * `T-115`, `T-206`, `FR-019`, `FR-020`, `BR-020`..`BR-022`).
  *
  * Lưu ý:
  * - Bảo vệ bằng global `JwtAuthGuard` + `RolesGuard` với `@Roles(UserRole.ADMIN)` ở cấp class.
  * - TUYỆT ĐỐI KHÔNG gắn `ThrottlerGuard` để tránh gây nhiễu test concurrency (`IT-03`, `NFR-002`, `ADR-003`).
- * - Endpoint `PATCH /api/v1/admin/orders/:id/confirm-refund` thuộc Phase 2 (`T-206`).
  */
 @ApiTags('Admin Orders')
 @ApiBearerAuth()
@@ -83,5 +83,24 @@ export class AdminOrdersController {
     @Body() dto: UpdateOrderStatusDto,
   ): Promise<OrderDetailResponseDto> {
     return this.ordersService.updateStatusByAdmin(id, dto);
+  }
+
+  @Patch(':id/confirm-refund')
+  @ApiOperation({
+    summary:
+      'Xác nhận đã hoàn tiền thủ công cho đơn VNPAY (CANCELLED & REFUND_PENDING -> REFUNDED)',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', description: 'UUID đơn hàng' })
+  @ApiOkResponse({ type: OrderDetailResponseDto })
+  @ApiBadRequestResponse({ description: 'UUID không hợp lệ (VALIDATION_ERROR)' })
+  @ApiNotFoundResponse({ description: 'Không tìm thấy đơn hàng (NOT_FOUND)' })
+  @ApiConflictResponse({
+    description:
+      'Đơn không ở trạng thái CANCELLED & REFUND_PENDING hoặc không phải VNPAY (INVALID_ORDER_TRANSITION)',
+  })
+  @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
+  @ApiForbiddenResponse({ description: 'Chỉ ADMIN mới được phép truy cập (FORBIDDEN)' })
+  confirmRefund(@Param('id', AppParseUUIDPipe) id: string): Promise<OrderDetailResponseDto> {
+    return this.ordersService.confirmRefundByAdmin(id);
   }
 }

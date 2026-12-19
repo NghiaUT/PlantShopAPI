@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Ip, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -43,20 +43,26 @@ export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Tạo đơn hàng mới (Phase 1 hỗ trợ COD)' })
+  @ApiOperation({ summary: 'Tạo đơn hàng mới (hỗ trợ COD và VNPAY)' })
   @ApiCreatedResponse({ type: CreateOrderResponseDto })
   @ApiBadRequestResponse({
     description:
       'Dữ liệu không hợp lệ (VALIDATION_ERROR), trùng sản phẩm (DUPLICATE_ORDER_ITEM) hoặc sản phẩm không khả dụng (PRODUCT_NOT_AVAILABLE)',
   })
-  @ApiConflictResponse({ description: 'Không đủ tồn kho (INSUFFICIENT_STOCK)' })
+  @ApiConflictResponse({
+    description:
+      'Không đủ tồn kho (INSUFFICIENT_STOCK) hoặc vượt quá 2 đơn VNPAY đang chờ thanh toán (TOO_MANY_PENDING_PAYMENTS)',
+  })
   @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
   @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })
   create(
     @CurrentUser() currentUser: JwtUserPayload,
     @Body() dto: CreateOrderDto,
+    @Ip() clientIp?: string,
   ): Promise<CreateOrderResponseDto> {
-    return this.ordersService.createCustomerOrder(currentUser.sub, dto);
+    return clientIp !== undefined
+      ? this.ordersService.createCustomerOrder(currentUser.sub, dto, clientIp)
+      : this.ordersService.createCustomerOrder(currentUser.sub, dto);
   }
 
   @Get()

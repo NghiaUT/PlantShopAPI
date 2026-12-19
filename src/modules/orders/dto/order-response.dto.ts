@@ -111,8 +111,13 @@ export class OrderDetailResponseDto extends OrderListItemResponseDto {
 }
 
 /**
- * DTO phản hồi khi tạo đơn hàng mới (`POST /api/v1/orders`, `T-114`, `FR-016`).
- *
- * // TODO(T-206): Bổ sung `paymentUrl?: string` cho đơn VNPAY ở Phase 2 — chỉ trả duy nhất 1 lần.
+ * DTO phản hồi khi tạo đơn hàng mới (`POST /api/v1/orders`, `T-114`, `T-206`, `FR-016`, `BR-018`).
  */
-export class CreateOrderResponseDto extends OrderDetailResponseDto {}
+export class CreateOrderResponseDto extends OrderDetailResponseDto {
+  @ApiPropertyOptional({
+    type: String,
+    example: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?...',
+    description: 'URL thanh toán VNPay ký HMAC-SHA512 (chỉ trả duy nhất 1 lần khi tạo đơn VNPAY)',
+  })
+  paymentUrl?: string;
+}
