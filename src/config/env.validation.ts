@@ -101,21 +101,21 @@ export class EnvironmentVariables {
   UPLOAD_DIR: string;
 
   // Phase 2 - VNPAY Sandbox
-  @IsOptional()
   @IsString()
-  VNP_TMN_CODE?: string;
+  @IsNotEmpty()
+  VNP_TMN_CODE: string;
 
-  @IsOptional()
   @IsString()
-  VNP_HASH_SECRET?: string;
+  @IsNotEmpty()
+  VNP_HASH_SECRET: string;
 
-  @IsOptional()
   @IsString()
-  VNP_URL?: string;
+  @IsNotEmpty()
+  VNP_URL: string;
 
-  @IsOptional()
   @IsString()
-  VNP_RETURN_URL?: string;
+  @IsNotEmpty()
+  VNP_RETURN_URL: string;
 
   // Phase 3 - Google OAuth 2.0 & Mailpit SMTP
   @IsOptional()
