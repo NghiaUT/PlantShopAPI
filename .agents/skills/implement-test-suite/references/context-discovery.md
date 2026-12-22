@@ -1,72 +1,72 @@
 # Progressive Context Discovery (`implement-test-suite`)
 
-> **Nguyên tắc cốt lõi — Code-for-Scope, Spec-for-Oracle:** Khác với lúc scaffold (chưa có code), khi viết test thì code production đã tồn tại. Đọc **code trước để khoanh đúng phạm vi** (class, method, nhánh rẽ, dependency), sau đó dùng `git grep -n` đọc **đúng section spec làm chuẩn kỳ vọng (test oracle)** — tuyệt đối không tin mù quáng vào code nếu code lệch đặc tả.
+> **Core Principle — Code-for-Scope, Spec-for-Oracle:** Unlike scaffolding (before code exists), when writing tests the production code already exists. Read **code first to bound exact scope** (classes, methods, branches, dependencies), then use `git grep -n` to read the **exact spec sections as the test oracle** — never blindly trust code if it diverges from the spec.
 
 ---
 
-## 1. Quy tắc truy xuất chung
+## 1. General Retrieval Rules
 
-- **Không mở toàn bộ file `docs/` theo mặc định.** Dùng `git grep -n` (hoặc công cụ search nội bộ / PowerShell `Select-String`; chỉ dùng `rg` nếu máy có cài) rồi mở đúng khoảng dòng qua `read_file(StartLine, EndLine)`.
+- **Do not open full `docs/` files by default.** Use `git grep -n` (or built-in search / PowerShell `Select-String`; use `rg` only if installed), then open the exact line range via `read_file(StartLine, EndLine)`.
   ```powershell
   git grep -n -E "BR-008|FR-009|FR-010" -- docs/
   git grep -n -C 5 "vietnamese-text" -- docs/planning/test-plan.md
   ```
-- **Loại trừ mặc định:**
-  - Bỏ qua hoàn toàn `docs/DRAFT.md`.
-  - Chỉ mở `docs/PRD.md` khi phát hiện xung đột giữa các tài liệu cần phân xử theo thứ tự ưu tiên của `AGENTS.md`.
-- **Không đọc lặp** nội dung đã có trong context.
+- **Default exclusions:**
+  - Completely skip `docs/DRAFT.md`.
+  - Open `docs/PRD.md` only when resolving a conflict between documents per `AGENTS.md` priority order.
+- **Do not re-read** content already in context.
 
 ---
 
-## 2. Bước 2.1 — Inspect Code trước (Code-for-Scope)
+## 2. Step 2.1 — Inspect Code First (Code-for-Scope)
 
-Trước khi mở tài liệu `docs/`, đọc đúng các file thuộc phạm vi mục tiêu:
-1. Các file production cần test (entity, DTO, service, pure service, controller, job, util).
-2. File `*.spec.ts` / `test/*.e2e-spec.ts` hiện có (nếu có) để biết các `it.todo(...)` cần điền và test đang pass cần giữ nguyên.
-3. Từ code vừa đọc, lập **Context Map nội bộ** (không ghi file vào repo):
-   - Danh sách method public, nhánh `if`/`switch`, `AppException` / `ERROR_CODES`, transaction/lock/event, decorators (`@Public`, `@Roles`, `@TransformBoolean`, `ThrottlerGuard`).
-   - Cấp độ mục tiêu: **File lẻ** / **Pure Service** / **Module-Task có API** / **Integration-E2E**.
+Before opening `docs/`, read the files within the target scope:
+1. Production files under test (entity, DTO, service, pure service, controller, job, util).
+2. Existing `*.spec.ts` / `test/*.e2e-spec.ts` files (if any) to identify `it.todo(...)` items to fill and passing tests to preserve.
+3. From the code read, build an **internal Context Map** (do not write a file into the repo):
+   - List of public methods, `if`/`switch` branches, `AppException` / `ERROR_CODES`, transactions/locks/events, decorators (`@Public`, `@Roles`, `@TransformBoolean`, `ThrottlerGuard`).
+   - Target level: **Standalone file** / **Pure Service** / **API Module-Task** / **Integration-E2E**.
 
 ---
 
-## 3. Bước 2.2 — Truy xuất Spec theo Cấp độ Mục tiêu (Spec-for-Oracle)
+## 3. Step 2.2 — Retrieve Spec by Target Level (Spec-for-Oracle)
 
-Chỉ đọc đúng nguồn docs khớp với cấp độ mục tiêu để lấy **kỳ vọng chuẩn**:
+Read only the doc sources matching the target level to obtain the **authoritative oracle**:
 
-| Cấp độ mục tiêu | Nguồn Docs cần truy xuất có điều kiện | Bỏ qua mặc định |
+| Target Level | Conditional Doc Sources | Default Skips |
 | :--- | :--- | :--- |
-| **1. File util / decorator / pipe / guard lẻ** (vd `vietnamese-text.util.ts`) | `test-plan.md` (mục 2.4) + section `BR`/`NFR` nhắc tới util đó | `data-model.md`, `api-specification.md`, `implementation-plan.md`, `architecture.md` |
-| **2. Pure Domain Service** (`T-112`, `T-113`) | `test-plan.md` (mục 2.1–2.3) + section `BR` công thức / State Machine + `src/common/constants/error-codes.ts` | `data-model.md`, `api-specification.md`, `src/app.module.ts` |
-| **3. Module / Task có API** (`T-108`..`T-303`) | `test-plan.md` (mục liên quan) + `FR`/`BR`/`NFR` theo `Refs` + `error-codes.ts` + section route trong `api-specification.md` + `data-model.md` (chỉ khi test metadata entity/cột) | Các section ngoài module mục tiêu, `DRAFT.md`, `PRD.md` |
-| **4. Task Integration / E2E** (`T-118`, `T-209`, `T-304`, `IT-01`..`IT-04`) | `test-plan.md` (mục 3 & 4) + `api-specification.md` (contract endpoint) + `test/jest-e2e.json` + `src/main.ts` (global pipes/filters/interceptors) | Đọc trọn `src/` ngoài các endpoint tham gia kịch bản E2E |
+| **1. Standalone util / decorator / pipe / guard** (e.g., `vietnamese-text.util.ts`) | `test-plan.md` (Section 2.4) + `BR`/`NFR` sections referencing that util | `data-model.md`, `api-specification.md`, `implementation-plan.md`, `architecture.md` |
+| **2. Pure Domain Service** (`T-112`, `T-113`) | `test-plan.md` (Sections 2.1–2.3) + `BR` formula / State Machine sections + `src/common/constants/error-codes.ts` | `data-model.md`, `api-specification.md`, `src/app.module.ts` |
+| **3. API Module / Task** (`T-108`..`T-303`) | `test-plan.md` (relevant section) + `FR`/`BR`/`NFR` per `Refs` + `error-codes.ts` + route section in `api-specification.md` + `data-model.md` (only when testing entity/column metadata) | Sections outside the target module, `DRAFT.md`, `PRD.md` |
+| **4. Integration / E2E Task** (`T-118`, `T-209`, `T-304`, `IT-01`..`IT-04`) | `test-plan.md` (Sections 3 & 4) + `api-specification.md` (endpoint contracts) + `test/jest-e2e.json` + `src/main.ts` (global pipes/filters/interceptors) | Full `src/` outside endpoints participating in E2E scenarios |
 
 ---
 
-## 4. Implicit Dependency Triggers (Chống bỏ sót test case quan trọng)
+## 4. Implicit Dependency Triggers (Prevent Missed Critical Test Cases)
 
-Khi thấy dấu hiệu sau trong code hoặc `Acceptance Criteria`, **bắt buộc** tra thêm nguồn tương ứng để không bỏ sót test case:
+When these signals appear in code or `Acceptance Criteria`, you **must** check the corresponding source so no critical test case is missed:
 
-| Dấu hiệu | Nguồn & Test case bắt buộc đối chiếu |
+| Signal | Mandatory Source & Expected Test Cases |
 | :--- | :--- |
-| Có `AppException` / lỗi nghiệp vụ | `src/common/constants/error-codes.ts` + mục 8 `business-rules.md` (kiểm tra đủ `HttpStatus`, `errorCode`, `details`) |
-| Có query boolean trong DTO | `@TransformBoolean()` — test `'true'`, `'false'`, giá trị sai định dạng -> `validateSync` fail |
-| Có cột nhạy cảm (`passwordHash`, `emailVerifyTokenHash`) hoặc cột `unique`/enum | `data-model.md` — test metadata `select: false`, `unique`, `length` qua `getMetadataArgsStorage()` |
-| Có `DataSource.transaction` / `UPDATE ... RETURNING` / `affected` | `architecture.md` (mục Concurrency) — test cả nhánh `affected === 1`, `affected === 0`, và rollback khi lỗi giữa chừng |
-| Có `QueryFailedError` (`23505`, `23503`) | Test mapping lỗi PG sang `AppException` (`409`) và rethrow lỗi DB khác |
-| Truy cập tài nguyên thuộc user (`order`, `orderItem`, `notification`) | Test truy cập chéo user phải trả `404` (không phải `403`) |
-| Có event `product.restocked` hoặc Cron job | `architecture.md` (Events/Cron) — test phát event sau commit (`0 -> >0`), không phát khi hủy đơn, listener/cron `try-catch` fail-safe |
+| Has `AppException` / business errors | `src/common/constants/error-codes.ts` + Section 8 of `business-rules.md` (verify `HttpStatus`, `errorCode`, `details`) |
+| Has query boolean in DTO | `@TransformBoolean()` — test `'true'`, `'false'`, invalid values -> `validateSync` fails |
+| Has sensitive columns (`passwordHash`, `emailVerifyTokenHash`) or `unique`/enum columns | `data-model.md` — test metadata `select: false`, `unique`, `length` via `getMetadataArgsStorage()` |
+| Has `DataSource.transaction` / `UPDATE ... RETURNING` / `affected` | `architecture.md` (Concurrency section) — test `affected === 1`, `affected === 0`, and rollback on mid-transaction error |
+| Has `QueryFailedError` (`23505`, `23503`) | Test PG error mapping to `AppException` (`409`) and rethrowing other DB errors |
+| Accesses user-owned resources (`order`, `orderItem`, `notification`) | Test cross-user access returns `404` (not `403`) |
+| Has `product.restocked` event or Cron job | `architecture.md` (Events/Cron) — test post-commit emit (`0 -> >0`), no emit on order cancel, fail-safe `try-catch` listener/cron |
 
 ---
 
 ## 5. Progressive Expansion & Context Sufficiency Check
 
-Chỉ mở rộng sang section/file khác khi:
-- Một nhánh logic trong code không rõ quy tắc kỳ vọng nếu chỉ đọc code (phải đối chiếu `BR`/`FR` để tránh viết test khớp bug).
-- Section vừa đọc dẫn chiếu sang `BR`/`NFR`/`ADR` khác.
-- Phát hiện code đang lệch đặc tả (cần kiểm chứng chắc chắn nguồn chuẩn trước khi giữ nguyên test fail và báo bug `src/`).
+Expand to other sections/files only when:
+- A logic branch in code has unclear expected behavior from code alone (must verify against `BR`/`FR` to avoid writing tests that match a bug).
+- A read section references another `BR`/`NFR`/`ADR`.
+- Code appears to diverge from the spec (verify the authoritative source before keeping a failing test and reporting a `src/` bug).
 
-**Cổng kiểm tra trước Bước 3 (Context Sufficiency Check):**
-- [ ] Đã nắm toàn bộ method, nhánh lỗi và dependency cần mock của file production mục tiêu.
-- [ ] Đã đối chiếu kỳ vọng chuẩn (oracle) với `test-plan.md` và `FR`/`BR`/`API` liên quan.
-- [ ] Đã biết rõ phạm vi là Unit Test hay có kèm Integration/E2E (`test/*.e2e-spec.ts` — chỉ viết, không chạy).
-- [ ] Đã ghi nhận danh sách ngắn các section docs & file code đã tra cứu để đưa vào báo cáo Bước 6.
+**Gate before Step 3 (Context Sufficiency Check):**
+- [ ] Understood all methods, error branches, and dependencies to mock in target production files.
+- [ ] Cross-checked authoritative oracle against `test-plan.md` and related `FR`/`BR`/`API` specs.
+- [ ] Confirmed whether scope is Unit Tests only or includes Integration/E2E (`test/*.e2e-spec.ts` — write only, do not run).
+- [ ] Recorded the short list of inspected doc sections & code files for the Step 6 report.

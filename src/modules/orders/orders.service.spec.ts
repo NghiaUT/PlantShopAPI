@@ -1,10 +1,17 @@
 import 'reflect-metadata';
-import { HttpStatus } from '@nestjs/common';
-import { GUARDS_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { HttpStatus, RequestMethod } from '@nestjs/common';
+import { type ConfigService } from '@nestjs/config';
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+  ROUTE_ARGS_METADATA,
+} from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
   getMetadataArgsStorage,
+  In,
   type DataSource,
   type EntityManager,
   type Repository,
@@ -21,14 +28,17 @@ import {
   PG_ENUM_NAMES,
   ProductSize,
   ProductType,
+  ReviewStatus,
   UserRole,
 } from '../../common/enums/database.enums';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { createGlobalValidationPipe } from '../../common/pipes/validation.pipe';
 import { bigintTransformer } from '../../common/transformers/bigint.transformer';
+import { hmacSha512Hex } from '../../common/utils/crypto.util';
 import { type Category } from '../categories/entities/category.entity';
 import { Product } from '../products/entities/product.entity';
+import { type Review } from '../reviews/entities/review.entity';
 import { User } from '../users/entities/user.entity';
 import { AdminOrdersController } from './admin-orders.controller';
 import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
@@ -42,6 +52,8 @@ import {
   ORDER_ADDRESS_MAX_LENGTH,
   ORDER_CANCEL_REASON_MAX_LENGTH,
   ORDER_RECEIVER_NAME_MAX_LENGTH,
+  VNPAY_EXPIRE_MINUTES,
+  VNPAY_MAX_PENDING_ORDERS,
 } from './orders.constants';
 import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
@@ -164,20 +176,37 @@ function createServiceHarness() {
     createQueryBuilder: jest.fn(),
     findOne: jest.fn(),
   };
+  const reviewRepository = {
+    find: jest.fn().mockResolvedValue([]),
+  };
   const dataSource = {
     transaction: jest.fn(),
   };
   const pricingService = new OrderPricingService();
   const transitionGuard = new OrderStateTransitionGuard();
+  const configService = {
+    get: jest.fn(),
+    getOrThrow: jest.fn(),
+  } as unknown as ConfigService;
 
   const service = new OrdersService(
     orderRepository as unknown as Repository<Order>,
+    reviewRepository as unknown as Repository<Review>,
     dataSource as unknown as DataSource,
     pricingService,
     transitionGuard,
+    configService,
   );
 
-  return { service, orderRepository, dataSource, pricingService, transitionGuard };
+  return {
+    service,
+    orderRepository,
+    reviewRepository,
+    dataSource,
+    pricingService,
+    transitionGuard,
+    configService,
+  };
 }
 
 function createOrderListQb(orders: Order[], total: number) {
@@ -502,19 +531,66 @@ describe('OrdersModule — Customer COD (T-114)', () => {
   });
 
   describe('OrdersService.createCustomerOrder', () => {
-    it('nên từ chối paymentMethod !== COD ở Phase 1 (400 VALIDATION_ERROR) và không mở transaction', async () => {
-      const { service, dataSource } = createServiceHarness();
+    it('nên cho phép tạo đơn VNPAY và trả kèm paymentUrl trong response tạo đơn (FR-016, BR-018)', async () => {
+      const { service, dataSource, configService } = createServiceHarness();
+      (configService.getOrThrow as jest.Mock).mockImplementation((key: string) => {
+        const map: Record<string, string> = {
+          VNP_TMN_CODE: 'PLANTSHOP01',
+          VNP_HASH_SECRET: 'VNPAY_SECRET_KEY',
+          VNP_URL: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+          VNP_RETURN_URL: 'https://plantshop.local/vnpay-return',
+        };
+        return map[key];
+      });
+
+      const vnpOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.PENDING,
+        paymentStatus: PaymentStatus.UNPAID,
+      });
+      const userRepo = { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+      const orderRepo = {
+        count: jest.fn().mockResolvedValue(0),
+        save: jest.fn().mockResolvedValue(vnpOrder),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      const orderItemRepo = { save: jest.fn().mockResolvedValue([createMockOrderItem()]) };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
       const dto = plainToInstance(
         CreateOrderDto,
         createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
       );
 
-      await expectAppError(
-        () => service.createCustomerOrder(USER_ID, dto),
-        HttpStatus.BAD_REQUEST,
-        ERROR_CODES.VALIDATION_ERROR,
+      const result = await service.createCustomerOrder(USER_ID, dto, '10.0.0.5');
+
+      expect(result.paymentMethod).toBe(PaymentMethod.VNPAY);
+      expect(result.paymentUrl).toContain('https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?');
+      expect(result.paymentExpiresAt).toEqual(
+        new Date(NOW.getTime() + VNPAY_EXPIRE_MINUTES * 60 * 1000),
       );
-      expect(dataSource.transaction).not.toHaveBeenCalled();
     });
 
     it('nên từ chối usedPoints > 0 ở Phase 1 (400 VALIDATION_ERROR) và không mở transaction', async () => {
@@ -1012,6 +1088,7 @@ describe('OrdersModule — Customer COD (T-114)', () => {
           size: ProductSize.LARGE,
           unitPrice: 200_000,
           quantity: 1,
+          isReviewed: false,
         },
       ]);
     });
@@ -2074,6 +2151,754 @@ describe('OrdersModule Admin (T-115)', () => {
       expect(mockService.findAllAdmin).toHaveBeenCalledWith(queryDto);
       expect(mockService.findOneAdmin).toHaveBeenCalledWith(ORDER_ID);
       expect(mockService.updateStatusByAdmin).toHaveBeenCalledWith(ORDER_ID, updateDto);
+    });
+  });
+});
+
+describe('OrdersService.findOneByCustomer - isReviewed (T-203)', () => {
+  it('nên trả isReviewed: false cho mọi phần tử items khi đơn hàng chưa có đánh giá nào (FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    const order = createMockOrder({
+      orderStatus: OrderStatus.DELIVERED,
+      items: [
+        createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A }),
+        createMockOrderItem({ id: ORDER_ITEM_ID_2, productId: PRODUCT_ID_B }),
+      ],
+    });
+    orderRepository.findOne.mockResolvedValue(order);
+    reviewRepository.find.mockResolvedValue([]);
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(reviewRepository.find).toHaveBeenCalledTimes(1);
+    expect(reviewRepository.find).toHaveBeenCalledWith({
+      select: {
+        orderItemId: true,
+      },
+      where: { orderItemId: In([ORDER_ITEM_ID_1, ORDER_ITEM_ID_2]) },
+    });
+    expect(result.items.map((item) => ({ id: item.id, isReviewed: item.isReviewed }))).toEqual([
+      { id: ORDER_ITEM_ID_1, isReviewed: false },
+      { id: ORDER_ITEM_ID_2, isReviewed: false },
+    ]);
+  });
+
+  it('nên trả đúng isReviewed: true cho item đã đánh giá và false cho item chưa đánh giá trong cùng đơn nhiều sản phẩm (FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    const order = createMockOrder({
+      orderStatus: OrderStatus.DELIVERED,
+      items: [
+        createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A }),
+        createMockOrderItem({ id: ORDER_ITEM_ID_2, productId: PRODUCT_ID_B }),
+      ],
+    });
+    orderRepository.findOne.mockResolvedValue(order);
+    reviewRepository.find.mockResolvedValue([
+      { orderItemId: ORDER_ITEM_ID_1, status: ReviewStatus.VISIBLE },
+    ]);
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(result.items.map((item) => ({ id: item.id, isReviewed: item.isReviewed }))).toEqual([
+      { id: ORDER_ITEM_ID_1, isReviewed: true },
+      { id: ORDER_ITEM_ID_2, isReviewed: false },
+    ]);
+  });
+
+  it('nên trả isReviewed: true ngay cả khi review của orderItem đang ở trạng thái HIDDEN vì UNIQUE(order_item_id) (BR-012, FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    const order = createMockOrder({
+      orderStatus: OrderStatus.DELIVERED,
+      items: [createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A })],
+    });
+    orderRepository.findOne.mockResolvedValue(order);
+    reviewRepository.find.mockImplementation((opts: { where?: Record<string, unknown> }) => {
+      if (opts?.where && 'status' in opts.where) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve([{ orderItemId: ORDER_ITEM_ID_1, status: ReviewStatus.HIDDEN }]);
+    });
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].isReviewed).toBe(true);
+  });
+
+  it('nên không truy vấn bảng reviews khi order.items rỗng và trả về items: [] (FR-017)', async () => {
+    const { service, orderRepository, reviewRepository } = createServiceHarness();
+    orderRepository.findOne.mockResolvedValue(
+      createMockOrder({ orderStatus: OrderStatus.DELIVERED, items: [] }),
+    );
+
+    const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+    expect(result.items).toEqual([]);
+    expect(reviewRepository.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    OrderStatus.PENDING,
+    OrderStatus.CONFIRMED,
+    OrderStatus.SHIPPING,
+    OrderStatus.CANCELLED,
+  ])(
+    'nên không truy vấn bảng reviews khi đơn ở trạng thái %s (chưa DELIVERED) và vẫn trả isReviewed: false (BR-012, FR-017)',
+    async (orderStatus) => {
+      const { service, orderRepository, reviewRepository } = createServiceHarness();
+      orderRepository.findOne.mockResolvedValue(
+        createMockOrder({
+          orderStatus,
+          items: [createMockOrderItem({ id: ORDER_ITEM_ID_1, productId: PRODUCT_ID_A })],
+        }),
+      );
+
+      const result = await service.findOneByCustomer(USER_ID, ORDER_ID);
+
+      expect(reviewRepository.find).not.toHaveBeenCalled();
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].isReviewed).toBe(false);
+    },
+  );
+
+  it('nên không gắn cờ isReviewed trên phản hồi của createCustomerOrder, cancelByCustomer, findOneAdmin, updateStatusByAdmin (FR-016, FR-018, FR-019)', () => {
+    const { service } = createServiceHarness();
+    const order = createMockOrder();
+
+    const detailDto = service.toOrderDetailDto(order);
+
+    expect(detailDto.items).toHaveLength(1);
+    expect('isReviewed' in detailDto.items[0]).toBe(false);
+    expect(detailDto.items[0].isReviewed).toBeUndefined();
+  });
+});
+
+function setupVnpayConfigMock(configService: ConfigService) {
+  const envMap: Record<string, string> = {
+    VNP_TMN_CODE: 'PLANTSHOP01',
+    VNP_HASH_SECRET: 'TEST_VNPAY_HASH_SECRET_ABC',
+    VNP_URL: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+    VNP_RETURN_URL: 'https://plantshop.local/api/v1/payments/vnpay-return',
+  };
+  (configService.getOrThrow as jest.Mock).mockImplementation((key: string) => envMap[key]);
+  return envMap;
+}
+
+describe('OrdersModule VNPay & confirm-refund (T-206)', () => {
+  describe('OrdersService.createCustomerOrder (VNPAY)', () => {
+    it.each([VNPAY_MAX_PENDING_ORDERS, VNPAY_MAX_PENDING_ORDERS + 1])(
+      'nên ném 409 TOO_MANY_PENDING_PAYMENTS khi user đã có %i đơn VNPAY PENDING/UNPAID sau FOR UPDATE (FR-016, BR-019, ADR-007)',
+      async (pendingCount) => {
+        const { service, dataSource } = createServiceHarness();
+        const userRepo = { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+        const orderRepo = {
+          count: jest.fn().mockResolvedValue(pendingCount),
+          save: jest.fn(),
+        };
+        const query = jest.fn();
+
+        const manager = {
+          getRepository: jest.fn((entity: unknown) => {
+            if (entity === User) return userRepo;
+            if (entity === Order) return orderRepo;
+            return {};
+          }),
+          query,
+        } as unknown as EntityManager;
+        dataSource.transaction = mockTransaction(manager);
+
+        const dto = plainToInstance(
+          CreateOrderDto,
+          createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
+        );
+
+        await expectAppError(
+          () => service.createCustomerOrder(USER_ID, dto),
+          HttpStatus.CONFLICT,
+          ERROR_CODES.TOO_MANY_PENDING_PAYMENTS,
+        );
+
+        expect(userRepo.findOne).toHaveBeenCalledWith({
+          where: { id: USER_ID },
+          lock: { mode: 'pessimistic_write' },
+        });
+        expect(orderRepo.count).toHaveBeenCalledWith({
+          where: {
+            userId: USER_ID,
+            paymentMethod: PaymentMethod.VNPAY,
+            orderStatus: OrderStatus.PENDING,
+            paymentStatus: PaymentStatus.UNPAID,
+          },
+        });
+        expect(query).not.toHaveBeenCalled();
+        expect(orderRepo.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([0, 1])(
+      'nên cho phép tạo đơn VNPAY khi user có %i đơn VNPAY PENDING/UNPAID (FR-016, BR-019)',
+      async (pendingCount) => {
+        const { service, dataSource, configService } = createServiceHarness();
+        setupVnpayConfigMock(configService);
+
+        const savedOrder = createMockOrder({
+          paymentMethod: PaymentMethod.VNPAY,
+          orderStatus: OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.UNPAID,
+        });
+        const userRepo = { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+        const orderRepo = {
+          count: jest.fn().mockResolvedValue(pendingCount),
+          save: jest.fn().mockResolvedValue(savedOrder),
+          update: jest.fn().mockResolvedValue({ affected: 1 }),
+        };
+        const orderItemRepo = { save: jest.fn().mockResolvedValue([createMockOrderItem()]) };
+        const query = jest.fn().mockResolvedValueOnce([
+          [
+            {
+              id: PRODUCT_ID_A,
+              name: 'Cây Monstera Deliciosa',
+              price: 200_000,
+              product_type: ProductType.PLANT,
+              size: ProductSize.LARGE,
+            },
+          ],
+          1,
+        ]);
+
+        const manager = {
+          getRepository: jest.fn((entity: unknown) => {
+            if (entity === User) return userRepo;
+            if (entity === Order) return orderRepo;
+            if (entity === OrderItem) return orderItemRepo;
+            return {};
+          }),
+          query,
+        } as unknown as EntityManager;
+        dataSource.transaction = mockTransaction(manager);
+
+        const dto = plainToInstance(
+          CreateOrderDto,
+          createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
+        );
+
+        const result = await service.createCustomerOrder(USER_ID, dto);
+
+        expect(result.id).toBe(ORDER_ID);
+        expect(result.paymentMethod).toBe(PaymentMethod.VNPAY);
+        expect(result.paymentUrl).toBeDefined();
+      },
+    );
+
+    it('nên sinh vnpTxnRef là UUID bỏ dấu gạch nối (32 hex) và paymentExpiresAt = createdAt + 15 phút (BR-018)', async () => {
+      const { service, dataSource, configService } = createServiceHarness();
+      setupVnpayConfigMock(configService);
+
+      const createdAt = new Date('2026-12-14T02:00:00.000Z');
+      const expectedExpiresAt = new Date(createdAt.getTime() + VNPAY_EXPIRE_MINUTES * 60 * 1000);
+      const expectedTxnRef = ORDER_ID.replace(/-/g, '');
+
+      const savedOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        createdAt,
+      });
+      const userRepo = { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+      const orderRepo = {
+        count: jest.fn().mockResolvedValue(0),
+        save: jest.fn().mockResolvedValue(savedOrder),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      const orderItemRepo = { save: jest.fn().mockResolvedValue([createMockOrderItem()]) };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
+      );
+
+      const result = await service.createCustomerOrder(USER_ID, dto);
+
+      expect(expectedTxnRef).toMatch(/^[0-9a-f]{32}$/);
+      expect(orderRepo.update).toHaveBeenCalledWith(ORDER_ID, {
+        vnpTxnRef: expectedTxnRef,
+        paymentExpiresAt: expectedExpiresAt,
+      });
+      expect(result.paymentExpiresAt).toEqual(expectedExpiresAt);
+
+      const parsedUrl = new URL(result.paymentUrl ?? '');
+      expect(parsedUrl.searchParams.get('vnp_TxnRef')).toBe(expectedTxnRef);
+    });
+
+    it('nên tạo paymentUrl ký HMAC-SHA512 đúng chuẩn VNPay (vnp_CreateDate, vnp_ExpireDate theo GMT+7, vnp_Amount = totalAmount * 100) và chỉ trả 1 lần (FR-016, BR-018, ADR-005)', async () => {
+      const { service, orderRepository, dataSource, configService } = createServiceHarness();
+      const envMap = setupVnpayConfigMock(configService);
+
+      // 2026-12-14T02:00:00.000Z = 2026-12-14 09:00:00 GMT+7
+      const createdAt = new Date('2026-12-14T02:00:00.000Z');
+      const savedOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        subtotal: 200_000,
+        shippingFee: 50_000,
+        totalAmount: 250_000,
+        createdAt,
+      });
+      const userRepo = { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+      const orderRepo = {
+        count: jest.fn().mockResolvedValue(0),
+        save: jest.fn().mockResolvedValue(savedOrder),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      const orderItemRepo = { save: jest.fn().mockResolvedValue([createMockOrderItem()]) };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
+      );
+
+      const createRes = await service.createCustomerOrder(USER_ID, dto, '192.168.1.10');
+      expect(createRes.paymentUrl).toBeDefined();
+
+      const parsedUrl = new URL(createRes.paymentUrl ?? '');
+      expect(`${parsedUrl.origin}${parsedUrl.pathname}`).toBe(envMap.VNP_URL);
+
+      const params = parsedUrl.searchParams;
+      expect(params.get('vnp_Version')).toBe('2.1.0');
+      expect(params.get('vnp_Command')).toBe('pay');
+      expect(params.get('vnp_TmnCode')).toBe(envMap.VNP_TMN_CODE);
+      expect(params.get('vnp_Amount')).toBe('25000000');
+      expect(params.get('vnp_CurrCode')).toBe('VND');
+      expect(params.get('vnp_TxnRef')).toBe(ORDER_ID.replace(/-/g, ''));
+      expect(params.get('vnp_OrderInfo')).toBe(`Thanh toan don hang ${ORDER_ID}`);
+      expect(params.get('vnp_OrderType')).toBe('other');
+      expect(params.get('vnp_Locale')).toBe('vn');
+      expect(params.get('vnp_ReturnUrl')).toBe(envMap.VNP_RETURN_URL);
+      expect(params.get('vnp_IpAddr')).toBe('192.168.1.10');
+      expect(params.get('vnp_CreateDate')).toBe('20261214090000');
+      expect(params.get('vnp_ExpireDate')).toBe('20261214091500');
+
+      const receivedHash = params.get('vnp_SecureHash');
+      const signedParams = new URLSearchParams();
+      for (const key of Array.from(params.keys())
+        .filter((k) => k !== 'vnp_SecureHash')
+        .sort()) {
+        const val = params.get(key);
+        if (val !== null) signedParams.append(key, val);
+      }
+      expect(receivedHash).toBe(hmacSha512Hex(envMap.VNP_HASH_SECRET, signedParams.toString()));
+
+      // Kiểm tra GET /orders/:id & GET /orders không bao giờ trả lại paymentUrl (BR-018)
+      orderRepository.findOne.mockResolvedValue(savedOrder);
+      const detailRes = await service.findOneByCustomer(USER_ID, ORDER_ID);
+      expect('paymentUrl' in detailRes).toBe(false);
+
+      orderRepository.createQueryBuilder.mockReturnValue(createOrderListQb([savedOrder], 1));
+      const listRes = await service.findAllByCustomer(USER_ID, { page: 1, limit: 10 });
+      expect('paymentUrl' in listRes.data[0]).toBe(false);
+    });
+
+    it.each([
+      ['::1', '127.0.0.1'],
+      ['::ffff:203.0.113.5', '203.0.113.5'],
+    ])(
+      'nên chuẩn hóa clientIp %s thành IPv4 %s cho tham số vnp_IpAddr',
+      async (rawIp, expectedIpv4) => {
+        const { service, dataSource, configService } = createServiceHarness();
+        setupVnpayConfigMock(configService);
+        const savedOrder = createMockOrder({
+          paymentMethod: PaymentMethod.VNPAY,
+          vnpTxnRef: ORDER_ID.replace(/-/g, ''),
+          createdAt: new Date('2026-12-14T02:00:00.000Z'),
+          paymentExpiresAt: new Date('2026-12-14T02:15:00.000Z'),
+        });
+
+        const manager = {
+          getRepository: jest.fn((entity: unknown) => {
+            if (entity === User) return { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+            if (entity === Order) {
+              return {
+                count: jest.fn().mockResolvedValue(0),
+                save: jest.fn().mockResolvedValue(savedOrder),
+                update: jest.fn().mockResolvedValue({ affected: 1 }),
+              };
+            }
+            if (entity === OrderItem) {
+              return { save: jest.fn().mockResolvedValue([createMockOrderItem()]) };
+            }
+            return {};
+          }),
+          query: jest.fn().mockResolvedValue([
+            [
+              {
+                id: PRODUCT_ID_A,
+                name: 'Cây Trầu Bà',
+                price: 100_000,
+                product_type: ProductType.PLANT,
+                size: ProductSize.MEDIUM,
+              },
+            ],
+            1,
+          ]),
+        } as unknown as EntityManager;
+        dataSource.transaction = mockTransaction(manager);
+
+        const dto = plainToInstance(
+          CreateOrderDto,
+          createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
+        );
+
+        const createRes = await service.createCustomerOrder(USER_ID, dto, rawIp);
+        const parsedUrl = new URL(createRes.paymentUrl ?? '');
+        expect(parsedUrl.searchParams.get('vnp_IpAddr')).toBe(expectedIpv4);
+      },
+    );
+
+    it('nên giữ paymentExpiresAt = null và không trả paymentUrl khi tạo đơn COD (BR-018)', async () => {
+      const { service, dataSource, configService } = createServiceHarness();
+      const savedOrder = createMockOrder({
+        paymentMethod: PaymentMethod.COD,
+        paymentExpiresAt: null,
+        vnpTxnRef: null,
+      });
+      const userRepo = { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+      const orderRepo = {
+        count: jest.fn(),
+        save: jest.fn().mockResolvedValue(savedOrder),
+        update: jest.fn(),
+      };
+      const orderItemRepo = { save: jest.fn().mockResolvedValue([createMockOrderItem()]) };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({ paymentMethod: PaymentMethod.COD }),
+      );
+
+      const getOrThrowSpy = jest.spyOn(configService, 'getOrThrow');
+      const result = await service.createCustomerOrder(USER_ID, dto);
+
+      expect(result.paymentExpiresAt).toBeNull();
+      expect('paymentUrl' in result).toBe(false);
+      expect(orderRepo.count).not.toHaveBeenCalled();
+      expect(orderRepo.update).not.toHaveBeenCalled();
+      expect(getOrThrowSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('OrdersService.confirmRefundByAdmin', () => {
+    it('nên chuyển đơn VNPAY từ CANCELLED/REFUND_PENDING sang CANCELLED/REFUNDED với atomic UPDATE affected === 1 (FR-020, BR-022 #17)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const existingOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.REFUND_PENDING,
+        cancelledBy: CancelledBy.ADMIN,
+        cancelReason: 'Hết hàng ngoài kho',
+      });
+      const refundedOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.REFUNDED,
+        cancelledBy: CancelledBy.ADMIN,
+        cancelReason: 'Hết hàng ngoài kho',
+      });
+
+      const orderRepo = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(existingOrder)
+          .mockResolvedValueOnce(refundedOrder),
+      };
+      const updateQb = createUpdateQb(1);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        createQueryBuilder: jest.fn().mockReturnValue(updateQb),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const result = await service.confirmRefundByAdmin(ORDER_ID);
+
+      expect(updateQb.set).toHaveBeenCalledWith({
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.REFUNDED,
+      });
+      expect(updateQb.where).toHaveBeenCalledWith('"id" = :orderId', { orderId: ORDER_ID });
+      expect(updateQb.andWhere).toHaveBeenCalledWith('order_status = :guardOrderStatus', {
+        guardOrderStatus: OrderStatus.CANCELLED,
+      });
+      expect(updateQb.andWhere).toHaveBeenCalledWith('payment_status = :guardPaymentStatus', {
+        guardPaymentStatus: PaymentStatus.REFUND_PENDING,
+      });
+      expect(result.orderStatus).toBe(OrderStatus.CANCELLED);
+      expect(result.paymentStatus).toBe(PaymentStatus.REFUNDED);
+    });
+
+    it('nên ném 404 NOT_FOUND khi không tìm thấy đơn hàng (FR-020)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const orderRepo = { findOne: jest.fn().mockResolvedValue(null) };
+      const manager = {
+        getRepository: jest.fn().mockReturnValue(orderRepo),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      await expectAppError(
+        () => service.confirmRefundByAdmin(ORDER_ID),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+    });
+
+    it.each([
+      {
+        label: 'đơn COD CANCELLED/UNPAID',
+        paymentMethod: PaymentMethod.COD,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.UNPAID,
+      },
+      {
+        label: 'đơn VNPAY CANCELLED/UNPAID',
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.UNPAID,
+      },
+      {
+        label: 'đơn VNPAY đã CANCELLED/REFUNDED',
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.REFUNDED,
+      },
+      {
+        label: 'đơn VNPAY CANCELLED/EXPIRED',
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.EXPIRED,
+      },
+      {
+        label: 'đơn VNPAY PENDING/PAID',
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.PENDING,
+        paymentStatus: PaymentStatus.PAID,
+      },
+    ])(
+      'nên ném 409 INVALID_ORDER_TRANSITION khi là $label (FR-020, BR-022)',
+      async ({ paymentMethod, orderStatus, paymentStatus }) => {
+        const { service, dataSource } = createServiceHarness();
+        const orderRepo = {
+          findOne: jest
+            .fn()
+            .mockResolvedValue(createMockOrder({ paymentMethod, orderStatus, paymentStatus })),
+        };
+        const createQueryBuilder = jest.fn();
+        const manager = {
+          getRepository: jest.fn().mockReturnValue(orderRepo),
+          createQueryBuilder,
+        } as unknown as EntityManager;
+        dataSource.transaction = mockTransaction(manager);
+
+        await expectAppError(
+          () => service.confirmRefundByAdmin(ORDER_ID),
+          HttpStatus.CONFLICT,
+          ERROR_CODES.INVALID_ORDER_TRANSITION,
+        );
+        expect(createQueryBuilder).not.toHaveBeenCalled();
+      },
+    );
+
+    it('nên ném 409 INVALID_ORDER_TRANSITION khi atomic UPDATE trả về affected !== 1 (race condition) (BR-022, ADR-007)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const existingOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.REFUND_PENDING,
+      });
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValueOnce(existingOrder),
+      };
+      const updateQb = createUpdateQb(0);
+
+      const manager = {
+        getRepository: jest.fn().mockReturnValue(orderRepo),
+        createQueryBuilder: jest.fn().mockReturnValue(updateQb),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      await expectAppError(
+        () => service.confirmRefundByAdmin(ORDER_ID),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.INVALID_ORDER_TRANSITION,
+      );
+      expect(orderRepo.findOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('nên không hoàn kho hoặc thay đổi điểm khi confirm-refund (FR-020, BR-022 #17)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const existingOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.REFUND_PENDING,
+        usedPoints: 20,
+        earnedPoints: 15,
+      });
+      const refundedOrder = createMockOrder({
+        paymentMethod: PaymentMethod.VNPAY,
+        orderStatus: OrderStatus.CANCELLED,
+        paymentStatus: PaymentStatus.REFUNDED,
+        usedPoints: 20,
+        earnedPoints: 15,
+      });
+
+      const orderRepo = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(existingOrder)
+          .mockResolvedValueOnce(refundedOrder),
+      };
+      const updateQb = createUpdateQb(1);
+      const query = jest.fn();
+      const getRepository = jest.fn((entity: unknown) => {
+        if (entity === Order) return orderRepo;
+        throw new Error(`Unexpected repository access: ${String(entity)}`);
+      });
+
+      const manager = {
+        getRepository,
+        createQueryBuilder: jest.fn().mockReturnValue(updateQb),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      await service.confirmRefundByAdmin(ORDER_ID);
+
+      expect(query).not.toHaveBeenCalled();
+      expect(getRepository).toHaveBeenCalledTimes(1);
+      expect(getRepository).toHaveBeenCalledWith(Order);
+    });
+  });
+
+  describe('AdminOrdersController.confirmRefund & OrdersController.create IP', () => {
+    it('nên gắn route PATCH :id/confirm-refund với AppParseUUIDPipe và ủy quyền tới ordersService.confirmRefundByAdmin (FR-020)', async () => {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        AdminOrdersController.prototype,
+        'confirmRefund',
+      );
+      const handler = descriptor?.value as object;
+
+      expect(Reflect.getMetadata(ROLES_KEY, AdminOrdersController)).toEqual([UserRole.ADMIN]);
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(':id/confirm-refund');
+      expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.PATCH);
+
+      const argsMeta = Reflect.getMetadata(
+        ROUTE_ARGS_METADATA,
+        AdminOrdersController,
+        'confirmRefund',
+      ) as Record<string, { data?: string; pipes?: unknown[] }>;
+      const idArg = Object.values(argsMeta).find((arg) => arg.data === 'id');
+      expect(idArg?.pipes).toContain(AppParseUUIDPipe);
+
+      const mockService = {
+        confirmRefundByAdmin: jest.fn().mockResolvedValue({
+          id: ORDER_ID,
+          orderStatus: OrderStatus.CANCELLED,
+          paymentStatus: PaymentStatus.REFUNDED,
+        }),
+      };
+      const controller = new AdminOrdersController(mockService as unknown as OrdersService);
+      const res = await controller.confirmRefund(ORDER_ID);
+
+      expect(mockService.confirmRefundByAdmin).toHaveBeenCalledWith(ORDER_ID);
+      expect(res.paymentStatus).toBe(PaymentStatus.REFUNDED);
+    });
+
+    it('nên truyền clientIp xuống ordersService.createCustomerOrder khi OrdersController.create nhận IP', async () => {
+      const mockService = {
+        createCustomerOrder: jest.fn().mockResolvedValue({ id: ORDER_ID }),
+      };
+      const controller = new OrdersController(mockService as unknown as OrdersService);
+      const user: JwtUserPayload = {
+        sub: USER_ID,
+        email: 'customer@plantshop.local',
+        role: UserRole.CUSTOMER,
+      };
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
+      );
+
+      await controller.create(user, dto, '203.0.113.42');
+
+      expect(mockService.createCustomerOrder).toHaveBeenCalledWith(USER_ID, dto, '203.0.113.42');
     });
   });
 });

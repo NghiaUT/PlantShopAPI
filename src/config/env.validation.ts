@@ -33,11 +33,11 @@ import { TransformBoolean } from '../common/decorators/transform-boolean.decorat
  *    - `PUBLIC_BASE_URL`: `@IsString() @IsNotEmpty()`
  *    - `UPLOAD_DIR`: `@IsString() @IsNotEmpty()`
  *
- * 2. Phase 2 — VNPay Sandbox (để `@IsOptional()` ở Phase 1):
- *    - `VNP_TMN_CODE?: string` (`@IsOptional() @IsString()`)
- *    - `VNP_HASH_SECRET?: string` (`@IsOptional() @IsString()`)
- *    - `VNP_URL?: string` (`@IsOptional() @IsString()`)
- *    - `VNP_RETURN_URL?: string` (`@IsOptional() @IsString()`)
+ * 2. Phase 2 — VNPay Sandbox (Bắt buộc khi boot từ P2):
+ *    - `VNP_TMN_CODE: string` (`@IsString() @IsNotEmpty()`)
+ *    - `VNP_HASH_SECRET: string` (`@IsString() @IsNotEmpty()`)
+ *    - `VNP_URL: string` (`@IsString() @IsNotEmpty()`)
+ *    - `VNP_RETURN_URL: string` (`@IsString() @IsNotEmpty()`)
  *
  * 3. Phase 3 — Google OAuth 2.0 & Mailpit SMTP (để `@IsOptional()` ở Phase 1–2):
  *    - `SMTP_HOST?: string` (`@IsOptional() @IsString()`)
@@ -101,21 +101,21 @@ export class EnvironmentVariables {
   UPLOAD_DIR: string;
 
   // Phase 2 - VNPAY Sandbox
-  @IsOptional()
   @IsString()
-  VNP_TMN_CODE?: string;
+  @IsNotEmpty()
+  VNP_TMN_CODE: string;
 
-  @IsOptional()
   @IsString()
-  VNP_HASH_SECRET?: string;
+  @IsNotEmpty()
+  VNP_HASH_SECRET: string;
 
-  @IsOptional()
   @IsString()
-  VNP_URL?: string;
+  @IsNotEmpty()
+  VNP_URL: string;
 
-  @IsOptional()
   @IsString()
-  VNP_RETURN_URL?: string;
+  @IsNotEmpty()
+  VNP_RETURN_URL: string;
 
   // Phase 3 - Google OAuth 2.0 & Mailpit SMTP
   @IsOptional()

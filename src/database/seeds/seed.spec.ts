@@ -370,30 +370,46 @@ describe('Seed Data Idempotent (T-116)', () => {
       expect(secondCounts).toEqual(firstCounts);
     });
 
-    it('nên cập nhật lại passwordHash và greenPoints khi user mẫu đã tồn tại với mật khẩu khác (T-1)', async () => {
+    it('nên giữ nguyên greenPoints, passwordHash, danh mục và sản phẩm đã tồn tại khi chạy lại seed (insert-if-missing)', async () => {
       const { dataSource, stores } = createInMemoryDataSource();
       const customer1Input = SEED_USERS.find((u) => u.email === SEED_ACCOUNT_EMAILS.CUSTOMER_1)!;
-      const oldPasswordHash = await bcrypt.hash('DifferentPass@999', 10);
-
-      stores.users.set(customer1Input.id, {
-        id: customer1Input.id,
-        email: customer1Input.email,
-        passwordHash: oldPasswordHash,
-        fullName: 'Old Name',
-        role: UserRole.CUSTOMER,
-        greenPoints: 0,
-        isEmailVerified: false,
-        emailVerifyTokenHash: null,
-        emailVerifyExpiresAt: null,
-        googleId: null,
-      } as User);
+      const customPasswordHash = await bcrypt.hash('DifferentPass@999', 4);
 
       await runSeed(dataSource, tempUploadDir);
 
-      const updatedUser = stores.users.get(customer1Input.id)!;
-      expect(updatedUser.greenPoints).toBe(63);
-      expect(updatedUser.passwordHash).not.toBe(oldPasswordHash);
-      await expect(bcrypt.compare(SEED_DEFAULT_PASSWORD, updatedUser.passwordHash!)).resolves.toBe(
+      const existingUser = stores.users.get(customer1Input.id)!;
+      existingUser.greenPoints = 120;
+      existingUser.passwordHash = customPasswordHash;
+      existingUser.fullName = 'Custom Name';
+      existingUser.isEmailVerified = false;
+
+      const existingCategory = stores.categories.get(SEED_CATEGORIES[0].id)!;
+      existingCategory.name = 'Danh mục đã sửa';
+      existingCategory.isActive = false;
+
+      const existingProduct = stores.products.get(SEED_PRODUCTS[0].id)!;
+      existingProduct.name = 'Tên sản phẩm đã sửa';
+
+      await runSeed(dataSource, tempUploadDir);
+
+      const preservedUser = stores.users.get(customer1Input.id)!;
+      expect(preservedUser.greenPoints).toBe(120);
+      expect(preservedUser.passwordHash).toBe(customPasswordHash);
+      expect(preservedUser.fullName).toBe('Custom Name');
+      expect(preservedUser.isEmailVerified).toBe(false);
+
+      const preservedCategory = stores.categories.get(SEED_CATEGORIES[0].id)!;
+      expect(preservedCategory.name).toBe('Danh mục đã sửa');
+      expect(preservedCategory.isActive).toBe(false);
+
+      const preservedProduct = stores.products.get(SEED_PRODUCTS[0].id)!;
+      expect(preservedProduct.name).toBe('Tên sản phẩm đã sửa');
+
+      // Khi truyền reset: true mới truncate và seed lại giá trị gốc
+      await runSeed(dataSource, tempUploadDir, { reset: true });
+      const resetUser = stores.users.get(customer1Input.id)!;
+      expect(resetUser.greenPoints).toBe(63);
+      await expect(bcrypt.compare(SEED_DEFAULT_PASSWORD, resetUser.passwordHash!)).resolves.toBe(
         true,
       );
     });

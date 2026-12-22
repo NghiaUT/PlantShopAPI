@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CancelledBy,
   OrderStatus,
@@ -9,9 +9,7 @@ import {
 } from '../../../common/enums/database.enums';
 
 /**
- * DTO từng dòng sản phẩm snapshot trong chi tiết đơn hàng (`T-114`, `FR-016`, `FR-017`, `BR-002`).
- *
- * // TODO(T-203): Bổ sung cờ `isReviewed?: boolean` ở Phase 2 cho `GET /api/v1/orders/:id`.
+ * DTO từng dòng sản phẩm snapshot trong chi tiết đơn hàng (`T-114`, `T-203`, `FR-016`, `FR-017`, `BR-002`).
  */
 export class OrderItemResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -34,6 +32,12 @@ export class OrderItemResponseDto {
 
   @ApiProperty({ example: 2 })
   quantity: number;
+
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Cờ đánh dấu dòng sản phẩm đã được đánh giá hay chưa',
+  })
+  isReviewed?: boolean;
 }
 
 /**
@@ -107,8 +111,13 @@ export class OrderDetailResponseDto extends OrderListItemResponseDto {
 }
 
 /**
- * DTO phản hồi khi tạo đơn hàng mới (`POST /api/v1/orders`, `T-114`, `FR-016`).
- *
- * // TODO(T-206): Bổ sung `paymentUrl?: string` cho đơn VNPAY ở Phase 2 — chỉ trả duy nhất 1 lần.
+ * DTO phản hồi khi tạo đơn hàng mới (`POST /api/v1/orders`, `T-114`, `T-206`, `FR-016`, `BR-018`).
  */
-export class CreateOrderResponseDto extends OrderDetailResponseDto {}
+export class CreateOrderResponseDto extends OrderDetailResponseDto {
+  @ApiPropertyOptional({
+    type: String,
+    example: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?...',
+    description: 'URL thanh toán VNPay ký HMAC-SHA512 (chỉ trả duy nhất 1 lần khi tạo đơn VNPAY)',
+  })
+  paymentUrl?: string;
+}

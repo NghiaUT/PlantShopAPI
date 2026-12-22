@@ -7,19 +7,214 @@
 
 ## 1. Live Status Dashboard
 
-| Hạng mục                            | Trạng thái hiện tại                                                                                                     |
-| :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Trải nghiệm & Thanh toán (Hoàn tất 100% Phase 1 — Core MVP & Nghiệm thu M1; chuyển sang Stage 2.1: Reviews)   |
-| **Milestone mục tiêu**              | **M2 (24/12/2026)**                                                                                                     |
-| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `18 / 33` (`T-101`..`T-118` hoàn thành)                                                                                 |
-| **Task tiếp theo (Next Unblocked)** | **`T-201`** — Tạo & chạy Migration P2 (`AddPhase2Tables`: `reviews`, `wishlists`, `notifications`)                      |
-| **Blockers / Open Decisions**       | Không có                                                                                                                |
-| **Cập nhật lần cuối**               | `2026-12-15`                                                                                                            |
+| Hạng mục                            | Trạng thái hiện tại                                                                                                                |
+| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase hiện tại**                  | Phase 2 — Hoàn tất 100% & Nghiệm thu M2 đạt (Sẵn sàng chuyển sang Phase 3 — `T-301` Kích hoạt `Green Points` trong `OrdersModule`) |
+| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M2)_                                                                                                  |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
+| **Tiến độ Implementation Tasks**    | `27 / 33` (`T-101`..`T-118`, `T-201`..`T-209` hoàn thành)                                                                          |
+| **Task tiếp theo (Next Unblocked)** | **`T-301`** — Kích hoạt `Green Points` (`US-14`) trong `OrdersModule` (`FR-016`, `FR-018`, `FR-019`, `BR-004`..`BR-007`)           |
+| **Blockers / Open Decisions**       | Không có                                                                                                                           |
+| **Cập nhật lần cuối**               | `2026-12-21`                                                                                                                       |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-21] — Pre-Phase 3 Audit & Hardening (#1, #2, #3, #4, #6, #7, #8, #9, #11)
+
+- **Task đã xử lý:** Pre-Phase 3 Audit & Hardening (không đổi trạng thái task trong `docs/planning/task.md`, giữ nguyên `27/33`)
+- **Thay đổi chính:**
+  - `#1` (`src/modules/payments/payments.service.ts`, `payments.service.spec.ts`, `test/phase2-e2e.e2e-spec.ts`): khóa dòng `orders` bằng `SELECT ... FOR UPDATE` (`pessimistic_write`, không join `relations`) bên trong transaction của `handleVnpayIpn` trước khi gọi `resolveTransition(...)`, chỉ nạp `OrderItem` khi cần hoàn kho; bổ sung E2E test đua song song `PATCH /orders/:id/cancel` vs `GET /payments/vnpay-ipn` đảm bảo ipn luôn 200 còn `cancel` sẽ 200 hoặc 409.
+  - `#2` (`.env.example`, `src/config/env.validation.ts`, `env.validation.spec.ts`): yêu cầu 4 biến `VNP_*` bắt buộc lúc boot kèm giá trị sandbox mẫu trong `.env.example`, cập nhật comment và bộ unit test validation.
+  - `#3` (`src/database/seeds/seed.ts`, `seed.spec.ts`): chuyển `seedUsers`, `seedCategories`, `seedProductsAndImages` sang cơ chế insert-if-missing (giữ nguyên `greenPoints`, mật khẩu, danh mục và sản phẩm hiện có khi chạy lại; chỉ reset sạch khi truyền `--reset`).
+  - `#4` (`src/main.ts`, `src/common/utils/vnpay.util.ts`, `vnpay.util.spec.ts`, `src/modules/orders/orders.service.ts`, `orders.service.spec.ts`, `scripts/vnpay-mock-ipn.ts`): bật `app.set('trust proxy', 1)` để deploy sau proxy thành công & `app.enableShutdownHooks()`, gom `formatVnpayDateGmt7`, `normalizeVnpayIpAddr` (chuẩn hóa IPv4 cho `vnp_IpAddr`), `signVnpayParams`, `buildMockVnpayIpnParams` hỗ trợ tạo ipn params cho mock-ipn.
+  - `#5` (`src/modules/products/products.service.ts`, `products.service.spec.ts`, `src/modules/wishlists/wishlists.service.ts`, `wishlists.service.spec.ts`): thêm `fetchPrimaryThumbnailMap` (chỉ bằng 1 query `ROW_NUMBER()`), bỏ `leftJoinAndSelect('product.images', 'image')` và chỉ `.select(...)` các cột danh sách cần thiết ở `findAllAdmin`, `findAllPublic`, phụ kiện `findOnePublic` và `WishlistsService.findAllByUser`.
+  - `#6` (`src/modules/orders/orders.constants.ts`, `jobs/vnpay-order-expiry.job.ts`, `jobs/vnpay-order-expiry.job.spec.ts`): giới hạn batch `VNPAY_EXPIRY_BATCH_SIZE = 100` (`ORDER BY payment_expires_at ASC`) và thêm cờ `isRunning` chống chạy chồng.
+  - `#7` (`src/modules/orders/utils/order-stock.util.ts`): gom `sortOrderItemsByProductId` và `restoreOrderItemsStock` dùng chung cho `OrdersService`, `PaymentsService` và `VnpayOrderExpiryJob` (tránh lệch pha thực thi).
+  - `#8` (`src/modules/notifications/notifications.module.ts`, `notifications.service.ts`, `notifications.service.spec.ts`): gỡ `Wishlist` repository thừa khỏi `NotificationsModule`/`NotificationsService`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `887 passed, 887 total` tests; `98.66%` Stmts, `98.75%` Lines, `94.4%` Branch, `92.85%` Funcs)
+  - `npm.cmd run test:e2e`: Pass (`4 passed, 4 total` suites; `29 passed, 29 total` tests; `18.883 s`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Giữ 4 biến `VNP_*` bắt buộc khi boot kèm giá trị sandbox mẫu trong `.env.example`; giữ `AUTO_SEED=true` trong `docker-compose.yml` với `seed.ts` insert-if-missing; luôn bật `app.set('trust proxy', 1)` và `app.enableShutdownHooks()` trong `src/main.ts`; dùng batch `100` + cờ `isRunning` cho `VnpayOrderExpiryJob`.
+  - Các hạng mục ngoài phạm vi duyệt (chuỗi notification placeholder tại `handleProductRestocked`, giữ lại `scripts/dev-sample-data.ts`, Tạo đơn VNPay chạy thêm 1 câu UPDATE thừa ngay sau INSERT `orders.service.ts`, Phép tính thừa (rawAvg * 100) / 100 khi cập nhật điểm đánh giá sản phẩm `reviews.service.ts`) được giữ nguyên theo yêu cầu.
+- **Bước kế tiếp:** Duyệt commit các thay đổi audit/hardening, sau đó thực hiện **`T-301`** (Kích hoạt `Green Points` (`US-14`) trong `OrdersModule`).
+
+### [2026-12-19] — Hoàn thành Task T-209 (Unit Tests P2 + Integration Test `IT-04` & Nghiệm thu M2)
+
+- **Task đã xử lý:** `T-209` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `test/utils/e2e-test-app.helper.ts`: cập nhật `resetTestDatabase` để `TRUNCATE` đầy đủ 10 bảng Phase 1 + Phase 2 (`notifications`, `wishlists`, `reviews`, `order_items`, `orders`, `product_images`, `products`, `categories`, `refresh_tokens`, `users`).
+  - `test/phase2-e2e.e2e-spec.ts`: hoàn thiện toàn bộ `11` E2E test cases Phase 2 trên PostgreSQL thật, bao gồm `IT-04` (VNPay IPN lặp tuần tự & song song `00` -> `02`), giới hạn tối đa 2 đơn `VNPAY` `PENDING/UNPAID` (`409 TOO_MANY_PENDING_PAYMENTS`), thứ tự ưu tiên `RspCode` (`97 -> 01 -> 04 -> 00 -> 02`) JSON thô HTTP 200, Late IPN (`REFUND_PENDING`) & Admin `confirm-refund` (`REFUNDED`), `vnpay-return`, `Promise.all` 2 review tính `avgRating = 4.5` & resource isolation `404`, restock `0 -> 5` phát `BACK_IN_STOCK` vs hủy đơn `0 -> 2` không phát event (`BR-017`), và kiểm tra Swagger `/docs-json` đủ 11 paths Phase 2.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`24 passed, 24 total` suites; `872 passed, 872 total` tests; `98.52%` Stmts, `98.6%` Lines, `93.77%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Pass (`4 passed, 4 total` suites; `28 passed, 28 total` tests; `20.86 s`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Nghiệm thu Milestone `M2` đạt (`IT-04` pass, unit + E2E P1/P2 pass, coverage `98.6%` Lines). Sẵn sàng bắt đầu Phase 3 (`T-301` Kích hoạt `Green Points`).
+- **Bước kế tiếp:** Thực hiện **`T-301`** (Kích hoạt `Green Points` (`US-14`) trong `OrdersModule`).
+
+### [2026-12-19] — Hoàn thành Task T-208 (Implement `VnpayOrderExpiryJob` & CLI `vnpay:mock-ipn` — `US-07`)
+
+- **Task đã xử lý:** `T-208` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/jobs/vnpay-order-expiry.job.ts` & `src/modules/orders/orders.module.ts`: triển khai `VnpayOrderExpiryJob` (`@Cron('*/5 * * * *')`) truy vấn qua index `(payment_method, order_status, payment_status, payment_expires_at)` các đơn `VNPAY` `PENDING/UNPAID` quá `paymentExpiresAt + 5 phút`, dùng `OrderStateTransitionGuard` (`SYSTEM_CRON`, `EXPIRE_PAYMENT`), cập nhật nguyên tử `CANCELLED/EXPIRED` (`SYSTEM`, `PAYMENT_EXPIRED`, `affected === 1`), hoàn kho theo `productId ASC` không phát `product.restocked` (`BR-017`), và bọc `try/catch` fail-safe cho cả vòng quét lẫn từng đơn.
+  - `package.json` & `scripts/vnpay-mock-ipn.ts`: thêm script `vnpay:mock-ipn` và triển khai CLI đọc tham số `<orderId> [success|fail]`, truy vấn đơn `VNPAY` từ PostgreSQL, ký `HMAC-SHA512` (`GMT+7`) và gọi `GET /api/v1/payments/vnpay-ipn`.
+  - `src/modules/orders/jobs/vnpay-order-expiry.job.spec.ts`: hoàn thiện `9` unit tests cho metadata `@Cron`, query quá hạn + early return, atomic transition + hoàn kho theo `productId ASC`, không phát `product.restocked`, `affected !== 1`, guard `null` và fail-safe logging.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`24 passed, 24 total` suites; `872 passed, 872 total` tests; `98.52%` Stmts, `98.6%` Lines, `93.77%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `VnpayOrderExpiryJob` và CLI `vnpay:mock-ipn` đã sẵn sàng, mở khóa `T-209` (Unit Tests P2 + Integration Test `IT-04` & Nghiệm thu M2).
+- **Bước kế tiếp:** Thực hiện **`T-209`** (Viết Unit Tests P2 + Integration Test `IT-04` & Nghiệm thu M2 — `NFR-014`).
+
+### [2026-12-19] — Hoàn thành Task T-207 (Implement `PaymentsModule` — `vnpay-ipn` & `vnpay-return` — `US-07`)
+
+- **Task đã xử lý:** `T-207` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/payments/payments.constants.ts` & `dto/vnpay-response.dto.ts`: định nghĩa `VNPAY_SUCCESS_CODE`, `VNPAY_IPN_RESPONSES` (`00`, `01`, `02`, `04`, `97`, `99`) và `VnpayIpnResponseDto`, `VnpayReturnResponseDto` kèm Swagger decorators.
+  - `src/modules/payments/payments.service.ts`: triển khai `verifyVnpaySignature` (HMAC-SHA512 + `timingSafeEqual`, loại `vnp_SecureHash`/`vnp_SecureHashType`, chặn array params), `handleVnpayIpn` (đúng thứ tự 6 bước `BR-023`, `OrderStateTransitionGuard` #8/#9/#16, atomic `UPDATE` kiểm tra `affected === 1`, hoàn kho theo `productId ASC` không phát `product.restocked`, log `ERROR` khi IPN đến muộn chuyển `REFUND_PENDING`, `try/catch` trả `99`) và `handleVnpayReturn` (chỉ verify chữ ký + đọc trạng thái đơn, không sửa DB).
+  - `src/modules/payments/payments.controller.ts`, `payments.module.ts` & `src/app.module.ts`: expose `GET /api/v1/payments/vnpay-return` (`@Public()`) và `GET /api/v1/payments/vnpay-ipn` (`@Public()`, `@BypassEnvelope()`, `@HttpCode(200)`); đăng ký `PaymentsModule` trong `AppModule`.
+  - `src/modules/payments/payments.service.spec.ts`: hoàn thiện `22` unit tests cho `verifyVnpaySignature`, `handleVnpayIpn`, `handleVnpayReturn`, `PaymentsController` và bypass `TransformResponseInterceptor` / `AllExceptionsFilter`.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check <7 changed ts files>`: Pass (exit code `0`)
+  - `npx.cmd eslint <7 changed ts files>`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`23 passed, 23 total` suites; `863 passed, 863 total` tests; `98.53%` Stmts, `98.62%` Lines, `94.54%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `PaymentsModule` (`vnpay-ipn` & `vnpay-return`) đã sẵn sàng, mở khóa `T-208` (`VnpayOrderExpiryJob` & CLI `vnpay:mock-ipn`).
+- **Bước kế tiếp:** Thực hiện **`T-208`** (Implement `VnpayOrderExpiryJob` & CLI `vnpay:mock-ipn` — `FR-023`, `NFR-015`).
+
+### [2026-12-19] — Hoàn thành Task T-206 (Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund` — `US-07`, `US-17`)
+
+- **Task đã xử lý:** `T-206` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/utils/crypto.util.ts` & `src/common/utils/crypto.util.spec.ts`: triển khai `hmacSha512Hex(secret, data)` bằng `node:crypto` và bổ sung `7` unit tests table-driven (`sha256Hex`, `hmacSha512Hex`).
+  - `src/modules/orders/orders.constants.ts`, `dto/create-order.dto.ts`, `dto/order-response.dto.ts`: thêm hằng số `VNPAY_EXPIRE_MINUTES = 15`, `VNPAY_CANCEL_GRACE_MINUTES = 5`, `VNPAY_MAX_PENDING_ORDERS = 2`; mở rộng Swagger cho `paymentMethod` và thêm `paymentUrl?: string` trên `CreateOrderResponseDto`.
+  - `src/modules/orders/orders.service.ts`: mở khóa nhánh `VNPAY` trong `createCustomerOrder` (sau `SELECT ... FOR UPDATE` dòng `users`, đếm tối đa `2` đơn `VNPAY` `PENDING/UNPAID` trả `409 TOO_MANY_PENDING_PAYMENTS`, sinh `vnpTxnRef` 32 ký tự hex & `paymentExpiresAt = createdAt + 15 phút`, build `paymentUrl` ký `HMAC-SHA512` theo múi giờ `GMT+7` trả duy nhất 1 lần); triển khai `confirmRefundByAdmin` dùng `OrderStateTransitionGuard` (`CONFIRM_REFUND`) và atomic `UPDATE ... WHERE` (`affected === 1`) chuyển `CANCELLED/REFUND_PENDING -> CANCELLED/REFUNDED`.
+  - `src/modules/orders/orders.controller.ts` & `admin-orders.controller.ts`: truyền `@Ip() clientIp` ở `POST /orders` và thêm `PATCH /api/v1/admin/orders/:id/confirm-refund` (`@Roles(UserRole.ADMIN)`, `AppParseUUIDPipe`, Swagger đầy đủ).
+  - `src/modules/orders/orders.service.spec.ts`: hoàn thiện `19` unit tests mới cho luồng tạo đơn `VNPAY`, `confirmRefundByAdmin` và controller metadata.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`22 passed, 22 total` suites; `841 passed, 841 total` tests; `98.53%` Stmts, `98.63%` Lines, `95.32%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `OrdersModule` đã sẵn sàng cho `VNPAY` và `confirm-refund`, mở khóa `T-207` (`PaymentsModule`: `vnpay-ipn` & `vnpay-return`).
+- **Bước kế tiếp:** Thực hiện **`T-207`** (Implement `PaymentsModule` — `FR-021`, `FR-022`, `BR-023`, `BR-024`).
+
+### [2026-12-16] — Hoàn thành Task T-205 (`NotificationsModule` & Event `product.restocked` — `US-11`)
+
+- **Task đã xử lý:** `T-205` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Cài `@nestjs/event-emitter` (`^12.0.3`), đăng ký `EventEmitterModule.forRoot()` và `NotificationsModule` trong `src/app.module.ts`.
+  - `src/common/events/product-restocked.event.ts`: khai báo hằng số `PRODUCT_RESTOCKED_EVENT = 'product.restocked'` và kiểu payload `ProductRestockedEvent` dùng chung tách rời `ProductsModule` và `NotificationsModule`.
+  - `src/modules/notifications/`: tạo `notifications.constants.ts`, entity `Notification` (ánh xạ bảng `notifications`, `notification_type_enum`, `jsonb metadata`, `is_read`, FK `user_id ON DELETE CASCADE`), `NotificationResponseDto`/`NotificationMetadataDto`, `NotificationsService` (`findAllByUser` phân trang sắp `createdAt DESC, id DESC`; `markAsRead` cô lập `{ id, userId }` trả `404 NOT_FOUND` & idempotent; listener `@OnEvent(PRODUCT_RESTOCKED_EVENT, { async: true })` fail-safe `try/catch` truy vấn `wishlists` theo `productId`, giữ nguyên wishlist và bulk-insert `BACK_IN_STOCK` với `metadata = { productId }`), `NotificationsController` (`@Roles(UserRole.CUSTOMER)`, `AppParseUUIDPipe`, đầy đủ Swagger, không `ThrottlerGuard`) và `NotificationsModule`.
+  - `src/modules/products/products.service.ts`: tiêm `EventEmitter2` vào `ProductsService`, mở rộng `adjustStock` phát `product.restocked` **sau khi `UPDATE ... RETURNING` commit** khi `oldStock === 0 && newStock > 0` và sản phẩm khả dụng (`product.isActive && category.isActive`), bọc `try/catch` fail-safe kèm log stack lỗi; giữ nguyên `OrdersService` không phát sự kiện khi hủy đơn (`BR-017`).
+  - `src/modules/notifications/notifications.service.spec.ts` & `src/modules/products/products.service.spec.ts`: hoàn thiện `17` unit tests cho `NotificationsModule` và `8` unit tests cho nhánh phát/không phát/fail-safe `product.restocked` trong `ProductsService.adjustStock`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`21 passed, 21 total` suites; `813 passed, 813 total` tests; `98.59%` Stmts, `98.7%` Lines, `95.51%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Pass
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 2.3 (`T-204`..`T-205` — Wishlists & Notifications); chuyển sang Stage 2.4 (`T-206`..`T-209` — VNPay Sandbox, IPN, Return, Expiry Cron & CLI).
+- **Bước kế tiếp:** Thực hiện **`T-206`** (Mở rộng `OrdersModule` cho `VNPAY` & `confirm-refund`).
+
+### [2026-12-16] — Hoàn thành Task T-204 (`WishlistsModule` — `US-11`)
+
+- **Task đã xử lý:** `T-204` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/wishlists/`: tạo entity `Wishlist` (ánh xạ bảng `wishlists`, `uq_wishlists_user_product`, `idx_wishlists_product_id`, `ON DELETE CASCADE`), DTOs (`WishlistItemResponseDto` tái sử dụng `PublicProductListItemResponseDto` kèm `isAvailable`, `AddWishlistResponseDto`, `RemoveWishlistResponseDto`), `WishlistsService` (`findAllByUser` phân trang trả cả sản phẩm ẩn kèm `isAvailable` và không `addOrderBy image.sortOrder`, `add` kiểm tra sản phẩm khả dụng ném `400 PRODUCT_NOT_AVAILABLE` kèm `details: { productId }` + chèn atomic `.orIgnore()` idempotent, `remove` xóa cô lập theo `userId` idempotent), `WishlistsController` (`@Roles(UserRole.CUSTOMER)`, `@HttpCode(200)` trên `POST :productId`, `AppParseUUIDPipe`, đầy đủ Swagger, không gắn `ThrottlerGuard`) và `WishlistsModule` (import `ProductsModule`, export `WishlistsService`).
+  - `src/app.module.ts`: đăng ký `WishlistsModule`.
+  - `src/modules/wishlists/wishlists.service.spec.ts`: hoàn thiện `25` unit tests phủ Entity metadata, `WishlistsService` và `WishlistsController` (`wishlists.service.ts`, `wishlists.controller.ts`, `wishlist.entity.ts` đạt `100%` Stmts/Branch/Funcs/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`20 passed, 20 total` suites; `788 passed, 788 total` tests; `98.56%` Stmts, `98.68%` Lines, `95.68%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `WishlistsModule` đã sẵn sàng và mở khóa `T-205` (`NotificationsModule` & sự kiện `product.restocked` qua `@nestjs/event-emitter`).
+- **Bước kế tiếp:** Thực hiện **`T-205`** (Implement `NotificationsModule` & Event `product.restocked` — `US-11`).
+
+### [2026-12-16] — Hoàn thành Task T-203 (Cờ `isReviewed` trên `GET /orders/:id`)
+
+- **Task đã xử lý:** `T-203` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/dto/order-response.dto.ts`: bổ sung `@ApiPropertyOptional() isReviewed?: boolean` trên `OrderItemResponseDto` (`FR-017`).
+  - `src/modules/orders/orders.module.ts`: đăng ký `Review` vào `TypeOrmModule.forFeature([Order, OrderItem, Review])`.
+  - `src/modules/orders/orders.service.ts`: tiêm `@InjectRepository(Review)`, cập nhật `findOneByCustomer` truy vấn batch 1 lần theo `In(orderItemIds)` (xử lý an toàn `order.items ?? []`, tính cả review `HIDDEN` theo `UNIQUE(order_item_id)` của `BR-012`) và truyền `reviewedOrderItemIds?: ReadonlySet<string>` vào `toOrderDetailDto` / `toOrderItemDto` để chỉ `GET /api/v1/orders/:id` trả thêm `isReviewed: boolean`.
+  - `src/modules/orders/orders.service.spec.ts`: cập nhật `createServiceHarness()` với `reviewRepository` mock và hoàn thiện `5` unit tests cho `isReviewed` (`false` khi chưa đánh giá, `true`/`false` trộn lẫn, `true` khi `HIDDEN`, không query khi `items` rỗng, không gắn `isReviewed` ở các endpoint khác).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`19 passed, 19 total` suites; `763 passed, 763 total` tests; `98.56%` Stmts, `98.68%` Lines, `95.65%` Branch — đạt ngưỡng `>= 70%`; `orders.service.ts` đạt `100%` Stmts/Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất toàn bộ Stage 2.2 (`T-202`..`T-203`); chuyển sang Stage 2.3 (`T-204` `WishlistsModule` → `T-205` `NotificationsModule`).
+- **Bước kế tiếp:** Thực hiện **`T-204`** (Implement `WishlistsModule` — `US-11`).
+
+### [2026-12-16] — Hoàn thành Task T-202 (`ReviewsModule` — `US-13`, `US-18`)
+
+- **Task đã xử lý:** `T-202` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/reviews/`: tạo `reviews.constants.ts`, entity `Review` (ánh xạ bảng `reviews` với `UNIQUE(order_item_id)`, `jsonb tags`, `review_status_enum`), DTOs (`CreateReviewDto` chặn `productId`, `AdminReviewsQueryDto`, `UpdateReviewStatusDto`, `review-response.dto.ts`), `ReviewsService` (`findPublicByProduct` kiểm tra sản phẩm khả dụng & chỉ lộ `author.fullName`, `create` trong 1 transaction kiểm tra sở hữu `404 ORDER_ITEM_NOT_FOUND` + `DELIVERED` `409` + khóa `products` `FOR UPDATE` + bắt PG `23505` + tính lại `avgRating`/`ratingCount`, `findAllAdmin` lọc `status`/`productId`, `updateStatusByAdmin` idempotent + atomic `UPDATE ... RETURNING` alias camelCase), 3 controllers (`ProductReviewsController` `@Public()`, `ReviewsController` `@Roles(CUSTOMER)`, `AdminReviewsController` `@Roles(ADMIN)` đầy đủ Swagger, không gắn `ThrottlerGuard`) và `ReviewsModule`.
+  - `src/app.module.ts`: đăng ký `ReviewsModule`.
+  - `src/modules/reviews/reviews.service.spec.ts`: hoàn thiện `40` unit tests phủ Entity metadata, DTO validation (gồm mass assignment `productId`), toàn bộ nhánh nghiệp vụ/concurrency của `ReviewsService` và metadata/delegation của 3 controllers (`modules/reviews` đạt `100%` Stmts/Branch/Funcs/Lines).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`19 passed, 19 total` suites; `758 passed, 758 total` tests; `98.55%` Stmts, `98.68%` Lines, `95.61%` Branch — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Chưa chạy (kiểm thử E2E concurrency rating thực hiện ở `T-209`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất lõi `ReviewsModule` (`US-13`, `US-18`), mở khóa `T-203` (bổ sung cờ `isReviewed` trên `GET /orders/:id`).
+- **Bước kế tiếp:** Thực hiện **`T-203`** (Bổ sung cờ `isReviewed` trên `GET /orders/:id`).
+
+### [2026-12-16] — Hoàn thành Task T-201 (Migration P2 `AddPhase2Tables`)
+
+- **Task đã xử lý:** `T-201` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/common/enums/database.enums.ts`: bổ sung 3 Enum Phase 2 (`ReviewTag`, `ReviewStatus`, `NotificationType`) và 2 tên PostgreSQL ENUM (`PG_ENUM_NAMES.REVIEW_STATUS`, `PG_ENUM_NAMES.NOTIFICATION_TYPE`).
+  - `src/database/migrations/1797385200000-AddPhase2Tables.ts`: triển khai migration `AddPhase2Tables` tạo 2 PG ENUM types (`review_status_enum`, `notification_type_enum`), 3 bảng (`reviews` kèm `CHECK (rating 1..5)` & `UNIQUE(order_item_id)`, `wishlists` kèm `UNIQUE(user_id, product_id)`, `notifications`), 3 B-Tree indexes (`idx_reviews_product_status_created_at`, `idx_notifications_user_created_at`, `idx_wishlists_product_id`), gắn trigger `set_updated_at()` và `down()` giữ nguyên hàm `set_updated_at()`.
+  - `src/database/add-phase2-tables.migration.spec.ts`: hoàn thiện `12` unit tests phủ toàn bộ enum Phase 2, câu lệnh SQL `up()` và `down()` (đặt ngoài `src/database/migrations/` để tránh TypeORM glob load nhầm file spec).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`18 passed, 18 total` suites; `718 passed, 718 total` tests; `98.73%` Stmts, `98.89%` Lines, `95.39%` Branch)
+  - `npm.cmd run migration:run` trên PostgreSQL thật: Pass
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Đã có đủ schema 10 bảng (7 bảng P1 + 3 bảng P2) và 13 Enum chuẩn trong `database.enums.ts`; mở khóa `T-202` (`ReviewsModule`), `T-204` (`WishlistsModule`), `T-206` (`OrdersModule` VNPay).
+- **Bước kế tiếp:** Thực hiện **`T-202`** (Implement `ReviewsModule` — `US-13`, `US-18`).
+
+### [2026-12-16] — Nghiệm thu cuối M1 (Docker Compose, E2E & Audit `T-108`..`T-118`)
+
+- **Task đã xử lý:** Nghiệm thu cuối Phase 1 / M1 (`T-108`..`T-118`) trước khi chuyển sang Phase 2 (`M2`)
+- **Kiểm chứng đã chạy (người dùng xác nhận):**
+  - `docker compose down -v && docker compose up --build`: Pass (khởi động sạch, auto-migrate, auto-seed, pass `/health` & Swagger `/docs`)
+  - `npm run test:e2e`: Pass trên PostgreSQL thật
+  - Audit chất lượng toàn bộ `T-108`..`T-118`: Đạt, không còn blocker
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Chốt hoàn tất 100% cổng nghiệm thu **M1 (Phase 1 — Core MVP)**; sẵn sàng bước vào **Phase 2 (M2)**.
+- **Bước kế tiếp:** Thực hiện **`T-201`** (Tạo & chạy Migration P2 `AddPhase2Tables`: `reviews`, `wishlists`, `notifications`).
 
 ### [2026-12-15] — Hoàn thành Task T-118 (Integration Tests P1 & Nghiệm thu M1)
 

@@ -13,6 +13,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
  */
 export async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.set('trust proxy', 1);
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3000);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })); // Cho phép hiển thị ảnh tĩnh '/uploads' từ domain khác.
@@ -40,6 +41,7 @@ export async function bootstrap(): Promise<void> {
 
   const documentFactory = () => SwaggerModule.createDocument(app, documentConfig);
   SwaggerModule.setup('docs', app, documentFactory);
+  app.enableShutdownHooks();
   await app.listen(port, '0.0.0.0');
   Logger.log(`Hệ thống đang lắng nghe ở PORT ${port}`, 'main.ts bootstrap');
 }

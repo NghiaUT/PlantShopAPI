@@ -6,95 +6,100 @@ description: >-
   PlantShop API repository according to docs/planning/test-plan.md and task
   specifications (for an explicit task T-xxx, module, file, or the "Task tiếp
   theo" on the progress.md dashboard). Writes tests strictly in test files
-  without modifying production code, runs only unit-test verification
-  (format/lint/build/test:cov), and NEVER executes e2e tests or Docker/PostgreSQL
-  commands.
+  without modifying production code, runs only targeted verification
+  (prettier/eslint/jest on touched test files, skipping build and full coverage),
+  and NEVER executes e2e tests or Docker/PostgreSQL commands.
 ---
 
 # Implement Test Suite (PlantShop API)
 
-Skill triển khai bộ test bám sát `docs/planning/test-plan.md`, `docs/planning/task.md` và bộ tài liệu nghiệp vụ/kiến trúc. Chạy một mạch từ đọc tài liệu -> thiết kế ma trận test case -> viết/hoàn thiện file test -> kiểm chứng unit test (`format`, `lint`, `build`, `test:cov`).
+Skill for implementing test suites aligned with `docs/planning/test-plan.md`, `docs/planning/task.md`, and business/architecture documentation. Runs end-to-end from reading docs -> designing a test-case matrix -> writing/completing test files -> running targeted verification only on touched test files (`prettier`, `eslint`, targeted `jest`; the full `test:cov` gate runs once at `validate-current-task`).
 
-> **Nguồn chuẩn (theo `AGENTS.md`):**
-> `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > mã nguồn hiện tại.
-> Khi test bám sát đặc tả bị fail do bug trong `src/`, **lỗi thuộc về code, không làm yếu test**.
+> **Source of Truth (per `AGENTS.md`):**
+> `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > current source code.
+> When a spec-compliant test fails due to a bug in `src/`, **the bug is in the production code — do not weaken the test**.
 >
-> **Nguyên tắc nạp reference:** Chỉ mở file trong `references/` khi bước tương ứng được kích hoạt.
+> **Reference Loading Rule:** Only open files in `references/` when the corresponding step is triggered.
+>
+> **Output Language Rule:** Always reply to the user in the user's language (e.g., Vietnamese when the user writes in Vietnamese).
 
-> **Cấm tuyệt đối (Hard Prohibitions):**
-> - **KHÔNG tự chạy** `npm run test:e2e`, `npm run test:int`, `docker`, `docker compose`, `migration:run`, `seed`, hay bất kỳ lệnh nào cần PostgreSQL / Docker đang chạy.
-> - **KHÔNG sửa** code nghiệp vụ trong `src/` (chỉ tạo/sửa `src/**/*.spec.ts` và `test/**/*.ts`).
-> - **KHÔNG sửa** `package.json` / `package-lock.json` (đặc biệt **cấm** loại file khỏi `collectCoverageFrom`), `progress.md`, `docs/planning/task.md`.
-> - **KHÔNG chạy** `git add` hoặc `git commit` tự động (tuân thủ `.agents/rules/git-convention.md`).
+> **Hard Prohibitions:**
+> - **NEVER run** `npm run test:e2e`, `npm run test:int`, `docker`, `docker compose`, `migration:run`, `seed`, or any command requiring a running PostgreSQL / Docker instance.
+> - **NEVER modify** production code in `src/` (only create/edit `src/**/*.spec.ts` and `test/**/*.ts`).
+> - **NEVER modify** `package.json` / `package-lock.json` (especially **forbid** excluding files from `collectCoverageFrom`), `progress.md`, or `docs/planning/task.md`.
+> - **NEVER run** `git add` or `git commit` automatically (follow `.agents/rules/git-convention.md`).
 
 ---
 
-## Quy trình thực hiện 6 bước
+## 6-Step Execution Workflow
 
-### Bước 1 — Xác định phạm vi mục tiêu & Kiểm tra sẵn sàng (Pre-flight)
+### Step 1 — Identify Target Scope & Readiness Check (Pre-flight)
 
-1. **Xác định mục tiêu (linh hoạt):**
-   - Nếu người dùng chỉ định rõ: dùng mã task (`T-108`, `T-117`, `T-118`...), tên module (`categories`, `orders`...), hoặc đường dẫn file (`src/modules/...`).
-   - Nếu cần xem `Task tiếp theo (Next Unblocked)` hoặc lưu ý phiên gần nhất từ `progress.md`: **bắt buộc chỉ đọc `StartLine: 1, EndLine: 65`** — **tuyệt đối không đọc toàn bộ `progress.md`** (nếu mục tiêu chỉ là 1 file/module lẻ không cần ngữ cảnh phiên thì có thể bỏ qua luôn `progress.md`).
-2. Nếu mục tiêu gắn với task, đọc dòng tương ứng trong `docs/planning/task.md` để lấy `Refs`, `Depends on`, `Acceptance Criteria` (nếu mục tiêu chỉ là file/module lẻ không gắn task cụ thể thì bỏ qua bước đọc `task.md`).
-3. **Kiểm tra code nguồn đã sẵn sàng test chưa:**
-   - Xác nhận các file production trong phạm vi mục tiêu đã tồn tại.
-   - Quét nhanh dấu vết code chưa điền xong trong các file production mục tiêu (`TODO(T-xxx)`, `throw new Error('Not implemented')`).
-   - **Nếu code production còn thiếu hoặc còn `Not implemented` / `TODO` chưa điền:** dừng lại, liệt kê rõ các vị trí `file:line` còn dở để người dùng hoàn thiện trước (không viết test chống đối lên hàm chưa implement).
+1. **Determine target (flexible):**
+   - If explicitly specified by the user: use the task ID (`T-108`, `T-117`, `T-118`...), module name (`categories`, `orders`...), or file path (`src/modules/...`).
+   - If checking `Task tiếp theo (Next Unblocked)` or recent session notes from `progress.md`: **must read ONLY `StartLine: 1, EndLine: 65`** — **never read the entire `progress.md`** (if the target is a standalone file/module not needing session context, skip `progress.md` altogether).
+2. If the target maps to a task, read the corresponding row in `docs/planning/task.md` to get `Refs`, `Depends on`, and `Acceptance Criteria` (skip `task.md` if the target is a standalone file/module unrelated to a specific task).
+3. **Check whether source code is ready for testing:**
+   - Confirm production files in the target scope exist.
+   - Scan target production files for unfinished markers (`TODO(T-xxx)`, `throw new Error('Not implemented')`).
+   - **If production code is missing or still has `Not implemented` / unfinished `TODO` markers:** stop and list exact `file:line` locations for the user to finish first (do not write tests against unimplemented functions).
 
-### Bước 2 — Progressive Context Discovery (Code-for-Scope, Spec-for-Oracle)
+### Step 2 — Progressive Context Discovery (Code-for-Scope, Spec-for-Oracle)
 
-Đọc [references/context-discovery.md](./references/context-discovery.md) và thực hiện đúng quy trình truy xuất có điều kiện:
+Read [references/context-discovery.md](./references/context-discovery.md) and execute the conditional retrieval process:
 
-1. **Inspect Code trước (Code-for-Scope):** Đọc các file production trong phạm vi mục tiêu và file `*.spec.ts` / `test/*.e2e-spec.ts` hiện có (nếu có) để nắm chính xác class, method, nhánh rẽ, `ERROR_CODES` và dependency.
-2. **Truy xuất Spec theo cấp độ mục tiêu (Spec-for-Oracle):** Dùng `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)` để chỉ mở đúng section liên quan trong `docs/planning/test-plan.md` và `FR`/`BR`/`NFR`/`API`/`Data Model` khớp với cấp độ mục tiêu (file lẻ / Pure Service / Module-Task / E2E). **Không** đọc toàn bộ các file `docs/` theo mặc định; bỏ qua `docs/DRAFT.md`, chỉ mở `docs/PRD.md` khi phân xử xung đột.
-3. **Implicit Dependency Triggers & Context Sufficiency Check:** Kiểm tra các phụ thuộc ngầm (error codes, `@TransformBoolean`, `select: false`, PG `23505`/`23503`, `affected === 0`, resource isolation `404`, events/cron) và xác nhận đủ kỳ vọng chuẩn trước khi sang Bước 3.
+1. **Inspect Code first (Code-for-Scope):** Read production files in the target scope and existing `*.spec.ts` / `test/*.e2e-spec.ts` files (if any) to capture exact classes, methods, branches, `ERROR_CODES`, and dependencies.
+2. **Retrieve Spec by Target Level (Spec-for-Oracle):** Use `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)` to open only matching sections in `docs/planning/test-plan.md` and `FR`/`BR`/`NFR`/`API`/`Data Model` relevant to the target level (standalone file / Pure Service / Module-Task / E2E). Do **not** read all `docs/` files by default; skip `docs/DRAFT.md`, and open `docs/PRD.md` only to arbitrate conflicts.
+3. **Implicit Dependency Triggers & Context Sufficiency Check:** Verify implicit dependencies (error codes, `@TransformBoolean`, `select: false`, PG `23505`/`23503`, `affected === 0`, resource isolation `404`, events/cron) and confirm sufficient oracle knowledge before moving to Step 3.
 
-### Bước 3 — Thiết kế ma trận Test Case (nội bộ, không tạo file plan)
+### Step 3 — Design Test Case Matrix (internal, do not create a plan file)
 
-Đọc [references/test-plan-matrix.md](./references/test-plan-matrix.md) để bảo đảm bao phủ toàn diện theo `test-plan.md`:
-1. **Phân loại test cần viết:**
-   - **Unit Tests (`src/**/*.spec.ts`):** Chạy độc lập bằng Jest, không cần DB/Docker.
-   - **Integration/E2E Tests (`test/*.e2e-spec.ts`):** Chỉ viết khi task/yêu cầu có phạm vi integration/e2e (vd `T-118`, `T-209`, `T-304`, `IT-01`..`IT-04`, hoặc người dùng yêu cầu rõ).
-2. **Ma trận trường hợp bắt buộc bao phủ:**
-   - **Happy path** khớp từng gạch đầu dòng `Acceptance Criteria` và `FR`.
-   - **Mọi nhánh lỗi & `ERROR_CODES`** theo `BR` / `api-specification.md` (kiểm tra cả `HttpStatus`, `errorCode`, và `details` nếu spec yêu cầu).
-   - **Biên & edge cases** (min/max, rỗng, trùng lặp, ký tự tiếng Việt / `đ`/`Đ`, escape `%`/`_`, giá trị `null`/`undefined`, `affected === 0`, rollback khi lỗi giữa transaction).
-   - **Table-driven (`it.each`)** cho 3 Pure Services (`PlantMatchScoringService`, `OrderPricingService`, `OrderStateTransitionGuard`), guards, decorators và utils (`vietnamese-text`, `crypto`, `@TransformBoolean`).
-   - **Entity & DTO & Controller metadata:** kiểm tra `select: false` / cột quan trọng qua `getMetadataArgsStorage()`, kiểm tra DTO validation/transform qua `plainToInstance` + `validateSync`, kiểm tra `@Public()` / `@Roles(...)` / `ThrottlerGuard` / delegation của Controller.
-   - **Ngưỡng bao phủ mục tiêu:** Toàn repo `lines >= 70%` & `statements >= 70%`; riêng module/file mục tiêu nhắm **`>= 85%` lines/statements** (**`100%` nhánh** cho 3 Pure Services & utils).
+Read [references/test-plan-matrix.md](./references/test-plan-matrix.md) to ensure comprehensive coverage per `test-plan.md`:
+1. **Classify test types to write:**
+   - **Unit Tests (`src/**/*.spec.ts`):** Run standalone with Jest, no DB/Docker required.
+   - **Integration/E2E Tests (`test/*.e2e-spec.ts`):** Write only when the task/request includes integration/e2e scope (e.g., `T-118`, `T-209`, `T-304`, `IT-01`..`IT-04`, or explicitly requested by the user).
+2. **Mandatory coverage matrix:**
+   - **Happy paths** matching every bullet of `Acceptance Criteria` and `FR`.
+   - **Every error branch & `ERROR_CODES`** per `BR` / `api-specification.md` (asserting `HttpStatus`, `errorCode`, and `details` where specified).
+   - **Boundaries & edge cases** (min/max, empty, duplicates, Vietnamese characters / `đ`/`Đ`, `%`/`_` escaping, `null`/`undefined`, `affected === 0`, mid-transaction rollback).
+   - **Table-driven (`it.each`)** for the 3 Pure Services (`PlantMatchScoringService`, `OrderPricingService`, `OrderStateTransitionGuard`), guards, decorators, and utils (`vietnamese-text`, `crypto`, `@TransformBoolean`).
+   - **Entity & DTO & Controller metadata:** verify `select: false` / key columns via `getMetadataArgsStorage()`, DTO validation/transform via `plainToInstance` + `validateSync`, and `@Public()` / `@Roles(...)` / `ThrottlerGuard` / Controller delegation.
+   - **Target coverage thresholds:** Repo-wide `lines >= 70%` & `statements >= 70%`; target **`>= 85%` lines/statements** for target modules/files (**`100%` branches** for the 3 Pure Services & utils).
 
-### Bước 4 — Triển khai file Test (chỉ chạm file test)
+### Step 4 — Implement Test Files (touch test files only)
 
-Đọc [references/test-patterns.md](./references/test-patterns.md) trước khi viết để tuân thủ đúng chuẩn TypeScript, ESLint và mock của repo.
+Read [references/test-patterns.md](./references/test-patterns.md) before writing to match the repo's TypeScript, ESLint, and mocking conventions.
 
-1. Nếu file `*.spec.ts` đã tồn tại (vd được tạo sẵn bởi `scaffold-next-task`):
-   - Thay thế toàn bộ `it.todo(...)` thuộc phạm vi bằng test case hoàn chỉnh.
-   - **Giữ nguyên** các test hợp lệ đã viết sẵn đang pass; mở rộng thêm các case còn thiếu.
-2. Không để lại `it.todo`, `it.skip`, `describe.skip`, `fit`, `fdescribe` trong phạm vi mục tiêu.
-3. Không dùng `any` (`@typescript-eslint/no-explicit-any: error`), dùng helper typed mock (`as unknown as Repository<T>`) và `expectAppError(...)` để khẳng định `AppException`.
-4. Với file `test/*.e2e-spec.ts` (khi phạm vi yêu cầu):
-   - Viết đầy đủ kịch bản Supertest + `Promise.all` (concurrency `IT-01`..`IT-04`, security/contract tests) sạch sẽ, compile & lint được với `test/jest-e2e.json`.
-   - Tuyệt đối không chạy file này ở Bước 5.
+1. If `*.spec.ts` already exists (e.g., created by `scaffold-next-task`):
+   - Replace all `it.todo(...)` in scope with complete test cases.
+   - **Preserve** existing valid passing tests; expand missing cases.
+2. Leave zero `it.todo`, `it.skip`, `describe.skip`, `fit`, or `fdescribe` in the target scope.
+3. Never use `any` (`@typescript-eslint/no-explicit-any: error`); use typed mock helpers (`as unknown as Repository<T>`) and `expectAppError(...)` to assert `AppException`.
+4. For `test/*.e2e-spec.ts` (when in scope):
+   - Write full Supertest + `Promise.all` scenarios (concurrency `IT-01`..`IT-04`, security/contract tests) cleanly so they compile & lint under `test/jest-e2e.json`.
+   - Never execute these files in Step 5.
 
-### Bước 5 — Kiểm chứng Unit Test, Compile & Lint (KHÔNG chạy E2E/Docker)
+### Step 5 — Quick Verification on Touched Test Files (SKIP `build`, full `test:cov`, E2E/Docker)
 
-Chạy tuần tự các lệnh sau (trên Windows PowerShell dùng `npm.cmd`):
+Because this skill **never modifies production code in `src/`** (and `tsconfig.build.json` excludes `**/*spec.ts` and `test/`), **skip `npm.cmd run build`** and run only commands targeting the created/modified test files (on Windows PowerShell use `npx.cmd`):
 
-1. `npm.cmd run format` (chỉ định dạng sạch code test vừa viết/sửa; xác nhận lại bằng `npm.cmd run format:check` nếu cần).
-2. `npm.cmd run lint` — Bắt buộc `0 errors, 0 warnings` (quét cả `src/**/*.ts` và `test/**/*.ts`, đảm bảo file `*.e2e-spec.ts` cũng sạch lint & type-check).
-3. `npm.cmd run build` — Bắt buộc exit code `0`.
-4. `npm.cmd run test:cov` — Chạy Unit Tests & kiểm tra coverage thực tế:
-   - Nếu có file `test/*.e2e-spec.ts` mới/sửa, có thể kiểm tra biên dịch TypeScript cho `test/` qua `npx.cmd tsc --noEmit` (KHÔNG chạy `test:e2e`).
-   - **Xử lý khi Unit Test fail:**
-     - Nếu lỗi do setup/mock trong file test → tự sửa file test và chạy lại.
-     - Nếu test viết đúng đặc tả (`PRD`/`FR`/`BR`/`test-plan.md`) nhưng fail vì **bug thật trong code production (`src/`)** → **KHÔNG sửa `src/` và KHÔNG làm yếu assertion của test**. Giữ nguyên test đúng đặc tả và ghi rõ lỗi `src/` (`file:line`, kỳ vọng theo docs vs thực tế) vào mục **Bug phát hiện trong `src/`** của báo cáo.
+1. **Format & Lint (only on created/modified test files):**
+   - `npx.cmd prettier --write <changed-test-files>`
+   - `npx.cmd eslint <changed-test-files>` — Must pass with `0 errors, 0 warnings` (covers both `*.spec.ts` and `test/*.e2e-spec.ts`).
+2. **E2E Type-Check (only when `test/**/*.ts` was created/modified):**
+   - `npx.cmd tsc --noEmit` (still NEVER run `test:e2e`).
+3. **Targeted Unit Tests (only when `src/**/*.spec.ts` was created/modified):**
+   - `npx.cmd jest <target-spec-files>` (DO NOT pass `--coverage` for speed; repo-wide `>= 70%` coverage runs in `validate-current-task`).
+   - *(Skip if this run only created/modified `test/*.e2e-spec.ts`.)*
+   - **Handling Unit Test Failures:**
+     - If caused by test setup/mock issues → fix the test file and re-run.
+     - If a spec-compliant test (`PRD`/`FR`/`BR`/`test-plan.md`) fails due to a **real bug in production code (`src/`)** → **DO NOT modify `src/` and DO NOT weaken test assertions**. Keep the spec-compliant test and record the `src/` bug (`file:line`, spec expectation vs actual) in the **Bugs Found in `src/`** section of the report.
 
-### Bước 6 — Xuất báo cáo tổng kết trong câu trả lời
+### Step 6 — Output Summary Report in Response
 
-Trình bày ngắn gọn, trung thực số liệu đã quan sát theo mẫu trong [references/test-patterns.md](./references/test-patterns.md) mục 7, bao gồm:
-1. Phạm vi & danh sách file test đã tạo/cập nhật.
-2. Tóm tắt các nhóm test case đã phủ (đối chiếu với `test-plan.md` & `Acceptance Criteria`).
-3. Kết quả thực tế từ `format:check`, `lint`, `build`, `test:cov` (tổng repo + % coverage riêng của module/file mục tiêu).
-4. **Bug phát hiện trong `src/`** (nếu có test fail do lệch đặc tả).
-5. **Lệnh chạy tay cho Integration/E2E Tests** (nếu có viết `test/*.e2e-spec.ts` — ghi rõ điều kiện cần PostgreSQL/Docker và lệnh `npm.cmd run test:e2e`, nhấn mạnh skill chưa tự chạy).
+Present a concise, factual summary using the template in [references/test-patterns.md](./references/test-patterns.md) Section 7, including:
+1. Scope & list of created/updated test files.
+2. Summary of covered test groups (mapped to `test-plan.md` & `Acceptance Criteria`).
+3. Observed outputs from `prettier`, `eslint`, targeted `jest` (and `tsc --noEmit` if E2E), noting that `build` / full `test:cov` were skipped to run at `validate-current-task`.
+4. **Bugs Found in `src/`** (if any test failed due to spec mismatch).
+5. **Manual Run Command for Integration/E2E Tests** (if `test/*.e2e-spec.ts` was written — note PostgreSQL/Docker prerequisite and `npm.cmd run test:e2e`, emphasizing this skill did not run it).

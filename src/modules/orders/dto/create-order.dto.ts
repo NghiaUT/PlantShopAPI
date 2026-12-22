@@ -117,7 +117,7 @@ export class CreateOrderDto {
   @ApiPropertyOptional({
     enum: PaymentMethod,
     default: PaymentMethod.COD,
-    description: 'Phương thức thanh toán (Phase 1 chỉ hỗ trợ COD; VNPAY mở ở T-206)',
+    description: 'Phương thức thanh toán (COD hoặc VNPAY)',
   })
   @IsOptional()
   @IsEnum(PaymentMethod)
