@@ -8,6 +8,10 @@ describe('validateEnv', () => {
     JWT_REFRESH_SECRET: 'refresh-secret',
     PUBLIC_BASE_URL: 'http://localhost:3000',
     UPLOAD_DIR: './uploads',
+    VNP_TMN_CODE: 'DEMO_TMN_CODE',
+    VNP_HASH_SECRET: 'demo-vnpay-hash-secret-change-me',
+    VNP_URL: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+    VNP_RETURN_URL: 'http://localhost:3000/api/v1/payments/vnpay-return',
   };
 
   it('applies defaults for optional variables when omitted', () => {
@@ -28,15 +32,29 @@ describe('validateEnv', () => {
       NODE_ENV: '',
       PORT: '',
       AUTO_SEED: '',
-      VNP_TMN_CODE: '',
+      SMTP_HOST: '',
       SMTP_PORT: '',
+      GOOGLE_CLIENT_ID: '',
     });
 
     expect(result.NODE_ENV).toBe('development');
     expect(result.PORT).toBe(3000);
     expect(result.AUTO_SEED).toBe(false);
-    expect(result.VNP_TMN_CODE).toBeUndefined();
+    expect(result.SMTP_HOST).toBeUndefined();
     expect(result.SMTP_PORT).toBeUndefined();
+    expect(result.GOOGLE_CLIENT_ID).toBeUndefined();
+  });
+
+  it('rejects missing or empty required VNPAY variables', () => {
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        VNP_TMN_CODE: '',
+        VNP_HASH_SECRET: '',
+        VNP_URL: '',
+        VNP_RETURN_URL: '',
+      }),
+    ).toThrow(/VNP_TMN_CODE.*VNP_HASH_SECRET.*VNP_URL.*VNP_RETURN_URL/s);
   });
 
   it.each([
