@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Wishlist } from '../wishlists/entities/wishlist.entity';
 import { Notification } from './entities/notification.entity';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
@@ -10,7 +9,7 @@ import { NotificationsService } from './notifications.service';
  * (`T-205`, `US-11`, `FR-028`, `BR-016`, `BR-017`, `NFR-013`, `ADR-010`).
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([Notification, Wishlist])],
+  imports: [TypeOrmModule.forFeature([Notification])],
   controllers: [NotificationsController],
   providers: [NotificationsService],
   exports: [NotificationsService],

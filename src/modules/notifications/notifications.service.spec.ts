@@ -22,7 +22,6 @@ import {
 import { AppException } from '../../common/exceptions/app.exception';
 import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { User } from '../users/entities/user.entity';
-import { type Wishlist } from '../wishlists/entities/wishlist.entity';
 import { Notification } from './entities/notification.entity';
 import {
   BACK_IN_STOCK_NOTIFICATION_TITLE,
@@ -101,9 +100,6 @@ function createServiceHarness(options: HarnessOptions = {}) {
       ? jest.fn<Promise<unknown>, [string, unknown[]?]>().mockRejectedValue(options.queryError)
       : jest.fn<Promise<unknown>, [string, unknown[]?]>().mockResolvedValue([]);
 
-  const wishlistCreateQueryBuilder = jest.fn();
-  const wishlistDelete = jest.fn();
-
   const notificationRepository = {
     findAndCount,
     findOne,
@@ -111,12 +107,7 @@ function createServiceHarness(options: HarnessOptions = {}) {
     query: notificationQuery,
   } as unknown as Repository<Notification>;
 
-  const wishlistRepository = {
-    createQueryBuilder: wishlistCreateQueryBuilder,
-    delete: wishlistDelete,
-  } as unknown as Repository<Wishlist>;
-
-  const service = new NotificationsService(notificationRepository, wishlistRepository);
+  const service = new NotificationsService(notificationRepository);
 
   return {
     service,
@@ -124,8 +115,6 @@ function createServiceHarness(options: HarnessOptions = {}) {
     findOne,
     save,
     notificationQuery,
-    wishlistCreateQueryBuilder,
-    wishlistDelete,
   };
 }
 
@@ -365,8 +354,7 @@ describe('NotificationsModule (T-205)', () => {
   describe('NotificationsService.handleProductRestocked', () => {
     it('nên chạy 1 câu SQL INSERT ... SELECT từ wishlists theo productId với 5 bind params (BACK_IN_STOCK, metadata { productId }, is_read=false), không load wishlists lên RAM và giữ nguyên wishlists (FR-028, BR-015, BR-016)', async () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-      const { service, notificationQuery, wishlistCreateQueryBuilder, wishlistDelete } =
-        createServiceHarness();
+      const { service, notificationQuery } = createServiceHarness();
       const event: ProductRestockedEvent = {
         productId: PRODUCT_ID,
         productName: 'Cây Trầu Bà Lá Xẻ',
@@ -374,8 +362,6 @@ describe('NotificationsModule (T-205)', () => {
 
       await service.handleProductRestocked(event);
 
-      expect(wishlistCreateQueryBuilder).not.toHaveBeenCalled();
-      expect(wishlistDelete).not.toHaveBeenCalled();
       expect(notificationQuery).toHaveBeenCalledTimes(1);
 
       const [sql, params] = notificationQuery.mock.calls[0] ?? ['', []];
