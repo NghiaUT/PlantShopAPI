@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
@@ -23,7 +23,12 @@ import {
   OrderTransitionActor,
 } from './services/order-state-transition.guard';
 import { createPaginationMeta } from '../../common/utils/create-pagination-meta.util';
-import { hmacSha512Hex } from '../../common/utils/crypto.util';
+import {
+  formatVnpayDateGmt7,
+  normalizeVnpayIpAddr,
+  signVnpayParams,
+} from '../../common/utils/vnpay.util';
+import { restoreOrderItemsStock, sortOrderItemsByProductId } from './utils/order-stock.util';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import {
@@ -106,7 +111,7 @@ export class OrdersService {
     });
 
     // 4. Bản sao items để sắp xếp theo productId tăng dần để tránh deadlock
-    const sortItems = this.sortItems(dto.items);
+    const sortItems = sortOrderItemsByProductId(dto.items);
 
     // 5. Thực thi logic chính trong một transaction
     const { savedOrder } = await this.dataSource.transaction(async (manager) => {
@@ -410,13 +415,9 @@ export class OrdersService {
       }
 
       if (transition.effects.restoreStock) {
-        const sortItems = this.sortItems(order.items);
-
-        for (const item of sortItems) {
-          await this.restoreStockProduct(manager, item);
-        }
         // TUYỆT ĐỐI KHÔNG phát sự kiện `product.restocked` khi hoàn kho do hủy đơn (`BR-017`).
         // (Hook Phase 3 `T-301`: hoàn 100% `order.usedPoints` nếu `transition.effects.refundUsedPoints`).
+        await restoreOrderItemsStock(manager, order.items);
       }
 
       const updatedOrder = await manager.getRepository(Order).findOne({
@@ -584,12 +585,8 @@ export class OrdersService {
       }
 
       if (transition.effects.restoreStock) {
-        const sortItems = this.sortItems(order.items);
-
-        for (const item of sortItems) {
-          // Không phát sự kiện product.restocked.
-          await this.restoreStockProduct(manager, item);
-        }
+        // Không phát sự kiện product.restocked.
+        await restoreOrderItemsStock(manager, order.items);
       }
       // (Hook Phase 3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
       // (Hook Phase 3 `T-301`) Nếu `transition.effects.awardEarnedPoints && order.earnedPoints > 0`: cộng `order.earnedPoints` vào `users.green_points` đúng 1 lần (`BR-006`, `IT-03`).
@@ -761,69 +758,12 @@ export class OrdersService {
       vnp_OrderType: 'other',
       vnp_Locale: 'vn',
       vnp_ReturnUrl: returnUrl,
-      vnp_IpAddr: clientIp || '127.0.0.1',
-      vnp_CreateDate: this.formatVnpayDateGmt7(order.createdAt),
-      vnp_ExpireDate: this.formatVnpayDateGmt7(order.paymentExpiresAt),
+      vnp_IpAddr: normalizeVnpayIpAddr(clientIp),
+      vnp_CreateDate: formatVnpayDateGmt7(order.createdAt),
+      vnp_ExpireDate: formatVnpayDateGmt7(order.paymentExpiresAt),
     };
 
-    const sortedParams = new URLSearchParams();
-    for (const key of Object.keys(vnpParams).sort()) {
-      sortedParams.append(key, vnpParams[key]);
-    }
-
-    const queryString = sortedParams.toString();
-    const secureHash = hmacSha512Hex(hashSecret, queryString);
+    const { queryString, secureHash } = signVnpayParams(vnpParams, hashSecret);
     return `${vnpUrl}?${queryString}&vnp_SecureHash=${secureHash}`;
-  }
-
-  /**
-   * Format Date sang chuỗi `yyyyMMddHHmmss` theo múi giờ `Asia/Ho_Chi_Minh` (`GMT+7`, `ADR-005`).
-   */
-  private formatVnpayDateGmt7(date: Date): string {
-    const gmt7 = new Date(date.getTime() + 7 * 60 * 60 * 1000);
-    const pad = (value: number): string => String(value).padStart(2, '0');
-
-    const year = gmt7.getUTCFullYear();
-    const month = pad(gmt7.getUTCMonth() + 1);
-    const day = pad(gmt7.getUTCDate());
-    const hours = pad(gmt7.getUTCHours());
-    const minutes = pad(gmt7.getUTCMinutes());
-    const seconds = pad(gmt7.getUTCSeconds());
-
-    return `${year}${month}${day}${hours}${minutes}${seconds}`;
-  }
-
-  /** Helper hỗ trợ sort danh sách item theo product.id ASC */
-  private sortItems<T extends { productId: string }>(items: T[]): T[] {
-    return [...(items ?? [])].sort((a, b) =>
-      a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
-    );
-  }
-
-  /**
-   * Helper hỗ trợ hoàn kho trong transaction khi hủy đơn (ADMIN và CUSTOMER)
-   * Atomic increment stock
-   * @param manager Entity Manager của transaction
-   * @param item OrderItem cần hoàn
-   */
-  private async restoreStockProduct(manager: EntityManager, item: OrderItem): Promise<void> {
-    const result = await manager
-      .getRepository(Product)
-      .createQueryBuilder()
-      .update(Product)
-      .set({
-        stock: () => '"stock" + :qty',
-      })
-      .where('id = :id', { id: item.productId })
-      .setParameter('qty', item.quantity)
-      .execute();
-
-    if (result.affected !== 1) {
-      throw new AppException({
-        statusCode: HttpStatus.NOT_FOUND,
-        errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Product ${item.productId} not found`,
-      });
-    }
   }
 }

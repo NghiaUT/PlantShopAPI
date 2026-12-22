@@ -1,6 +1,6 @@
 import { config as loadEnv } from 'dotenv';
 import { Client } from 'pg';
-import { hmacSha512Hex } from '../src/common/utils/crypto.util';
+import { buildMockVnpayIpnParams, signVnpayParams } from '../src/common/utils/vnpay.util';
 
 export type MockIpnMode = 'success' | 'fail';
 
@@ -30,20 +30,6 @@ function parseCliArgs(argv: string[]): { orderId: string; mode: MockIpnMode } {
   }
 
   return { orderId, mode: modeRaw };
-}
-
-function formatVnpayDateGmt7(date: Date): string {
-  const gmt7 = new Date(date.getTime() + 7 * 60 * 60 * 1000);
-  const pad = (value: number): string => String(value).padStart(2, '0');
-
-  const year = gmt7.getUTCFullYear();
-  const month = pad(gmt7.getUTCMonth() + 1);
-  const day = pad(gmt7.getUTCDate());
-  const hours = pad(gmt7.getUTCHours());
-  const minutes = pad(gmt7.getUTCMinutes());
-  const seconds = pad(gmt7.getUTCSeconds());
-
-  return `${year}${month}${day}${hours}${minutes}${seconds}`;
 }
 
 function requireEnv(name: string): string {
@@ -89,29 +75,15 @@ async function run(): Promise<void> {
       throw new Error(`Order ${orderId} has no vnp_txn_ref`);
     }
 
-    const isSuccess = mode === 'success';
-    const vnpParams: Record<string, string> = {
-      vnp_TmnCode: vnpTmnCode,
-      vnp_Amount: String(Number(order.total_amount) * 100),
-      vnp_TxnRef: order.vnp_txn_ref,
-      vnp_OrderInfo: `Thanh toan don hang ${order.id}`,
-      vnp_ResponseCode: isSuccess ? '00' : '24',
-      vnp_TransactionStatus: isSuccess ? '00' : '02',
-      vnp_TransactionNo: isSuccess
-        ? String(Math.floor(10_000_000 + Math.random() * 90_000_000))
-        : '0',
-      vnp_PayDate: formatVnpayDateGmt7(new Date()),
-      vnp_BankCode: 'NCB',
-      vnp_CardType: 'ATM',
-    };
+    const vnpParams = buildMockVnpayIpnParams({
+      tmnCode: vnpTmnCode,
+      orderId: order.id,
+      vnpTxnRef: order.vnp_txn_ref,
+      totalAmount: Number(order.total_amount),
+      mode,
+    });
 
-    const sortedParams = new URLSearchParams();
-    for (const key of Object.keys(vnpParams).sort()) {
-      sortedParams.append(key, vnpParams[key]);
-    }
-
-    const queryString = sortedParams.toString();
-    const secureHash = hmacSha512Hex(vnpHashSecret, queryString);
+    const { queryString, secureHash } = signVnpayParams(vnpParams, vnpHashSecret);
     const url = `${baseUrl}/api/v1/payments/vnpay-ipn?${queryString}&vnp_SecureHash=${secureHash}`;
 
     const response = await fetch(url);

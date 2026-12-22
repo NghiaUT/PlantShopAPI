@@ -2541,6 +2541,62 @@ describe('OrdersModule VNPay & confirm-refund (T-206)', () => {
       expect('paymentUrl' in listRes.data[0]).toBe(false);
     });
 
+    it.each([
+      ['::1', '127.0.0.1'],
+      ['::ffff:203.0.113.5', '203.0.113.5'],
+    ])(
+      'nên chuẩn hóa clientIp %s thành IPv4 %s cho tham số vnp_IpAddr',
+      async (rawIp, expectedIpv4) => {
+        const { service, dataSource, configService } = createServiceHarness();
+        setupVnpayConfigMock(configService);
+        const savedOrder = createMockOrder({
+          paymentMethod: PaymentMethod.VNPAY,
+          vnpTxnRef: ORDER_ID.replace(/-/g, ''),
+          createdAt: new Date('2026-12-14T02:00:00.000Z'),
+          paymentExpiresAt: new Date('2026-12-14T02:15:00.000Z'),
+        });
+
+        const manager = {
+          getRepository: jest.fn((entity: unknown) => {
+            if (entity === User) return { findOne: jest.fn().mockResolvedValue(createMockUser()) };
+            if (entity === Order) {
+              return {
+                count: jest.fn().mockResolvedValue(0),
+                save: jest.fn().mockResolvedValue(savedOrder),
+                update: jest.fn().mockResolvedValue({ affected: 1 }),
+              };
+            }
+            if (entity === OrderItem) {
+              return { save: jest.fn().mockResolvedValue([createMockOrderItem()]) };
+            }
+            return {};
+          }),
+          query: jest.fn().mockResolvedValue([
+            [
+              {
+                id: PRODUCT_ID_A,
+                name: 'Cây Trầu Bà',
+                price: 100_000,
+                product_type: ProductType.PLANT,
+                size: ProductSize.MEDIUM,
+              },
+            ],
+            1,
+          ]),
+        } as unknown as EntityManager;
+        dataSource.transaction = mockTransaction(manager);
+
+        const dto = plainToInstance(
+          CreateOrderDto,
+          createValidCreateOrderPayload({ paymentMethod: PaymentMethod.VNPAY }),
+        );
+
+        const createRes = await service.createCustomerOrder(USER_ID, dto, rawIp);
+        const parsedUrl = new URL(createRes.paymentUrl ?? '');
+        expect(parsedUrl.searchParams.get('vnp_IpAddr')).toBe(expectedIpv4);
+      },
+    );
+
     it('nên giữ paymentExpiresAt = null và không trả paymentUrl khi tạo đơn COD (BR-018)', async () => {
       const { service, dataSource, configService } = createServiceHarness();
       const savedOrder = createMockOrder({
