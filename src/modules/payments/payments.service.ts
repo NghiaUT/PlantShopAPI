@@ -2,7 +2,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { timingSafeEqual } from 'node:crypto';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { AppException } from '../../common/exceptions/app.exception';
 import { hmacSha512Hex } from '../../common/utils/crypto.util';
@@ -13,7 +13,7 @@ import {
   OrderTransitionAction,
   OrderTransitionActor,
 } from '../orders/services/order-state-transition.guard';
-import { Product } from '../products/entities/product.entity';
+import { restoreOrderItemsStock } from '../orders/utils/order-stock.util';
 import { VnpayIpnResponseDto, VnpayReturnResponseDto } from './dto/vnpay-response.dto';
 import { VNPAY_IPN_RESPONSES, VNPAY_SUCCESS_CODE } from './payments.constants';
 
@@ -45,60 +45,60 @@ export class PaymentsService {
         return { ...VNPAY_IPN_RESPONSES.INVALID_CHECKSUM };
       }
 
-      // 2. Tìm đơn theo vnp_TxnRef (RspCode '01')
+      // 2. Lấy vnp_TxnRef (RspCode '01' nếu thiếu)
       const vnpTxnRef = this.getStringParam(rawQuery, 'vnp_TxnRef');
       if (!vnpTxnRef) {
         return { ...VNPAY_IPN_RESPONSES.ORDER_NOT_FOUND };
       }
 
-      const order = await this.orderRepository.findOne({
-        where: { vnpTxnRef },
-        relations: { items: true },
-      });
-
-      if (!order) {
-        return { ...VNPAY_IPN_RESPONSES.ORDER_NOT_FOUND };
-      }
-
-      // 3. Kiểm tra vnp_Amount === String(order.totalAmount * 100) (RspCode '04')
       const vnpAmountRaw = this.getStringParam(rawQuery, 'vnp_Amount');
-      if (!vnpAmountRaw || !/^\d+$/.test(vnpAmountRaw)) {
-        return { ...VNPAY_IPN_RESPONSES.INVALID_AMOUNT };
-      }
-
-      const expectedAmount = String(order.totalAmount * 100);
-      if (vnpAmountRaw !== expectedAmount) {
-        return { ...VNPAY_IPN_RESPONSES.INVALID_AMOUNT };
-      }
-
-      // 4. Xác định kết quả thanh toán: thành công chỉ khi vnp_ResponseCode === '00' && vnp_TransactionStatus === '00'
       const vnpResponseCode = this.getStringParam(rawQuery, 'vnp_ResponseCode');
       const vnpTransactionStatus = this.getStringParam(rawQuery, 'vnp_TransactionStatus');
       const isSuccess =
         vnpResponseCode === VNPAY_SUCCESS_CODE && vnpTransactionStatus === VNPAY_SUCCESS_CODE;
-
       const action = isSuccess
         ? OrderTransitionAction.IPN_PAYMENT_SUCCESS
         : OrderTransitionAction.IPN_PAYMENT_FAILED;
 
-      // 5. Tra cứu State Machine cho SYSTEM_IPN (#8, #9, #16); không khớp -> '02'
-      const transition = this.orderStateTransitionGuard.resolveTransition({
-        paymentMethod: order.paymentMethod,
-        currentOrderStatus: order.orderStatus,
-        currentPaymentStatus: order.paymentStatus,
-        actor: OrderTransitionActor.SYSTEM_IPN,
-        action,
-      });
-
-      if (!transition) {
-        return { ...VNPAY_IPN_RESPONSES.ORDER_ALREADY_CONFIRMED };
-      }
-
       const vnpTransactionNo = this.getStringParam(rawQuery, 'vnp_TransactionNo') ?? null;
       const vnpPayDate = this.getStringParam(rawQuery, 'vnp_PayDate') ?? null;
 
-      // 6. Thực thi atomic UPDATE trong transaction; chỉ chạy side effects khi affected === 1
+      // 3-6. Khóa dòng orders bằng FOR UPDATE trong transaction trước khi resolveTransition
+      // (không join relations ở đây vì PostgreSQL không cho FOR UPDATE trên outer join).
       return await this.dataSource.transaction(async (manager) => {
+        const order = await manager.getRepository(Order).findOne({
+          where: { vnpTxnRef },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!order) {
+          return { ...VNPAY_IPN_RESPONSES.ORDER_NOT_FOUND };
+        }
+
+        // 3. Kiểm tra vnp_Amount === String(order.totalAmount * 100) (RspCode '04')
+        if (!vnpAmountRaw || !/^\d+$/.test(vnpAmountRaw)) {
+          return { ...VNPAY_IPN_RESPONSES.INVALID_AMOUNT };
+        }
+
+        const expectedAmount = String(order.totalAmount * 100);
+        if (vnpAmountRaw !== expectedAmount) {
+          return { ...VNPAY_IPN_RESPONSES.INVALID_AMOUNT };
+        }
+
+        // 5. Tra cứu State Machine cho SYSTEM_IPN (#8, #9, #16); không khớp -> '02'
+        const transition = this.orderStateTransitionGuard.resolveTransition({
+          paymentMethod: order.paymentMethod,
+          currentOrderStatus: order.orderStatus,
+          currentPaymentStatus: order.paymentStatus,
+          actor: OrderTransitionActor.SYSTEM_IPN,
+          action,
+        });
+
+        if (!transition) {
+          return { ...VNPAY_IPN_RESPONSES.ORDER_ALREADY_CONFIRMED };
+        }
+
+        // 6. Thực thi atomic UPDATE trong transaction; chỉ chạy side effects khi affected === 1
         const updatePayload: Partial<Order> = {
           orderStatus: transition.nextOrderStatus,
           paymentStatus: transition.nextPaymentStatus,
@@ -131,11 +131,11 @@ export class PaymentsService {
         }
 
         if (transition.effects.restoreStock) {
-          const sortedItems = this.sortItemsByProductId(order.items);
-          for (const item of sortedItems) {
-            // BR-017: hoàn kho do hủy/thất bại đơn TUYỆT ĐỐI KHÔNG phát sự kiện product.restocked
-            await this.restoreStockProduct(manager, item);
-          }
+          const orderItems = await manager.getRepository(OrderItem).find({
+            where: { orderId: order.id },
+          });
+          // BR-017: hoàn kho do hủy/thất bại đơn TUYỆT ĐỐI KHÔNG phát sự kiện product.restocked
+          await restoreOrderItemsStock(manager, orderItems);
         }
 
         // (Hook Phase 3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
@@ -242,32 +242,5 @@ export class PaymentsService {
   private getStringParam(rawQuery: VnpayRawQuery, key: string): string | undefined {
     const value = rawQuery[key];
     return typeof value === 'string' ? value : undefined;
-  }
-
-  private sortItemsByProductId(items: OrderItem[] | undefined): OrderItem[] {
-    return [...(items ?? [])].sort((a, b) =>
-      a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
-    );
-  }
-
-  private async restoreStockProduct(manager: EntityManager, item: OrderItem): Promise<void> {
-    const result = await manager
-      .getRepository(Product)
-      .createQueryBuilder()
-      .update(Product)
-      .set({
-        stock: () => '"stock" + :qty',
-      })
-      .where('id = :id', { id: item.productId })
-      .setParameter('qty', item.quantity)
-      .execute();
-
-    if (result.affected !== 1) {
-      throw new AppException({
-        statusCode: HttpStatus.NOT_FOUND,
-        errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Product ${item.productId} not found`,
-      });
-    }
   }
 }

@@ -21,6 +21,7 @@ import { OrderItem } from '../orders/entities/order-item.entity';
 import { Order } from '../orders/entities/order.entity';
 import { SYSTEM_CANCEL_REASONS } from '../orders/orders.constants';
 import { OrderStateTransitionGuard } from '../orders/services/order-state-transition.guard';
+import { Product } from '../products/entities/product.entity';
 import { PaymentsController } from './payments.controller';
 import { VNPAY_IPN_RESPONSES } from './payments.constants';
 import { PaymentsService, type VnpayRawQuery } from './payments.service';
@@ -120,6 +121,8 @@ function createTestOrder(overrides: Partial<Order> = {}): Order {
 describe('PaymentsService & PaymentsController (T-207)', () => {
   let service: PaymentsService;
   let orderFindOne: jest.Mock;
+  let lockedOrderFindOne: jest.Mock;
+  let orderItemFind: jest.Mock;
   let orderUpdateBuilder: MockUpdateBuilder;
   let productUpdateBuilder: MockUpdateBuilder;
   let restoreProductIdsOrder: string[];
@@ -130,6 +133,8 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
 
   beforeEach(() => {
     orderFindOne = jest.fn();
+    lockedOrderFindOne = jest.fn();
+    orderItemFind = jest.fn().mockResolvedValue(createTestOrder().items);
     orderUpdateBuilder = createMockUpdateBuilder(1);
     productUpdateBuilder = createMockUpdateBuilder(1);
     restoreProductIdsOrder = [];
@@ -145,8 +150,19 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
 
     mockManager = {
       createQueryBuilder: jest.fn().mockReturnValue(orderUpdateBuilder),
-      getRepository: jest.fn().mockReturnValue({
-        createQueryBuilder: jest.fn().mockReturnValue(productUpdateBuilder),
+      getRepository: jest.fn((entity: unknown) => {
+        if (entity === Order) {
+          return { findOne: lockedOrderFindOne };
+        }
+        if (entity === OrderItem) {
+          return { find: orderItemFind };
+        }
+        if (entity === Product) {
+          return {
+            createQueryBuilder: jest.fn().mockReturnValue(productUpdateBuilder),
+          };
+        }
+        return {};
       }),
     } as unknown as EntityManager;
 
@@ -252,6 +268,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
       );
 
       orderFindOne.mockResolvedValueOnce(null);
+      lockedOrderFindOne.mockResolvedValueOnce(null);
       const unknownOrderQuery = signVnpayQuery({
         vnp_TxnRef: 'TXN_UNKNOWN',
         vnp_Amount: '25000000',
@@ -261,12 +278,16 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
       expect(await service.handleVnpayIpn(unknownOrderQuery)).toEqual(
         VNPAY_IPN_RESPONSES.ORDER_NOT_FOUND,
       );
-      expect(transaction).not.toHaveBeenCalled();
+      expect(lockedOrderFindOne).toHaveBeenCalledWith({
+        where: { vnpTxnRef: 'TXN_UNKNOWN' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(orderUpdateBuilder.execute).not.toHaveBeenCalled();
     });
 
     it('should return RspCode 04 when vnp_Amount is invalid or does not equal totalAmount * 100 (BR-023 step 3)', async () => {
       const order = createTestOrder({ totalAmount: 250000 });
-      orderFindOne.mockResolvedValue(order);
+      lockedOrderFindOne.mockResolvedValue(order);
 
       const nonNumericAmount = signVnpayQuery({
         vnp_TxnRef: order.vnpTxnRef as string,
@@ -287,12 +308,12 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
       expect(await service.handleVnpayIpn(mismatchedAmount)).toEqual(
         VNPAY_IPN_RESPONSES.INVALID_AMOUNT,
       );
-      expect(transaction).not.toHaveBeenCalled();
+      expect(orderUpdateBuilder.execute).not.toHaveBeenCalled();
     });
 
     it('should update PENDING/UNPAID -> PENDING/PAID and save vnpTransactionNo & vnpPayDate returning RspCode 00 (BR-022 #8)', async () => {
       const order = createTestOrder();
-      orderFindOne.mockResolvedValueOnce(order);
+      lockedOrderFindOne.mockResolvedValueOnce(order);
 
       const query = signVnpayQuery({
         vnp_TxnRef: order.vnpTxnRef as string,
@@ -326,7 +347,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
 
     it('should update PENDING/UNPAID -> CANCELLED/FAILED, restore stock sorted by productId ASC without emitting product.restocked, and return RspCode 00 (BR-022 #9, BR-017)', async () => {
       const order = createTestOrder();
-      orderFindOne.mockResolvedValueOnce(order);
+      lockedOrderFindOne.mockResolvedValueOnce(order);
 
       const query = signVnpayQuery({
         vnp_TxnRef: order.vnpTxnRef as string,
@@ -338,6 +359,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
       const result = await service.handleVnpayIpn(query);
 
       expect(result).toEqual(VNPAY_IPN_RESPONSES.CONFIRM_SUCCESS);
+      expect(orderItemFind).toHaveBeenCalledWith({ where: { orderId: order.id } });
       expect(orderUpdateBuilder.set).toHaveBeenCalledWith({
         orderStatus: OrderStatus.CANCELLED,
         paymentStatus: PaymentStatus.FAILED,
@@ -350,7 +372,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
 
     it('should treat vnp_ResponseCode=00 with vnp_TransactionStatus!=00 as payment failure (FR-021, BR-023)', async () => {
       const order = createTestOrder();
-      orderFindOne.mockResolvedValueOnce(order);
+      lockedOrderFindOne.mockResolvedValueOnce(order);
 
       const query = signVnpayQuery({
         vnp_TxnRef: order.vnpTxnRef as string,
@@ -380,7 +402,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
           orderStatus: OrderStatus.CANCELLED,
           paymentStatus: initialPaymentStatus,
         });
-        orderFindOne.mockResolvedValueOnce(order);
+        lockedOrderFindOne.mockResolvedValueOnce(order);
 
         const query = signVnpayQuery({
           vnp_TxnRef: order.vnpTxnRef as string,
@@ -413,7 +435,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
       'should return RspCode 02 idempotently when order is already in $orderStatus/$paymentStatus (BR-023 step 5, IT-04)',
       async ({ orderStatus, paymentStatus }) => {
         const order = createTestOrder({ orderStatus, paymentStatus });
-        orderFindOne.mockResolvedValueOnce(order);
+        lockedOrderFindOne.mockResolvedValueOnce(order);
 
         const query = signVnpayQuery({
           vnp_TxnRef: order.vnpTxnRef as string,
@@ -425,13 +447,13 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
         const result = await service.handleVnpayIpn(query);
 
         expect(result).toEqual(VNPAY_IPN_RESPONSES.ORDER_ALREADY_CONFIRMED);
-        expect(transaction).not.toHaveBeenCalled();
+        expect(orderUpdateBuilder.execute).not.toHaveBeenCalled();
       },
     );
 
     it('should return RspCode 02 without restoring stock when atomic UPDATE affected !== 1 (race condition)', async () => {
       const order = createTestOrder();
-      orderFindOne.mockResolvedValueOnce(order);
+      lockedOrderFindOne.mockResolvedValueOnce(order);
       orderUpdateBuilder.execute.mockResolvedValueOnce({ affected: 0, raw: [], generatedMaps: [] });
 
       const query = signVnpayQuery({
@@ -449,7 +471,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
     });
 
     it('should return RspCode 99 and log ERROR when an unexpected exception occurs (BR-023 step 6)', async () => {
-      orderFindOne.mockRejectedValueOnce(new Error('DB connection lost'));
+      lockedOrderFindOne.mockRejectedValueOnce(new Error('DB connection lost'));
 
       const query = signVnpayQuery({
         vnp_TxnRef: 'TXN_20261219_001',

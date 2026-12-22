@@ -801,4 +801,48 @@ describe('Phase 2 Integration & M2 Acceptance (e2e - P2, T-209)', () => {
       }
     });
   });
+
+  describe('VNPay IPN vs Customer Cancel Concurrency (P2 Hardening)', () => {
+    it('nên đảm bảo IPN thành công luôn trả RspCode 00 và đơn chuyển PAID hoặc REFUND_PENDING khi race song song với cancel', async () => {
+      const { customerToken, orderId, vnpTxnRef, totalAmount } = await createVnpayOrderFixture();
+
+      const ipnQuery = signVnpayQuery(
+        {
+          vnp_TmnCode: vnpTmnCode,
+          vnp_Amount: String(totalAmount * 100),
+          vnp_TxnRef: vnpTxnRef,
+          vnp_OrderInfo: `Thanh toan don hang ${orderId}`,
+          vnp_ResponseCode: '00',
+          vnp_TransactionStatus: '00',
+          vnp_TransactionNo: '88776655',
+          vnp_PayDate: '20261221170000',
+          vnp_BankCode: 'NCB',
+        },
+        vnpHashSecret,
+      );
+
+      const [cancelRes, ipnRes] = await Promise.all([
+        httpRequest(ctx.httpServer)
+          .patch(`/api/v1/orders/${orderId}/cancel`)
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({ cancelReason: 'Race cancel vs IPN' }),
+        httpRequest(ctx.httpServer).get('/api/v1/payments/vnpay-ipn').query(ipnQuery),
+      ]);
+
+      expect(ipnRes.status).toBe(200);
+      expect(ipnRes.body as VnpayIpnResponseDto).toEqual(VNPAY_IPN_RESPONSES.CONFIRM_SUCCESS);
+
+      const finalOrder = await ctx.dataSource.getRepository(Order).findOneByOrFail({ id: orderId });
+      expect(finalOrder.vnpTransactionNo).toBe('88776655');
+
+      if (cancelRes.status === 200) {
+        expect(finalOrder.orderStatus).toBe(OrderStatus.CANCELLED);
+        expect(finalOrder.paymentStatus).toBe(PaymentStatus.REFUND_PENDING);
+      } else {
+        expect(cancelRes.status).toBe(409);
+        expect(finalOrder.orderStatus).toBe(OrderStatus.PENDING);
+        expect(finalOrder.paymentStatus).toBe(PaymentStatus.PAID);
+      }
+    });
+  });
 });
