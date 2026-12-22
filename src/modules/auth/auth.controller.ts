@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
@@ -17,6 +18,7 @@ import {
   RefreshResponseDto,
   RegisterResponseDto,
 } from './dto/auth-response.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -27,7 +29,7 @@ import { RegisterDto } from './dto/register.dto';
  * Lưu ý (`NFR-002`, `ADR-003`):
  * - Gắn `@UseGuards(ThrottlerGuard)` CỤC BỘ trên `register` và `login` (10 req/phút/IP),
  *   không bật global rate limit để tránh ảnh hưởng test concurrency.
- * - `google` & `verify-email` ở Phase 3.
+ * - `google` (`T-302`) & `verify-email` (`T-303`) ở Phase 3.
  */
 @ApiTags('Auth')
 @Controller('auth')
@@ -77,5 +79,22 @@ export class AuthController {
   @ApiOkResponse({ type: LogoutResponseDto })
   logout(@Body() dto: RefreshTokenDto): Promise<LogoutResponseDto> {
     return this.authService.logout(dto);
+  }
+
+  @Public()
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Đăng nhập bằng Google OAuth 2.0 (idToken)' })
+  @ApiOkResponse({ type: LoginResponseDto })
+  @ApiBadRequestResponse({ description: 'Dữ liệu đầu vào không hợp lệ (VALIDATION_ERROR)' })
+  @ApiUnauthorizedResponse({
+    description:
+      'Google idToken không hợp lệ hoặc email chưa xác thực (UNAUTHORIZED / GOOGLE_EMAIL_NOT_VERIFIED)',
+  })
+  @ApiConflictResponse({
+    description: 'Email đã liên kết với một Google ID khác (GOOGLE_ACCOUNT_CONFLICT)',
+  })
+  loginWithGoogle(@Body() dto: GoogleLoginDto): Promise<LoginResponseDto> {
+    return this.authService.loginWithGoogle(dto);
   }
 }

@@ -11,15 +11,19 @@ import {
   type RefreshResponseDto,
   type RegisterResponseDto,
 } from './dto/auth-response.dto';
+import { type GoogleLoginDto } from './dto/google-login.dto';
 import { type LoginDto } from './dto/login.dto';
 import { type RefreshTokenDto } from './dto/refresh-token.dto';
 import { type RegisterDto } from './dto/register.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
+import { GoogleTokenVerifierService } from './services/google-token-verifier.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
+import { UserRole } from '../../common/enums/database.enums';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
 import { sha256Hex } from '../../common/utils/crypto.util';
+import { isUniqueKeyViolation } from '../../common/utils/postgres-errors.util';
 import { JwtUserPayload } from '../../common/decorators/current-user.decorator';
 
 export interface IssuedTokenPair {
@@ -44,6 +48,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly dataSource: DataSource,
+    private readonly googleTokenVerifierService: GoogleTokenVerifierService,
   ) {}
 
   /**
@@ -106,6 +111,132 @@ export class AuthService {
       refreshToken,
       user: { id: user.id, fullName: user.fullName, email: user.email, role: user.role },
     };
+  }
+
+  /**
+   * Đăng nhập bằng Google OAuth 2.0 (`POST /api/v1/auth/google`, `T-302`, `FR-007`, `BR-027`, `ADR-014`).
+   */
+  async loginWithGoogle(dto: GoogleLoginDto): Promise<LoginResponseDto> {
+    const profile = await this.googleTokenVerifierService.verifyIdToken(dto.idToken);
+    if (profile.emailVerified !== true) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        errorCode: ERROR_CODES.GOOGLE_EMAIL_NOT_VERIFIED,
+        message: 'Google email is not verified',
+      });
+    }
+
+    const email = profile.email.trim().toLowerCase();
+    const fullName = this.resolveGoogleFullName(profile.name, email);
+
+    return this.dataSource.transaction(async (manager) => {
+      const userRepo = manager.getRepository(User);
+      const refreshRepo = manager.getRepository(RefreshToken);
+
+      let user = await userRepo.findOne({ where: { googleId: profile.sub } });
+
+      if (!user) {
+        const existingUser = await userRepo
+          .createQueryBuilder('user')
+          .setLock('pessimistic_write')
+          .where('user.email = :email', { email })
+          .getOne();
+
+        if (!existingUser) {
+          try {
+            user = await userRepo.save(
+              userRepo.create({
+                email,
+                passwordHash: null,
+                fullName,
+                role: UserRole.CUSTOMER,
+                greenPoints: 0,
+                isEmailVerified: true,
+                emailVerifyTokenHash: null,
+                emailVerifyExpiresAt: null,
+                googleId: profile.sub,
+              }),
+            );
+          } catch (error) {
+            if (isUniqueKeyViolation(error)) {
+              throw new AppException({
+                statusCode: HttpStatus.CONFLICT,
+                errorCode: ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
+                message: 'Google account conflict',
+              });
+            }
+            throw error;
+          }
+        } else if (!existingUser.isEmailVerified) {
+          // Chống pre-hijacking (BR-027, ADR-014): thu hồi toàn bộ phiên cũ và xóa password/verify token
+          await manager
+            .createQueryBuilder()
+            .update(RefreshToken)
+            .set({ revokedAt: () => 'NOW()' })
+            .where('user_id = :userId', { userId: existingUser.id })
+            .andWhere('revoked_at IS NULL')
+            .execute();
+
+          await userRepo.update(
+            { id: existingUser.id },
+            {
+              passwordHash: null,
+              emailVerifyTokenHash: null,
+              emailVerifyExpiresAt: null,
+              googleId: profile.sub,
+              isEmailVerified: true,
+            },
+          );
+          user = existingUser;
+        } else {
+          if (existingUser.googleId && existingUser.googleId !== profile.sub) {
+            throw new AppException({
+              statusCode: HttpStatus.CONFLICT,
+              errorCode: ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
+              message: 'Email is already linked to another Google account',
+            });
+          }
+
+          await userRepo.update({ id: existingUser.id }, { googleId: profile.sub });
+          user = existingUser;
+        }
+      }
+
+      const { accessToken, refreshToken, refreshExpiresAt } = await this.issueTokenPair(user);
+      await refreshRepo.save(
+        refreshRepo.create({
+          userId: user.id,
+          tokenHash: sha256Hex(refreshToken),
+          expiresAt: refreshExpiresAt,
+          revokedAt: null,
+        }),
+      );
+
+      return {
+        accessToken,
+        refreshToken,
+        user: {
+          id: user.id,
+          email: user.email,
+          fullName: user.fullName,
+          role: user.role,
+        },
+      };
+    });
+  }
+
+  private resolveGoogleFullName(name: string | null, email: string): string {
+    const trimmedName = name?.trim() ?? '';
+    if (trimmedName.length >= 2) {
+      return trimmedName.slice(0, 100);
+    }
+
+    const localPart = (email.split('@')[0] ?? '').trim();
+    if (localPart.length >= 2) {
+      return localPart.slice(0, 100);
+    }
+
+    return 'Google User';
   }
 
   /**

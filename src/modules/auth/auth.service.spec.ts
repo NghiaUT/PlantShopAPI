@@ -1,13 +1,19 @@
 import 'reflect-metadata';
 import { HttpStatus, Logger } from '@nestjs/common';
-import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import { type ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import * as bcrypt from 'bcryptjs';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { getMetadataArgsStorage, type DataSource, type Repository } from 'typeorm';
+import { OAuth2Client, type LoginTicket } from 'google-auth-library';
+import {
+  getMetadataArgsStorage,
+  QueryFailedError,
+  type DataSource,
+  type Repository,
+} from 'typeorm';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
 import { UserRole } from '../../common/enums/database.enums';
@@ -24,10 +30,12 @@ import {
   RefreshResponseDto,
   RegisterResponseDto,
 } from './dto/auth-response.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
+import { GoogleTokenVerifierService } from './services/google-token-verifier.service';
 import { RefreshTokenCleanupJob } from './jobs/refresh-token-cleanup.job';
 
 function createMockUser(overrides: Partial<User> = {}): User {
@@ -298,14 +306,25 @@ describe('AuthService', () => {
     };
     const jwtService = new JwtService();
     const configService = createConfigMock();
+    const googleTokenVerifierService = {
+      verifyIdToken: jest.fn(),
+    } as unknown as GoogleTokenVerifierService;
     const service = new AuthService(
       usersService as unknown as UsersService,
       refreshTokenRepository as unknown as Repository<RefreshToken>,
       jwtService,
       configService,
       dataSource as unknown as DataSource,
+      googleTokenVerifierService,
     );
-    return { service, usersService, refreshTokenRepository, dataSource, jwtService };
+    return {
+      service,
+      usersService,
+      refreshTokenRepository,
+      dataSource,
+      jwtService,
+      googleTokenVerifierService,
+    };
   };
 
   it('register hashes password with bcryptjs, delegates to UsersService, and returns 6 fields', async () => {
@@ -525,12 +544,16 @@ describe('T-107 RefreshTokenCleanupJob & AuthService', () => {
     };
     const jwtService = new JwtService();
     const configService = createConfigMock();
+    const googleTokenVerifierService = {
+      verifyIdToken: jest.fn(),
+    } as unknown as GoogleTokenVerifierService;
     const service = new AuthService(
       usersService as unknown as UsersService,
       refreshTokenRepository as unknown as Repository<RefreshToken>,
       jwtService,
       configService,
       dataSource as unknown as DataSource,
+      googleTokenVerifierService,
     );
     return { service, refreshTokenRepository, dataSource, jwtService };
   };
@@ -757,5 +780,606 @@ describe('T-107 RefreshTokenCleanupJob & AuthService', () => {
       logSpy.mockRestore();
       errorSpy.mockRestore();
     }
+  });
+});
+
+describe('T-302 Google OAuth 2.0 (POST /auth/google)', () => {
+  interface GoogleUserQueryBuilderMock {
+    setLock: jest.Mock<GoogleUserQueryBuilderMock, ['pessimistic_write']>;
+    where: jest.Mock<GoogleUserQueryBuilderMock, [string, Record<string, unknown>?]>;
+    getOne: jest.Mock<Promise<User | null>, []>;
+  }
+
+  function createGoogleUserQbMock(result: User | null): GoogleUserQueryBuilderMock {
+    const qb: GoogleUserQueryBuilderMock = {
+      setLock: jest.fn<GoogleUserQueryBuilderMock, ['pessimistic_write']>(),
+      where: jest.fn<GoogleUserQueryBuilderMock, [string, Record<string, unknown>?]>(),
+      getOne: jest.fn<Promise<User | null>, []>().mockResolvedValue(result),
+    };
+    qb.setLock.mockReturnValue(qb);
+    qb.where.mockReturnValue(qb);
+    return qb;
+  }
+
+  function setupGoogleAuth() {
+    const usersService = {
+      findByEmail: jest.fn(),
+      findByEmailWithPassword: jest.fn(),
+      createCustomer: jest.fn(),
+    };
+    const refreshTokenRepository = {
+      create: jest.fn((data: Partial<RefreshToken>) => data as RefreshToken),
+      save: jest.fn((entity: RefreshToken) => Promise.resolve(entity)),
+      delete: jest.fn(),
+    };
+    const dataSource = {
+      transaction: jest.fn(),
+    };
+    const jwtService = new JwtService();
+    const configService = createConfigMock();
+    const verifyIdToken = jest.fn();
+    const googleTokenVerifierService = {
+      verifyIdToken,
+    } as unknown as GoogleTokenVerifierService;
+
+    const service = new AuthService(
+      usersService as unknown as UsersService,
+      refreshTokenRepository as unknown as Repository<RefreshToken>,
+      jwtService,
+      configService,
+      dataSource as unknown as DataSource,
+      googleTokenVerifierService,
+    );
+
+    return {
+      service,
+      dataSource,
+      jwtService,
+      verifyIdToken,
+    };
+  }
+
+  function setupGoogleTx(
+    dataSource: { transaction: jest.Mock },
+    options: {
+      userByGoogleId?: User | null;
+      existingByEmail?: User | null;
+    } = {},
+  ) {
+    const userQb = createGoogleUserQbMock(options.existingByEmail ?? null);
+    const revokeQb = createQueryBuilderMock();
+    revokeQb.execute.mockResolvedValue({ affected: 1 });
+
+    const userRepo = {
+      findOne: jest
+        .fn<Promise<User | null>, [unknown]>()
+        .mockResolvedValue(options.userByGoogleId ?? null),
+      create: jest.fn<User, [Partial<User>]>((data: Partial<User>) => ({
+        ...createMockUser(),
+        ...data,
+        id: '10000000-0000-4000-8000-000000000099',
+      })),
+      save: jest.fn<Promise<User>, [User]>((entity: User) => Promise.resolve(entity)),
+      update: jest
+        .fn<Promise<{ affected?: number }>, [unknown, Partial<User>]>()
+        .mockResolvedValue({
+          affected: 1,
+        }),
+      createQueryBuilder: jest.fn<GoogleUserQueryBuilderMock, [string]>(() => userQb),
+    };
+
+    const refreshRepo = {
+      create: jest.fn<RefreshToken, [Partial<RefreshToken>]>(
+        (data: Partial<RefreshToken>) => data as RefreshToken,
+      ),
+      save: jest.fn<Promise<RefreshToken>, [RefreshToken]>((entity: RefreshToken) =>
+        Promise.resolve(entity),
+      ),
+    };
+
+    const manager = {
+      getRepository: jest.fn<unknown, [unknown]>((entity: unknown) =>
+        entity === User ? userRepo : refreshRepo,
+      ),
+      createQueryBuilder: jest.fn<QueryBuilderMock, []>(() => revokeQb),
+    };
+
+    const txState = { committed: false };
+    dataSource.transaction.mockImplementation(
+      async (cb: (entityManager: typeof manager) => Promise<unknown>) => {
+        const result = await cb(manager);
+        txState.committed = true;
+        return result;
+      },
+    );
+
+    return { userRepo, refreshRepo, userQb, revokeQb, txState };
+  }
+
+  describe('GoogleLoginDto validation', () => {
+    it('accepts non-empty string idToken (FR-007)', () => {
+      const dto = plainToInstance(GoogleLoginDto, {
+        idToken: 'eyJhbGciOiJSUzI1NiIsImtpZCI6IjE2NzAyN2.payload.sig',
+      });
+      expect(validateSync(dto)).toHaveLength(0);
+    });
+
+    it('rejects missing or empty idToken and unexpected extra properties (NFR-003)', () => {
+      expect(validateSync(plainToInstance(GoogleLoginDto, {})).length).toBeGreaterThan(0);
+      expect(validateSync(plainToInstance(GoogleLoginDto, { idToken: '' })).length).toBeGreaterThan(
+        0,
+      );
+      expect(
+        validateSync(plainToInstance(GoogleLoginDto, { idToken: 12345 })).length,
+      ).toBeGreaterThan(0);
+
+      const withExtra = plainToInstance(GoogleLoginDto, {
+        idToken: 'valid-token',
+        role: UserRole.ADMIN,
+      });
+      expect(
+        validateSync(withExtra, { whitelist: true, forbidNonWhitelisted: true }).length,
+      ).toBeGreaterThan(0);
+    });
+  });
+
+  describe('GoogleTokenVerifierService.verifyIdToken', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('verifies valid Google idToken and returns normalized profile (FR-007)', async () => {
+      const configService = {
+        get: jest.fn().mockReturnValue('  google-client-id-123  '),
+      } as unknown as ConfigService;
+      const verifier = new GoogleTokenVerifierService(configService);
+
+      const verifySpy = jest.fn<Promise<LoginTicket>, [unknown]>();
+      jest
+        .spyOn(
+          OAuth2Client.prototype as unknown as {
+            verifyIdToken: (options: unknown) => Promise<LoginTicket>;
+          },
+          'verifyIdToken',
+        )
+        .mockImplementation((options: unknown) => verifySpy(options));
+
+      verifySpy.mockResolvedValue({
+        getPayload: () => ({
+          sub: 'google-sub-1',
+          email: 'user@gmail.com',
+          email_verified: true,
+          name: 'Google User Name',
+        }),
+      } as unknown as LoginTicket);
+
+      const profile = await verifier.verifyIdToken('valid-id-token');
+
+      expect(verifySpy).toHaveBeenCalledWith({
+        idToken: 'valid-id-token',
+        audience: 'google-client-id-123',
+      });
+      expect(profile).toEqual({
+        sub: 'google-sub-1',
+        email: 'user@gmail.com',
+        emailVerified: true,
+        name: 'Google User Name',
+      });
+
+      verifySpy.mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: 'google-sub-2',
+          email: 'unverified@gmail.com',
+        }),
+      } as unknown as LoginTicket);
+
+      const unverifiedProfile = await verifier.verifyIdToken('unverified-id-token');
+      expect(unverifiedProfile).toEqual({
+        sub: 'google-sub-2',
+        email: 'unverified@gmail.com',
+        emailVerified: false,
+        name: null,
+      });
+    });
+
+    it('throws 500 INTERNAL_SERVER_ERROR when GOOGLE_CLIENT_ID is missing or empty', async () => {
+      const missingConfig = {
+        get: jest.fn().mockReturnValue(undefined),
+      } as unknown as ConfigService;
+      await expectAppError(
+        () => new GoogleTokenVerifierService(missingConfig).verifyIdToken('token'),
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.INTERNAL_SERVER_ERROR,
+      );
+
+      const blankConfig = {
+        get: jest.fn().mockReturnValue('   '),
+      } as unknown as ConfigService;
+      await expectAppError(
+        () => new GoogleTokenVerifierService(blankConfig).verifyIdToken('token'),
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.INTERNAL_SERVER_ERROR,
+      );
+    });
+
+    it('throws 401 UNAUTHORIZED when OAuth2Client verification fails or payload lacks sub/email', async () => {
+      const configService = {
+        get: jest.fn().mockReturnValue('google-client-id-123'),
+      } as unknown as ConfigService;
+      const verifier = new GoogleTokenVerifierService(configService);
+
+      const verifySpy = jest.fn<Promise<LoginTicket>, [unknown]>();
+      jest
+        .spyOn(
+          OAuth2Client.prototype as unknown as {
+            verifyIdToken: (options: unknown) => Promise<LoginTicket>;
+          },
+          'verifyIdToken',
+        )
+        .mockImplementation((options: unknown) => verifySpy(options));
+
+      verifySpy.mockRejectedValueOnce(new Error('Invalid token signature'));
+
+      await expectAppError(
+        () => verifier.verifyIdToken('bad-token'),
+        HttpStatus.UNAUTHORIZED,
+        ERROR_CODES.UNAUTHORIZED,
+      );
+
+      verifySpy.mockResolvedValueOnce({
+        getPayload: () => ({ sub: 'only-sub' }),
+      } as unknown as LoginTicket);
+      await expectAppError(
+        () => verifier.verifyIdToken('no-email-token'),
+        HttpStatus.UNAUTHORIZED,
+        ERROR_CODES.UNAUTHORIZED,
+      );
+
+      verifySpy.mockResolvedValueOnce({
+        getPayload: () => ({ email: 'only-email@gmail.com' }),
+      } as unknown as LoginTicket);
+      await expectAppError(
+        () => verifier.verifyIdToken('no-sub-token'),
+        HttpStatus.UNAUTHORIZED,
+        ERROR_CODES.UNAUTHORIZED,
+      );
+    });
+  });
+
+  describe('AuthService.loginWithGoogle', () => {
+    it('throws 401 GOOGLE_EMAIL_NOT_VERIFIED when emailVerified is false (FR-007, BR-027)', async () => {
+      const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+      verifyIdToken.mockResolvedValue({
+        sub: 'google-sub-1',
+        email: 'user@gmail.com',
+        emailVerified: false,
+        name: 'User',
+      });
+
+      await expectAppError(
+        () => service.loginWithGoogle({ idToken: 'unverified-token' }),
+        HttpStatus.UNAUTHORIZED,
+        ERROR_CODES.GOOGLE_EMAIL_NOT_VERIFIED,
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('logs in directly when user with matching googleId = sub already exists (BR-027)', async () => {
+      const { service, dataSource, jwtService, verifyIdToken } = setupGoogleAuth();
+      const existingGoogleUser = createMockUser({
+        id: '10000000-0000-4000-8000-000000000010',
+        email: 'linked@gmail.com',
+        fullName: 'Linked User',
+        googleId: 'google-sub-10',
+        isEmailVerified: true,
+        passwordHash: null,
+      });
+
+      verifyIdToken.mockResolvedValue({
+        sub: 'google-sub-10',
+        email: 'linked@gmail.com',
+        emailVerified: true,
+        name: 'Linked User',
+      });
+      const { userRepo, refreshRepo, txState } = setupGoogleTx(dataSource, {
+        userByGoogleId: existingGoogleUser,
+      });
+
+      const result = await service.loginWithGoogle({ idToken: 'valid-token' });
+
+      expect(userRepo.findOne).toHaveBeenCalledWith({ where: { googleId: 'google-sub-10' } });
+      expect(userRepo.createQueryBuilder).not.toHaveBeenCalled();
+      expect(refreshRepo.save).toHaveBeenCalledTimes(1);
+      const savedRefresh = refreshRepo.save.mock.calls[0][0];
+      expect(savedRefresh.userId).toBe(existingGoogleUser.id);
+      expect(savedRefresh.tokenHash).toBe(sha256Hex(result.refreshToken));
+      expect(txState.committed).toBe(true);
+
+      const accessPayload = jwtService.decode<{ sub: string; email: string; role: UserRole }>(
+        result.accessToken,
+      );
+      expect(accessPayload.sub).toBe(existingGoogleUser.id);
+      expect(result.user).toEqual({
+        id: existingGoogleUser.id,
+        email: 'linked@gmail.com',
+        fullName: 'Linked User',
+        role: UserRole.CUSTOMER,
+      });
+    });
+
+    it('Branch 1: creates new CUSTOMER with passwordHash=null, googleId=sub, isEmailVerified=true and issues token pair (FR-007, BR-027)', async () => {
+      const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+      verifyIdToken.mockResolvedValue({
+        sub: 'google-sub-new',
+        email: 'newgoogle@gmail.com',
+        emailVerified: true,
+        name: 'New Google User',
+      });
+
+      const { userRepo, userQb, refreshRepo, txState } = setupGoogleTx(dataSource, {
+        userByGoogleId: null,
+        existingByEmail: null,
+      });
+
+      const result = await service.loginWithGoogle({ idToken: 'new-user-token' });
+
+      expect(userQb.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(userQb.where).toHaveBeenCalledWith('user.email = :email', {
+        email: 'newgoogle@gmail.com',
+      });
+      expect(userRepo.create).toHaveBeenCalledWith({
+        email: 'newgoogle@gmail.com',
+        passwordHash: null,
+        fullName: 'New Google User',
+        role: UserRole.CUSTOMER,
+        greenPoints: 0,
+        isEmailVerified: true,
+        emailVerifyTokenHash: null,
+        emailVerifyExpiresAt: null,
+        googleId: 'google-sub-new',
+      });
+      expect(userRepo.save).toHaveBeenCalledTimes(1);
+      expect(refreshRepo.save).toHaveBeenCalledTimes(1);
+      expect(txState.committed).toBe(true);
+      expect(result.user).toEqual({
+        id: '10000000-0000-4000-8000-000000000099',
+        email: 'newgoogle@gmail.com',
+        fullName: 'New Google User',
+        role: UserRole.CUSTOMER,
+      });
+    });
+
+    it('Branch 1 race: maps PG 23505 unique violation to 409 GOOGLE_ACCOUNT_CONFLICT and rethrows other DB errors', async () => {
+      const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+      verifyIdToken.mockResolvedValue({
+        sub: 'google-sub-race',
+        email: 'race@gmail.com',
+        emailVerified: true,
+        name: 'Race User',
+      });
+
+      const tx1 = setupGoogleTx(dataSource);
+      const pgUniqueErr = new QueryFailedError(
+        'INSERT INTO users ...',
+        [],
+        Object.assign(new Error('duplicate key'), { code: '23505' }),
+      );
+      tx1.userRepo.save.mockRejectedValueOnce(pgUniqueErr);
+
+      await expectAppError(
+        () => service.loginWithGoogle({ idToken: 'race-token' }),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
+      );
+      expect(tx1.txState.committed).toBe(false);
+
+      const tx2 = setupGoogleTx(dataSource);
+      tx2.userRepo.save.mockRejectedValueOnce(new Error('connection lost'));
+      await expect(service.loginWithGoogle({ idToken: 'err-token' })).rejects.toThrow(
+        'connection lost',
+      );
+    });
+
+    it('Branch 2 (Anti Pre-Hijacking): clears passwordHash, emailVerifyTokenHash, emailVerifyExpiresAt, revokes all active refresh_tokens, links googleId=sub, sets isEmailVerified=true, and issues new token pair in 1 transaction (BR-027, ADR-014)', async () => {
+      const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+      const squatterUser = createMockUser({
+        id: '10000000-0000-4000-8000-000000000020',
+        email: 'victim@gmail.com',
+        fullName: 'Victim User',
+        passwordHash: 'attacker-password-hash',
+        isEmailVerified: false,
+        emailVerifyTokenHash: 'old-verify-token-hash',
+        emailVerifyExpiresAt: new Date('2026-12-10T00:00:00.000Z'),
+        googleId: null,
+      });
+
+      verifyIdToken.mockResolvedValue({
+        sub: 'google-sub-victim',
+        email: 'victim@gmail.com',
+        emailVerified: true,
+        name: 'Victim Real Name',
+      });
+      const { userRepo, revokeQb, refreshRepo, txState } = setupGoogleTx(dataSource, {
+        userByGoogleId: null,
+        existingByEmail: squatterUser,
+      });
+
+      const result = await service.loginWithGoogle({ idToken: 'victim-token' });
+
+      expect(revokeQb.update).toHaveBeenCalledWith(RefreshToken);
+      const setArg = revokeQb.set.mock.calls[0][0];
+      expect(setArg.revokedAt()).toBe('NOW()');
+      expect(revokeQb.where).toHaveBeenCalledWith('user_id = :userId', {
+        userId: squatterUser.id,
+      });
+      expect(revokeQb.andWhere).toHaveBeenCalledWith('revoked_at IS NULL');
+      expect(revokeQb.execute).toHaveBeenCalledTimes(1);
+
+      expect(userRepo.update).toHaveBeenCalledWith(
+        { id: squatterUser.id },
+        {
+          passwordHash: null,
+          emailVerifyTokenHash: null,
+          emailVerifyExpiresAt: null,
+          googleId: 'google-sub-victim',
+          isEmailVerified: true,
+        },
+      );
+      expect(refreshRepo.save).toHaveBeenCalledTimes(1);
+      expect(txState.committed).toBe(true);
+      expect(result.user.id).toBe(squatterUser.id);
+    });
+
+    it('Branch 3a: preserves passwordHash and links googleId=sub when verified email has googleId=null (BR-027)', async () => {
+      const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+      const verifiedUser = createMockUser({
+        id: '10000000-0000-4000-8000-000000000030',
+        email: 'verified@gmail.com',
+        passwordHash: 'existing-bcrypt-hash',
+        isEmailVerified: true,
+        googleId: null,
+      });
+
+      verifyIdToken.mockResolvedValue({
+        sub: 'google-sub-30',
+        email: 'verified@gmail.com',
+        emailVerified: true,
+        name: 'Verified User',
+      });
+      const { userRepo, revokeQb, refreshRepo, txState } = setupGoogleTx(dataSource, {
+        userByGoogleId: null,
+        existingByEmail: verifiedUser,
+      });
+
+      const result = await service.loginWithGoogle({ idToken: 'verified-token' });
+
+      expect(revokeQb.execute).not.toHaveBeenCalled();
+      expect(userRepo.update).toHaveBeenCalledWith(
+        { id: verifiedUser.id },
+        { googleId: 'google-sub-30' },
+      );
+      expect(verifiedUser.passwordHash).toBe('existing-bcrypt-hash');
+      expect(refreshRepo.save).toHaveBeenCalledTimes(1);
+      expect(txState.committed).toBe(true);
+      expect(result.user.id).toBe(verifiedUser.id);
+    });
+
+    it('Branch 3b: throws 409 GOOGLE_ACCOUNT_CONFLICT when verified email is already linked to a different googleId (BR-027, ADR-014)', async () => {
+      const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+      const conflictUser = createMockUser({
+        id: '10000000-0000-4000-8000-000000000040',
+        email: 'conflict@gmail.com',
+        isEmailVerified: true,
+        googleId: 'existing-google-sub',
+      });
+
+      verifyIdToken.mockResolvedValue({
+        sub: 'different-google-sub',
+        email: 'conflict@gmail.com',
+        emailVerified: true,
+        name: 'Conflict User',
+      });
+      const { userRepo, refreshRepo, txState } = setupGoogleTx(dataSource, {
+        userByGoogleId: null,
+        existingByEmail: conflictUser,
+      });
+
+      await expectAppError(
+        () => service.loginWithGoogle({ idToken: 'conflict-token' }),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
+      );
+      expect(userRepo.update).not.toHaveBeenCalled();
+      expect(refreshRepo.save).not.toHaveBeenCalled();
+      expect(txState.committed).toBe(false);
+    });
+
+    it.each([
+      {
+        caseName: 'trims and lowercases email and trims normal name',
+        rawEmail: '  Mixed.Case@Gmail.COM  ',
+        rawName: '  Nguyen Van Binh  ',
+        expectedEmail: 'mixed.case@gmail.com',
+        expectedFullName: 'Nguyen Van Binh',
+      },
+      {
+        caseName: 'truncates fullName longer than 100 chars',
+        rawEmail: 'longname@gmail.com',
+        rawName: 'A'.repeat(120),
+        expectedEmail: 'longname@gmail.com',
+        expectedFullName: 'A'.repeat(100),
+      },
+      {
+        caseName: 'falls back to email local-part when name is null or < 2 chars',
+        rawEmail: 'plantlover@gmail.com',
+        rawName: ' X ',
+        expectedEmail: 'plantlover@gmail.com',
+        expectedFullName: 'plantlover',
+      },
+      {
+        caseName: 'falls back to "Google User" when both name and email local-part are < 2 chars',
+        rawEmail: 'a@b.vn',
+        rawName: null,
+        expectedEmail: 'a@b.vn',
+        expectedFullName: 'Google User',
+      },
+    ])(
+      'normalizes email and derives fullName: $caseName',
+      async ({ rawEmail, rawName, expectedEmail, expectedFullName }) => {
+        const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+        verifyIdToken.mockResolvedValue({
+          sub: 'google-sub-norm',
+          email: rawEmail,
+          emailVerified: true,
+          name: rawName,
+        });
+        const { userRepo, userQb } = setupGoogleTx(dataSource, {
+          userByGoogleId: null,
+          existingByEmail: null,
+        });
+
+        await service.loginWithGoogle({ idToken: 'norm-token' });
+
+        expect(userQb.where).toHaveBeenCalledWith('user.email = :email', {
+          email: expectedEmail,
+        });
+        expect(userRepo.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            email: expectedEmail,
+            fullName: expectedFullName,
+          }),
+        );
+      },
+    );
+  });
+
+  describe('AuthController.loginWithGoogle', () => {
+    it('is marked @Public(), returns HTTP 200 without ThrottlerGuard, and delegates to AuthService.loginWithGoogle (FR-007, NFR-002)', async () => {
+      const expectedResponse: LoginResponseDto = {
+        accessToken: 'access.jwt',
+        refreshToken: 'refresh.jwt',
+        user: {
+          id: '10000000-0000-4000-8000-000000000002',
+          email: 'customer@plantshop.vn',
+          fullName: 'Nguyen Van An',
+          role: UserRole.CUSTOMER,
+        },
+      };
+      const authService = {
+        loginWithGoogle: jest.fn().mockResolvedValue(expectedResponse),
+      };
+      const controller = new AuthController(authService as unknown as AuthService);
+
+      const handler = Object.getOwnPropertyDescriptor(AuthController.prototype, 'loginWithGoogle')
+        ?.value as object;
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBe(true);
+      expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler)).toBe(HttpStatus.OK);
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
+
+      const dto: GoogleLoginDto = { idToken: 'google-id-token' };
+      const result = await controller.loginWithGoogle(dto);
+      expect(authService.loginWithGoogle).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(expectedResponse);
+    });
   });
 });
