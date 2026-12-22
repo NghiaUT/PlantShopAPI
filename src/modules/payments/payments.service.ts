@@ -14,6 +14,7 @@ import {
   OrderTransitionActor,
 } from '../orders/services/order-state-transition.guard';
 import { restoreOrderItemsStock } from '../orders/utils/order-stock.util';
+import { refundOrderUsedPoints } from '../orders/utils/order-points.util';
 import { VnpayIpnResponseDto, VnpayReturnResponseDto } from './dto/vnpay-response.dto';
 import { VNPAY_IPN_RESPONSES, VNPAY_SUCCESS_CODE } from './payments.constants';
 
@@ -138,7 +139,9 @@ export class PaymentsService {
           await restoreOrderItemsStock(manager, orderItems);
         }
 
-        // (Hook Phase 3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
+        if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+          await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
+        }
 
         if (transition.effects.logLateIpnError) {
           this.logger.error(

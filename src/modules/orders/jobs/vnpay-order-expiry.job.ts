@@ -11,6 +11,7 @@ import {
   OrderTransitionActor,
 } from '../services/order-state-transition.guard';
 import { restoreOrderItemsStock } from '../utils/order-stock.util';
+import { refundOrderUsedPoints } from '../utils/order-points.util';
 
 /**
  * Cron Job tự động hủy các đơn hàng VNPay `PENDING/UNPAID` quá hạn thanh toán (`T-208`, `FR-023`, `BR-018`, `BR-022` #10).
@@ -50,7 +51,7 @@ export class VnpayOrderExpiryJob {
         .andWhere(
           `order.payment_expires_at < NOW() - INTERVAL '${VNPAY_CANCEL_GRACE_MINUTES} minutes'`,
         )
-        .orderBy('order.payment_expires_at', 'ASC')
+        .orderBy('order.paymentExpiresAt', 'ASC')
         .take(VNPAY_EXPIRY_BATCH_SIZE)
         .getMany();
 
@@ -131,7 +132,9 @@ export class VnpayOrderExpiryJob {
         await restoreOrderItemsStock(manager, order.items);
       }
 
-      // (Hook P3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
+      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
+      }
 
       return true;
     });

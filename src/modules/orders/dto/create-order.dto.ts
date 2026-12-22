@@ -127,7 +127,8 @@ export class CreateOrderDto {
     type: Number,
     default: 0,
     minimum: 0,
-    description: 'Số điểm Green Points sử dụng (Phase 1-2 phải là 0; mở ở T-301)',
+    description:
+      'Số điểm Green Points sử dụng (mặc định 0; 1 điểm = 1.000đ, tối đa floor(subtotal / 10.000))',
   })
   @IsOptional()
   @IsInt()

@@ -10,6 +10,7 @@ import type { ApiSuccessResponse } from '../src/common/interceptors/transform-re
 import type { OrderDetailResponseDto } from '../src/modules/orders/dto/order-response.dto';
 import { Order } from '../src/modules/orders/entities/order.entity';
 import { Product } from '../src/modules/products/entities/product.entity';
+import { User } from '../src/modules/users/entities/user.entity';
 import {
   createAccessToken,
   createE2eTestApp,
@@ -164,8 +165,10 @@ describe('Orders Concurrency & Isolation (e2e - P1, T-118)', () => {
         email: 'it03-admin@plantshop.local',
         role: UserRole.ADMIN,
       });
+      const initialGreenPoints = 10;
       const customer = await createTestUser(ctx.dataSource, {
         email: 'it03-c1@plantshop.local',
+        greenPoints: initialGreenPoints,
       });
       const category = await createTestCategory(ctx.dataSource, {
         name: 'Cây Ban Công',
@@ -238,6 +241,12 @@ describe('Orders Concurrency & Isolation (e2e - P1, T-118)', () => {
       expect(orderInDb.orderStatus).toBe(OrderStatus.DELIVERED);
       expect(orderInDb.paymentStatus).toBe(PaymentStatus.PAID);
       expect(orderInDb.isPointsAwarded).toBe(true);
+      expect(orderInDb.earnedPoints).toBeGreaterThan(0);
+
+      const customerInDb = await ctx.dataSource
+        .getRepository(User)
+        .findOneOrFail({ where: { id: customer.id } });
+      expect(customerInDb.greenPoints).toBe(initialGreenPoints + orderInDb.earnedPoints);
     });
   });
 
