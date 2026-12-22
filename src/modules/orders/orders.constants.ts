@@ -40,3 +40,4 @@ export const VIETNAM_PHONE_REGEX = /^(0|\+84)(3|5|7|8|9)\d{8}$/;
 export const VNPAY_EXPIRE_MINUTES = 15;
 export const VNPAY_CANCEL_GRACE_MINUTES = 5;
 export const VNPAY_MAX_PENDING_ORDERS = 2;
+export const VNPAY_EXPIRY_BATCH_SIZE = 100;

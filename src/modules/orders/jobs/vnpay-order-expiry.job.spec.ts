@@ -10,7 +10,11 @@ import {
 import { Product } from '../../products/entities/product.entity';
 import { OrderItem } from '../entities/order-item.entity';
 import { Order } from '../entities/order.entity';
-import { SYSTEM_CANCEL_REASONS, VNPAY_CANCEL_GRACE_MINUTES } from '../orders.constants';
+import {
+  SYSTEM_CANCEL_REASONS,
+  VNPAY_CANCEL_GRACE_MINUTES,
+  VNPAY_EXPIRY_BATCH_SIZE,
+} from '../orders.constants';
 import {
   OrderStateTransitionGuard,
   OrderTransitionAction,
@@ -22,6 +26,8 @@ interface SelectQueryBuilderMock {
   leftJoinAndSelect: jest.Mock;
   where: jest.Mock;
   andWhere: jest.Mock;
+  orderBy: jest.Mock;
+  take: jest.Mock;
   getMany: jest.Mock;
 }
 
@@ -61,6 +67,8 @@ function createJobHarness() {
     leftJoinAndSelect: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
+    orderBy: jest.fn().mockReturnThis(),
+    take: jest.fn().mockReturnThis(),
     getMany: jest.fn().mockResolvedValue([]),
   };
 
@@ -167,7 +175,37 @@ describe('VnpayOrderExpiryJob (T-208)', () => {
       expect(selectQb.andWhere).toHaveBeenCalledWith(
         `order.payment_expires_at < NOW() - INTERVAL '${VNPAY_CANCEL_GRACE_MINUTES} minutes'`,
       );
+      expect(selectQb.orderBy).toHaveBeenCalledWith('order.payment_expires_at', 'ASC');
+      expect(selectQb.take).toHaveBeenCalledWith(VNPAY_EXPIRY_BATCH_SIZE);
       expect(selectQb.getMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('should skip overlapping tick while previous scan is still running and reset lock afterwards', async () => {
+      const { job, selectQb, createOrderQueryBuilder } = createJobHarness();
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      jest.spyOn(Logger.prototype, 'debug').mockImplementation();
+
+      let releaseFirstQuery!: (orders: Order[]) => void;
+      selectQb.getMany.mockImplementationOnce(
+        () =>
+          new Promise<Order[]>((resolve) => {
+            releaseFirstQuery = resolve;
+          }),
+      );
+
+      const firstRun = job.handleExpiredOrders();
+      await job.handleExpiredOrders();
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[VNPay Expiry] Previous scan is still running; skipping tick',
+      );
+      expect(createOrderQueryBuilder).toHaveBeenCalledTimes(1);
+
+      releaseFirstQuery([]);
+      await firstRun;
+
+      await job.handleExpiredOrders();
+      expect(createOrderQueryBuilder).toHaveBeenCalledTimes(2);
     });
 
     it('should return early without opening transactions when no expired orders exist', async () => {

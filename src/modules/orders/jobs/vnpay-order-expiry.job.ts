@@ -1,19 +1,16 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
-import { ERROR_CODES } from '../../../common/constants/error-codes';
+import { DataSource, Repository } from 'typeorm';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '../../../common/enums/database.enums';
-import { AppException } from '../../../common/exceptions/app.exception';
-import { Product } from '../../products/entities/product.entity';
-import { OrderItem } from '../entities/order-item.entity';
 import { Order } from '../entities/order.entity';
-import { VNPAY_CANCEL_GRACE_MINUTES } from '../orders.constants';
+import { VNPAY_CANCEL_GRACE_MINUTES, VNPAY_EXPIRY_BATCH_SIZE } from '../orders.constants';
 import {
   OrderStateTransitionGuard,
   OrderTransitionAction,
   OrderTransitionActor,
 } from '../services/order-state-transition.guard';
+import { restoreOrderItemsStock } from '../utils/order-stock.util';
 
 /**
  * Cron Job tự động hủy các đơn hàng VNPay `PENDING/UNPAID` quá hạn thanh toán (`T-208`, `FR-023`, `BR-018`, `BR-022` #10).
@@ -23,6 +20,7 @@ import {
 @Injectable()
 export class VnpayOrderExpiryJob {
   private readonly logger = new Logger(VnpayOrderExpiryJob.name);
+  private isRunning = false;
 
   constructor(
     @InjectRepository(Order)
@@ -36,6 +34,12 @@ export class VnpayOrderExpiryJob {
    */
   @Cron('*/5 * * * *')
   async handleExpiredOrders(): Promise<void> {
+    if (this.isRunning) {
+      this.logger.warn('[VNPay Expiry] Previous scan is still running; skipping tick');
+      return;
+    }
+
+    this.isRunning = true;
     try {
       const expiredOrders = await this.orderRepository
         .createQueryBuilder('order')
@@ -46,6 +50,8 @@ export class VnpayOrderExpiryJob {
         .andWhere(
           `order.payment_expires_at < NOW() - INTERVAL '${VNPAY_CANCEL_GRACE_MINUTES} minutes'`,
         )
+        .orderBy('order.payment_expires_at', 'ASC')
+        .take(VNPAY_EXPIRY_BATCH_SIZE)
         .getMany();
 
       if (expiredOrders.length === 0) {
@@ -77,6 +83,8 @@ export class VnpayOrderExpiryJob {
         '[VNPay Expiry] Failed to scan expired VNPay orders',
         error instanceof Error ? error.stack : String(error),
       );
+    } finally {
+      this.isRunning = false;
     }
   }
 
@@ -119,43 +127,13 @@ export class VnpayOrderExpiryJob {
       }
 
       if (transition.effects.restoreStock) {
-        const sortedItems = this.sortItemsByProductId(order.items);
-        for (const item of sortedItems) {
-          // BR-017: hoàn kho do hủy/hết hạn đơn TUYỆT ĐỐI KHÔNG phát sự kiện product.restocked
-          await this.restoreStockProduct(manager, item);
-        }
+        // BR-017: hoàn kho do hủy/hết hạn đơn TUYỆT ĐỐI KHÔNG phát sự kiện product.restocked
+        await restoreOrderItemsStock(manager, order.items);
       }
 
       // (Hook P3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
 
       return true;
     });
-  }
-
-  private sortItemsByProductId(items: OrderItem[] | undefined): OrderItem[] {
-    return [...(items ?? [])].sort((a, b) =>
-      a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
-    );
-  }
-
-  private async restoreStockProduct(manager: EntityManager, item: OrderItem): Promise<void> {
-    const result = await manager
-      .getRepository(Product)
-      .createQueryBuilder()
-      .update(Product)
-      .set({
-        stock: () => '"stock" + :qty',
-      })
-      .where('id = :id', { id: item.productId })
-      .setParameter('qty', item.quantity)
-      .execute();
-
-    if (result.affected !== 1) {
-      throw new AppException({
-        statusCode: HttpStatus.NOT_FOUND,
-        errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Product ${item.productId} not found`,
-      });
-    }
   }
 }
