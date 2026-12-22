@@ -168,8 +168,8 @@ interface MockProductQueryBuilder {
 
 function createServiceHarness(options: HarnessOptions = {}) {
   const wishlistQb = {
-    innerJoinAndSelect: jest.fn().mockReturnThis(),
-    leftJoinAndSelect: jest.fn().mockReturnThis(),
+    innerJoin: jest.fn().mockReturnThis(),
+    select: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
@@ -250,9 +250,13 @@ function createServiceHarness(options: HarnessOptions = {}) {
     createQueryBuilder: productCreateQueryBuilder,
   } as unknown as Repository<Product>;
 
-  const toPublicListItemDto = jest.fn((product: Product) => createMockPublicProductDto(product));
+  const toPublicListItemDto = jest.fn((product: Product, _thumbnailKey?: string) =>
+    createMockPublicProductDto(product),
+  );
+  const fetchPrimaryThumbnailMap = jest.fn().mockResolvedValue(new Map<string, string>());
   const productsService = {
     toPublicListItemDto,
+    fetchPrimaryThumbnailMap,
   } as unknown as ProductsService;
 
   const service = new WishlistsService(wishlistRepository, productRepository, productsService);
@@ -265,6 +269,7 @@ function createServiceHarness(options: HarnessOptions = {}) {
     productQb,
     wishlistDelete,
     toPublicListItemDto,
+    fetchPrimaryThumbnailMap,
     productCreateQueryBuilder,
   };
 }
@@ -341,9 +346,16 @@ describe('WishlistsModule (T-204)', () => {
         createdAt: CREATED_AT_2,
       });
 
-      const { service, wishlistQb, toPublicListItemDto } = createServiceHarness({
-        wishlistListResult: [[wishlist1, wishlist2], 5],
-      });
+      const { service, wishlistQb, toPublicListItemDto, fetchPrimaryThumbnailMap } =
+        createServiceHarness({
+          wishlistListResult: [[wishlist1, wishlist2], 5],
+        });
+      fetchPrimaryThumbnailMap.mockResolvedValueOnce(
+        new Map<string, string>([
+          [PRODUCT_ID_1, 'products/thumb-1.jpg'],
+          [PRODUCT_ID_2, 'products/thumb-2.jpg'],
+        ]),
+      );
 
       const query = plainToInstance(PaginationQueryDto, { page: 2, limit: 2 });
       const result = await service.findAllByUser(USER_ID, query);
@@ -353,9 +365,10 @@ describe('WishlistsModule (T-204)', () => {
       });
       expect(wishlistQb.skip).toHaveBeenCalledWith(2);
       expect(wishlistQb.take).toHaveBeenCalledWith(2);
+      expect(fetchPrimaryThumbnailMap).toHaveBeenCalledWith([PRODUCT_ID_1, PRODUCT_ID_2]);
       expect(toPublicListItemDto).toHaveBeenCalledTimes(2);
-      expect(toPublicListItemDto).toHaveBeenNthCalledWith(1, product1);
-      expect(toPublicListItemDto).toHaveBeenNthCalledWith(2, product2);
+      expect(toPublicListItemDto).toHaveBeenNthCalledWith(1, product1, 'products/thumb-1.jpg');
+      expect(toPublicListItemDto).toHaveBeenNthCalledWith(2, product2, 'products/thumb-2.jpg');
 
       expect(result).toEqual({
         data: [
@@ -486,9 +499,11 @@ describe('WishlistsModule (T-204)', () => {
         plainToInstance(PaginationQueryDto, { page: 1, limit: 10 }),
       );
 
-      expect(wishlistQb.innerJoinAndSelect).toHaveBeenCalledWith('wishlist.product', 'product');
-      expect(wishlistQb.innerJoinAndSelect).toHaveBeenCalledWith('product.category', 'category');
-      expect(wishlistQb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
+      expect(wishlistQb.innerJoin).toHaveBeenCalledWith('wishlist.product', 'product');
+      expect(wishlistQb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
+      expect(wishlistQb.select).toHaveBeenCalledWith(
+        expect.arrayContaining(['wishlist.id', 'product.id', 'category.isActive']),
+      );
       expect(wishlistQb.orderBy).toHaveBeenCalledWith('wishlist.createdAt', 'DESC');
       expect(wishlistQb.addOrderBy).toHaveBeenCalledWith('wishlist.id', 'DESC');
 

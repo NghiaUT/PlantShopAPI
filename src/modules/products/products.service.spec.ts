@@ -175,9 +175,19 @@ function createProductsService(overrides: Partial<MockProductsDeps> = {}) {
     findOne: jest.fn(),
     createQueryBuilder: jest.fn(),
   };
+  const defaultImageQb = {
+    select: jest.fn().mockReturnThis(),
+    addSelect: jest.fn().mockReturnThis(),
+    from: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    setParameters: jest.fn().mockReturnThis(),
+    getQuery: jest.fn().mockReturnValue('SELECT 1'),
+    getParameters: jest.fn().mockReturnValue({}),
+    getRawMany: jest.fn().mockResolvedValue([]),
+  };
   const defaultImageRepo: Partial<Repository<ProductImage>> = {
     findOne: jest.fn(),
-    createQueryBuilder: jest.fn(),
+    createQueryBuilder: jest.fn().mockReturnValue(defaultImageQb),
   };
   const defaultDataSource: Partial<DataSource> = {
     transaction: jest.fn(),
@@ -423,7 +433,7 @@ describe('ProductsService (T-110)', () => {
         ],
       });
       const qb = {
-        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         orderBy: jest.fn().mockReturnThis(),
         addOrderBy: jest.fn().mockReturnThis(),
@@ -431,13 +441,28 @@ describe('ProductsService (T-110)', () => {
         take: jest.fn().mockReturnThis(),
         getManyAndCount: jest.fn().mockResolvedValue([[hiddenProduct], 1]),
       };
+      const imageQb = {
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        from: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        setParameters: jest.fn().mockReturnThis(),
+        getQuery: jest.fn().mockReturnValue('SELECT 1'),
+        getParameters: jest.fn().mockReturnValue({}),
+        getRawMany: jest
+          .fn()
+          .mockResolvedValue([{ productId: hiddenProduct.id, key: IMAGE_KEY_1 }]),
+      };
       const { service } = createProductsService({
         productRepository: { createQueryBuilder: jest.fn().mockReturnValue(qb) },
+        productImageRepository: { createQueryBuilder: jest.fn().mockReturnValue(imageQb) },
       });
 
       const result = await service.findAllAdmin({ page: 1, limit: 20 });
 
-      expect(qb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
+      expect(qb.select).toHaveBeenCalledWith(
+        expect.arrayContaining(['product.id', 'product.name']),
+      );
       expect(qb.andWhere).not.toHaveBeenCalled();
       expect(qb.orderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
       expect(qb.orderBy).not.toHaveBeenCalledWith('image.sortOrder', expect.anything());
@@ -457,7 +482,7 @@ describe('ProductsService (T-110)', () => {
 
     it('nên lọc đúng theo isActive, categoryId, productType và từ khóa q đã escape ILIKE (NFR-011)', async () => {
       const qb = {
-        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         orderBy: jest.fn().mockReturnThis(),
         addOrderBy: jest.fn().mockReturnThis(),
@@ -1615,7 +1640,10 @@ describe('ProductsModule Public Search, Filter & Detail (T-111)', () => {
 
       expect(productRepository.createQueryBuilder).toHaveBeenCalledWith('product');
       expect(qb.innerJoin).toHaveBeenCalledWith('product.category', 'category');
-      expect(qb.leftJoinAndSelect).toHaveBeenCalledWith('product.images', 'image');
+      expect(qb.select).toHaveBeenCalledWith(
+        expect.arrayContaining(['product.id', 'product.name']),
+      );
+      expect(qb.leftJoinAndSelect).not.toHaveBeenCalled();
       expect(qb.where).toHaveBeenCalledWith('product.isActive = :isActive', { isActive: true });
       expect(qb.andWhere).toHaveBeenCalledWith('category.isActive = :categoryActive', {
         categoryActive: true,
