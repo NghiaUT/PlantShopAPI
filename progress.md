@@ -7,19 +7,43 @@
 
 ## 1. Live Status Dashboard
 
-| Hạng mục                            | Trạng thái hiện tại                                                                                                                                                                      |
-| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hạng mục                            | Trạng thái hiện tại                                                                                                                |
+| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
 | **Phase hiện tại**                  | Phase 2 — Hoàn tất 100% & Nghiệm thu M2 đạt (Sẵn sàng chuyển sang Phase 3 — `T-301` Kích hoạt `Green Points` trong `OrdersModule`) |
-| **Milestone mục tiêu**              | **M3 (31/12/2026)** *(Đã đạt M2)*                                                                                                                                                        |
-| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)                                                                  |
-| **Tiến độ Implementation Tasks**    | `27 / 33` (`T-101`..`T-118`, `T-201`..`T-209` hoàn thành)                                                                                                                                |
-| **Task tiếp theo (Next Unblocked)** | **`T-301`** — Kích hoạt `Green Points` (`US-14`) trong `OrdersModule` (`FR-016`, `FR-018`, `FR-019`, `BR-004`..`BR-007`)                                                                |
-| **Blockers / Open Decisions**       | Không có                                                                                                                                                                                 |
-| **Cập nhật lần cuối**               | `2026-12-19`                                                                                                                                                                             |
+| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M2)_                                                                                                  |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
+| **Tiến độ Implementation Tasks**    | `27 / 33` (`T-101`..`T-118`, `T-201`..`T-209` hoàn thành)                                                                          |
+| **Task tiếp theo (Next Unblocked)** | **`T-301`** — Kích hoạt `Green Points` (`US-14`) trong `OrdersModule` (`FR-016`, `FR-018`, `FR-019`, `BR-004`..`BR-007`)           |
+| **Blockers / Open Decisions**       | Không có                                                                                                                           |
+| **Cập nhật lần cuối**               | `2026-12-21`                                                                                                                       |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-21] — Pre-Phase 3 Audit & Hardening (#1, #2, #3, #4, #6, #7, #8, #9, #11)
+
+- **Task đã xử lý:** Pre-Phase 3 Audit & Hardening (không đổi trạng thái task trong `docs/planning/task.md`, giữ nguyên `27/33`)
+- **Thay đổi chính:**
+  - `#1` (`src/modules/payments/payments.service.ts`, `payments.service.spec.ts`, `test/phase2-e2e.e2e-spec.ts`): khóa dòng `orders` bằng `SELECT ... FOR UPDATE` (`pessimistic_write`, không join `relations`) bên trong transaction của `handleVnpayIpn` trước khi gọi `resolveTransition(...)`, chỉ nạp `OrderItem` khi cần hoàn kho; bổ sung E2E test đua song song `PATCH /orders/:id/cancel` vs `GET /payments/vnpay-ipn` đảm bảo ipn luôn 200 còn `cancel` sẽ 200 hoặc 409.
+  - `#2` (`.env.example`, `src/config/env.validation.ts`, `env.validation.spec.ts`): yêu cầu 4 biến `VNP_*` bắt buộc lúc boot kèm giá trị sandbox mẫu trong `.env.example`, cập nhật comment và bộ unit test validation.
+  - `#3` (`src/database/seeds/seed.ts`, `seed.spec.ts`): chuyển `seedUsers`, `seedCategories`, `seedProductsAndImages` sang cơ chế insert-if-missing (giữ nguyên `greenPoints`, mật khẩu, danh mục và sản phẩm hiện có khi chạy lại; chỉ reset sạch khi truyền `--reset`).
+  - `#4` (`src/main.ts`, `src/common/utils/vnpay.util.ts`, `vnpay.util.spec.ts`, `src/modules/orders/orders.service.ts`, `orders.service.spec.ts`, `scripts/vnpay-mock-ipn.ts`): bật `app.set('trust proxy', 1)` để deploy sau proxy thành công & `app.enableShutdownHooks()`, gom `formatVnpayDateGmt7`, `normalizeVnpayIpAddr` (chuẩn hóa IPv4 cho `vnp_IpAddr`), `signVnpayParams`, `buildMockVnpayIpnParams` hỗ trợ tạo ipn params cho mock-ipn.
+  - `#5` (`src/modules/products/products.service.ts`, `products.service.spec.ts`, `src/modules/wishlists/wishlists.service.ts`, `wishlists.service.spec.ts`): thêm `fetchPrimaryThumbnailMap` (chỉ bằng 1 query `ROW_NUMBER()`), bỏ `leftJoinAndSelect('product.images', 'image')` và chỉ `.select(...)` các cột danh sách cần thiết ở `findAllAdmin`, `findAllPublic`, phụ kiện `findOnePublic` và `WishlistsService.findAllByUser`.
+  - `#6` (`src/modules/orders/orders.constants.ts`, `jobs/vnpay-order-expiry.job.ts`, `jobs/vnpay-order-expiry.job.spec.ts`): giới hạn batch `VNPAY_EXPIRY_BATCH_SIZE = 100` (`ORDER BY payment_expires_at ASC`) và thêm cờ `isRunning` chống chạy chồng.
+  - `#7` (`src/modules/orders/utils/order-stock.util.ts`): gom `sortOrderItemsByProductId` và `restoreOrderItemsStock` dùng chung cho `OrdersService`, `PaymentsService` và `VnpayOrderExpiryJob` (tránh lệch pha thực thi).
+  - `#8` (`src/modules/notifications/notifications.module.ts`, `notifications.service.ts`, `notifications.service.spec.ts`): gỡ `Wishlist` repository thừa khỏi `NotificationsModule`/`NotificationsService`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `887 passed, 887 total` tests; `98.66%` Stmts, `98.75%` Lines, `94.4%` Branch, `92.85%` Funcs)
+  - `npm.cmd run test:e2e`: Pass (`4 passed, 4 total` suites; `29 passed, 29 total` tests; `18.883 s`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Giữ 4 biến `VNP_*` bắt buộc khi boot kèm giá trị sandbox mẫu trong `.env.example`; giữ `AUTO_SEED=true` trong `docker-compose.yml` với `seed.ts` insert-if-missing; luôn bật `app.set('trust proxy', 1)` và `app.enableShutdownHooks()` trong `src/main.ts`; dùng batch `100` + cờ `isRunning` cho `VnpayOrderExpiryJob`.
+  - Các hạng mục ngoài phạm vi duyệt (chuỗi notification placeholder tại `handleProductRestocked`, giữ lại `scripts/dev-sample-data.ts`, Tạo đơn VNPay chạy thêm 1 câu UPDATE thừa ngay sau INSERT `orders.service.ts`, Phép tính thừa (rawAvg * 100) / 100 khi cập nhật điểm đánh giá sản phẩm `reviews.service.ts`) được giữ nguyên theo yêu cầu.
+- **Bước kế tiếp:** Duyệt commit các thay đổi audit/hardening, sau đó thực hiện **`T-301`** (Kích hoạt `Green Points` (`US-14`) trong `OrdersModule`).
 
 ### [2026-12-19] — Hoàn thành Task T-209 (Unit Tests P2 + Integration Test `IT-04` & Nghiệm thu M2)
 
