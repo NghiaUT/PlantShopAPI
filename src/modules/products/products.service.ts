@@ -48,6 +48,44 @@ import {
   ProductRestockedEvent,
 } from '../../common/events/product-restocked.event';
 
+const ADMIN_PRODUCT_LIST_SELECT = [
+  'product.id',
+  'product.categoryId',
+  'product.name',
+  'product.scientificName',
+  'product.productType',
+  'product.price',
+  'product.stock',
+  'product.isActive',
+  'product.size',
+  'product.soilType',
+  'product.lightRequirement',
+  'product.careLevel',
+  'product.isPetFriendly',
+  'product.avgRating',
+  'product.ratingCount',
+  'product.createdAt',
+  'product.updatedAt',
+];
+
+const PUBLIC_PRODUCT_LIST_SELECT = [
+  'product.id',
+  'product.categoryId',
+  'product.name',
+  'product.scientificName',
+  'product.productType',
+  'product.price',
+  'product.stock',
+  'product.size',
+  'product.soilType',
+  'product.lightRequirement',
+  'product.careLevel',
+  'product.isPetFriendly',
+  'product.avgRating',
+  'product.ratingCount',
+  'product.createdAt',
+];
+
 /**
  * Service quản lý sản phẩm & tồn kho.
  */
@@ -75,7 +113,7 @@ export class ProductsService {
   ): Promise<PaginatedResponseData<AdminProductListItemResponseDto>> {
     const queryBuilder = this.productRepository
       .createQueryBuilder('product')
-      .leftJoinAndSelect('product.images', 'image');
+      .select(ADMIN_PRODUCT_LIST_SELECT);
     const { isActive, categoryId, productType, q, limit, page } = query;
 
     if (isActive !== undefined)
@@ -96,9 +134,12 @@ export class ProductsService {
       .take(limit);
 
     const [products, totalProduct] = await queryBuilder.getManyAndCount();
+    const thumbnailMap = await this.fetchPrimaryThumbnailMap(products.map((product) => product.id));
 
     return {
-      data: products.map((product) => this.toAdminListItemDto(product)),
+      data: products.map((product) =>
+        this.toAdminListItemDto(product, thumbnailMap.get(product.id)),
+      ),
       meta: createPaginationMeta(totalProduct, page, limit),
     };
   }
@@ -341,7 +382,7 @@ export class ProductsService {
   /**
    * Ánh xạ `Product` entity sang DTO phần tử danh sách cho Admin (`T-110`).
    */
-  toAdminListItemDto(product: Product): AdminProductListItemResponseDto {
+  toAdminListItemDto(product: Product, thumbnailKey?: string): AdminProductListItemResponseDto {
     return {
       id: product.id,
       categoryId: product.categoryId,
@@ -358,7 +399,12 @@ export class ProductsService {
       isPetFriendly: product.isPetFriendly,
       avgRating: product.avgRating,
       ratingCount: product.ratingCount,
-      thumbnailUrl: this.pickThumbnailAndCreateUrl(product),
+      thumbnailUrl:
+        thumbnailKey !== undefined
+          ? thumbnailKey
+            ? this.uploadsService.buildPublicUrl(thumbnailKey)
+            : null
+          : this.pickThumbnailAndCreateUrl(product),
       createdAt: product.createdAt,
       updatedAt: product.updatedAt,
     };
@@ -425,7 +471,7 @@ export class ProductsService {
       });
     }
 
-    const qb = this.createActiveProductQb();
+    const qb = this.createActiveProductListQb();
 
     if (categoryId !== undefined) {
       qb.andWhere('product.categoryId = :categoryId', { categoryId });
@@ -488,8 +534,12 @@ export class ProductsService {
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+    const thumbnailMap = await this.fetchPrimaryThumbnailMap(products.map((product) => product.id));
+
     return {
-      data: products.map((product) => this.toPublicListItemDto(product)),
+      data: products.map((product) =>
+        this.toPublicListItemDto(product, thumbnailMap.get(product.id)),
+      ),
       meta: createPaginationMeta(totalProducts, page, limit),
     };
   }
@@ -517,7 +567,7 @@ export class ProductsService {
     if (product.productType === ProductType.PLANT) {
       const potsQuery =
         product.size != null
-          ? this.createActiveProductQb()
+          ? this.createActiveProductListQb()
               .andWhere('product.productType = :productType', {
                 productType: ProductType.POT,
               })
@@ -532,7 +582,7 @@ export class ProductsService {
 
       const soilsQuery =
         product.soilType != null
-          ? this.createActiveProductQb()
+          ? this.createActiveProductListQb()
               .andWhere('product.productType = :productType', {
                 productType: ProductType.SOIL_FERTILIZER,
               })
@@ -550,9 +600,13 @@ export class ProductsService {
       [pots, soils] = await Promise.all([potsQuery, soilsQuery]);
     }
 
+    const accessoryThumbnails = await this.fetchPrimaryThumbnailMap(
+      [...pots, ...soils].map((item) => item.id),
+    );
+
     return this.toPublicDetailDto(product, {
-      pots: pots.map((pot) => this.toPublicListItemDto(pot)),
-      soils: soils.map((soil) => this.toPublicListItemDto(soil)),
+      pots: pots.map((pot) => this.toPublicListItemDto(pot, accessoryThumbnails.get(pot.id))),
+      soils: soils.map((soil) => this.toPublicListItemDto(soil, accessoryThumbnails.get(soil.id))),
     });
   }
 
@@ -623,6 +677,7 @@ export class ProductsService {
     const qb = this.productRepository
       .createQueryBuilder('product')
       .innerJoin('product.category', 'category')
+      .select(PUBLIC_PRODUCT_LIST_SELECT)
       .where('product.isActive = :isActive', { isActive: true })
       .andWhere('category.isActive = :categoryActive', { categoryActive: true })
       .andWhere('product.productType = :productType', {
@@ -642,41 +697,7 @@ export class ProductsService {
     );
 
     const matchingPlantsIds = matchingResults.map((result) => result.plant.id);
-    // Load các ảnh lên cho các cây
-    let productImages: {
-      productId: string;
-      key: string;
-    }[] = [];
-
-    if (matchingResults.length > 0) {
-      const rankedImages = this.productImageRepository
-        .createQueryBuilder('pi')
-        .select('pi.product_id', 'product_id')
-        .addSelect('pi.key', 'key')
-        .addSelect(
-          `ROW_NUMBER() OVER (
-            PARTITION BY pi.product_id
-            ORDER BY
-              pi.sort_order ASC,
-              pi.id ASC
-          )`,
-          'row_number',
-        )
-        .where('pi.product_id IN (:...ids)', {
-          ids: matchingPlantsIds,
-        });
-
-      productImages = await this.productImageRepository
-        .createQueryBuilder()
-        .select('ranked.product_id', 'productId')
-        .addSelect('ranked.key', 'key')
-        .from(`(${rankedImages.getQuery()})`, 'ranked')
-        .where('ranked.row_number = 1')
-        .setParameters(rankedImages.getParameters())
-        .getRawMany();
-    }
-
-    const imageMap = new Map(productImages.map((image) => [image.productId, image.key]));
+    const imageMap = await this.fetchPrimaryThumbnailMap(matchingPlantsIds);
 
     return matchingResults.map((matchingResult) => {
       const plant = matchingResult.plant;
@@ -692,6 +713,44 @@ export class ProductsService {
   }
 
   /**
+   * Lấy key ảnh đại diện (`sort_order` nhỏ nhất) cho danh sách `productIds` chỉ trong 1 query `ROW_NUMBER()`.
+   */
+  async fetchPrimaryThumbnailMap(productIds: readonly string[]): Promise<Map<string, string>> {
+    const uniqueIds = Array.from(new Set(productIds));
+    if (uniqueIds.length === 0) {
+      return new Map();
+    }
+
+    const rankedImages = this.productImageRepository
+      .createQueryBuilder('pi')
+      .select('pi.product_id', 'product_id')
+      .addSelect('pi.key', 'key')
+      .addSelect(
+        `ROW_NUMBER() OVER (
+          PARTITION BY pi.product_id
+          ORDER BY
+            pi.sort_order ASC,
+            pi.id ASC
+        )`,
+        'row_number',
+      )
+      .where('pi.product_id IN (:...ids)', {
+        ids: uniqueIds,
+      });
+
+    const productImages = await this.productImageRepository
+      .createQueryBuilder()
+      .select('ranked.product_id', 'productId')
+      .addSelect('ranked.key', 'key')
+      .from(`(${rankedImages.getQuery()})`, 'ranked')
+      .where('ranked.row_number = 1')
+      .setParameters(rankedImages.getParameters())
+      .getRawMany<{ productId: string; key: string }>();
+
+    return new Map(productImages.map((image) => [image.productId, image.key]));
+  }
+
+  /**
    * Helper hỗ trợ tạo queryBuilder cho sản phẩm isActive
    */
   private createActiveProductQb() {
@@ -699,6 +758,18 @@ export class ProductsService {
       .createQueryBuilder('product')
       .innerJoin('product.category', 'category')
       .leftJoinAndSelect('product.images', 'image')
+      .where('product.isActive = :isActive', { isActive: true })
+      .andWhere('category.isActive = :categoryActive', { categoryActive: true });
+  }
+
+  /**
+   * Helper tạo queryBuilder tối giản cho danh sách sản phẩm công khai (chỉ lấy cột cần thiết, không join ảnh).
+   */
+  private createActiveProductListQb() {
+    return this.productRepository
+      .createQueryBuilder('product')
+      .innerJoin('product.category', 'category')
+      .select(PUBLIC_PRODUCT_LIST_SELECT)
       .where('product.isActive = :isActive', { isActive: true })
       .andWhere('category.isActive = :categoryActive', { categoryActive: true });
   }

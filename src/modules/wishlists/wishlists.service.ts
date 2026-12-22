@@ -45,9 +45,31 @@ export class WishlistsService {
 
     const [wishlists, total] = await this.wishlistRepository
       .createQueryBuilder('wishlist')
-      .innerJoinAndSelect('wishlist.product', 'product')
-      .innerJoinAndSelect('product.category', 'category')
-      .leftJoinAndSelect('product.images', 'image')
+      .innerJoin('wishlist.product', 'product')
+      .innerJoin('product.category', 'category')
+      .select([
+        'wishlist.id',
+        'wishlist.productId',
+        'wishlist.createdAt',
+        'product.id',
+        'product.categoryId',
+        'product.name',
+        'product.scientificName',
+        'product.productType',
+        'product.price',
+        'product.stock',
+        'product.isActive',
+        'product.size',
+        'product.soilType',
+        'product.lightRequirement',
+        'product.careLevel',
+        'product.isPetFriendly',
+        'product.avgRating',
+        'product.ratingCount',
+        'product.createdAt',
+        'category.id',
+        'category.isActive',
+      ])
       .where('wishlist.userId = :userId', { userId })
       .orderBy('wishlist.createdAt', 'DESC')
       .addOrderBy('wishlist.id', 'DESC')
@@ -55,12 +77,19 @@ export class WishlistsService {
       .take(limit)
       .getManyAndCount();
 
+    const thumbnailMap = await this.productsService.fetchPrimaryThumbnailMap(
+      wishlists.map((wishlist) => wishlist.productId),
+    );
+
     return {
       data: wishlists.map((wishlist) => ({
         id: wishlist.id,
         productId: wishlist.productId,
         isAvailable: Boolean(wishlist.product.isActive && wishlist.product.category?.isActive),
-        product: this.productsService.toPublicListItemDto(wishlist.product),
+        product: this.productsService.toPublicListItemDto(
+          wishlist.product,
+          thumbnailMap.get(wishlist.productId),
+        ),
         createdAt: wishlist.createdAt,
       })),
       meta: createPaginationMeta(total, page, limit),

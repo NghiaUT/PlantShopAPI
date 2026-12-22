@@ -7,7 +7,6 @@ import {
   type ProductRestockedEvent,
 } from '../../common/events/product-restocked.event';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
-import { Wishlist } from '../wishlists/entities/wishlist.entity';
 import { NotificationResponseDto } from './dto/notification-response.dto';
 import { Notification } from './entities/notification.entity';
 import { createPaginationMeta } from '../../common/utils/create-pagination-meta.util';
@@ -31,8 +30,6 @@ export class NotificationsService {
   constructor(
     @InjectRepository(Notification)
     private readonly notificationRepository: Repository<Notification>,
-    @InjectRepository(Wishlist)
-    private readonly wishlistRepository: Repository<Wishlist>,
   ) {}
 
   /**

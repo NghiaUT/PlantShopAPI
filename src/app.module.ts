@@ -20,6 +20,7 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { ReviewsModule } from './modules/reviews/reviews.module';
 import { WishlistsModule } from './modules/wishlists/wishlists.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 
 /**
@@ -45,6 +46,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     ReviewsModule,
     WishlistsModule,
     NotificationsModule,
+    PaymentsModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

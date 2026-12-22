@@ -12,102 +12,104 @@ description: >-
 
 # Validate Current Task (PlantShop API)
 
-Skill kiểm định **chỉ đọc**: đối chiếu codebase với task hiện tại, chạy kiểm chứng compile/test, săn lỗi logic theo nhiều vòng quét, xếp hạng mức độ và đề xuất cập nhật `progress.md` / `docs/planning/task.md`.
+**Read-only** validation skill: verifies the codebase against the current task, runs compile/test checks, hunts logic flaws across multiple scan rounds, ranks findings by severity, and drafts updates for `progress.md` / `docs/planning/task.md`.
 
-> **Nguồn chuẩn (theo `AGENTS.md`):** `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > mã nguồn hiện tại. Code lệch tài liệu là lỗi của code, trừ khi tài liệu tự mâu thuẫn — khi đó ghi nhận và hỏi người dùng.
+> **Source of Truth (per `AGENTS.md`):** `PRD.md` > `requirements/*.md` > `architecture/*.md` > `planning/*.md` > current source code. Code diverging from documentation is a code bug, unless docs contradict each other — in that case, record the conflict and ask the user.
 >
-> **Nguyên tắc nạp reference:** Chỉ mở file trong `references/` khi bước tương ứng được kích hoạt.
+> **Reference Loading Rule:** Only open files in `references/` when the corresponding step is triggered.
+>
+> **Output Language Rule:** Always reply to the user in the user's language (e.g., Vietnamese when the user writes in Vietnamese), while keeping drafted `progress.md` Session Log entries in the repository's established Vietnamese template.
 
-> **Cấm tuyệt đối (Read-only):**
-> - Không sửa, tạo, xóa bất kỳ file nào trong repo (kể cả `progress.md`, `docs/planning/task.md`, file báo cáo).
-> - Không chạy `npm run format`, `lint:fix`, `npm install`, migration, `git add`/`commit`/`stash`/`checkout`.
-> - Chỉ báo cáo kết quả đã trực tiếp quan sát từ output lệnh; không suy diễn số liệu coverage.
+> **Hard Prohibitions (Read-only):**
+> - Never create, edit, or delete any file in the repository (including `progress.md`, `docs/planning/task.md`, or report files).
+> - Never run `npm run format`, `lint:fix`, `npm install`, migrations, or `git add`/`commit`/`stash`/`checkout`.
+> - Only report results directly observed from command output; never fabricate or extrapolate coverage numbers.
 
 ---
 
-## Bước 1 — Xác định task & Kiểm tra khớp codebase (Gate)
+## Step 1 — Identify Task & Check Codebase Match (Gate)
 
-1. **Xác định task:** Nếu người dùng chỉ định mã task (vd `T-108`) thì dùng mã đó; nếu không, lấy `Task tiếp theo (Next Unblocked)` từ `progress.md`. **Bắt buộc chỉ đọc phần đầu `progress.md` với `StartLine: 1, EndLine: 65`** (Dashboard + 1–2 Session Log mới nhất để nắm lưu ý/blocker) — **tuyệt đối không đọc toàn bộ `progress.md`** dù người dùng có chỉ định mã task hay không.
-2. Đọc dòng của task trong `docs/planning/task.md`: `Trạng thái`, `Refs`, `Depends on`, `Acceptance Criteria`. (Nếu task đã `[x]`, vẫn validate như một lần re-check và ghi rõ điều đó trong báo cáo.)
-3. **Codebase KHÔNG khớp task** khi có ít nhất một điều kiện sau:
-   - (a) Có task trong `Depends on` chưa `[x]`.
-   - (b) Không tìm thấy file/module chính của task theo cấu trúc `src/` trong `docs/architecture/architecture.md` (vd `T-108` thiếu `src/modules/categories/`).
-   - (c) Còn dấu vết chưa hoàn thiện của task trong `src/` hoặc `test/`: `TODO(T-xxx)`, `throw new Error('Not implemented')` trong file của task, hoặc `it.todo(` trong spec của task. Lệnh gợi ý:
+1. **Determine task:** If the user specifies a task ID (e.g., `T-108`), use that ID; otherwise, read `Task tiếp theo (Next Unblocked)` from `progress.md`. **Must read ONLY the top of `progress.md` with `StartLine: 1, EndLine: 65`** (Dashboard + 1–2 latest Session Logs for notes/blockers) — **never read the entire `progress.md`** regardless of whether the user specified a task ID.
+2. Read the task's row in `docs/planning/task.md`: `Trạng thái` (Status), `Refs`, `Depends on`, `Acceptance Criteria`. (If the task is already `[x]`, still validate as a re-check and note that clearly in the report.)
+3. **Codebase does NOT match the task** when at least one of the following holds:
+   - (a) Any task in `Depends on` is not `[x]`.
+   - (b) The main file/module for the task is missing per the `src/` layout in `docs/architecture/architecture.md` (e.g., `T-108` missing `src/modules/categories/`).
+   - (c) Unfinished task markers remain in `src/` or `test/`: `TODO(T-xxx)`, `throw new Error('Not implemented')` in task files, or `it.todo(` in task specs. Suggested command:
      ```powershell
      git grep -n --untracked -e "TODO(T-xxx)" -e "Not implemented" -e "it.todo(" -- src test
      ```
-4. Nếu không khớp → **xuất báo cáo Gate** (mẫu ở [references/severity-and-report.md](./references/severity-and-report.md) mục 3) liệt kê chính xác cái thiếu/còn dở kèm `file:line`, rồi **thoát**, không chạy các bước sau.
+4. If mismatched → **output the Gate report** (template in [references/severity-and-report.md](./references/severity-and-report.md) Section 3) listing the exact missing/unfinished items with `file:line`, then **exit** without running subsequent steps.
 
-## Bước 2 — Progressive Context Discovery (Context Map & Phạm vi review)
+## Step 2 — Progressive Context Discovery (Context Map & Review Scope)
 
-Đọc [references/context-discovery.md](./references/context-discovery.md) và thực hiện đúng cơ chế **nạp lười theo góc quét (Angle-Driven Lazy Loading)**:
+Read [references/context-discovery.md](./references/context-discovery.md) and execute **Angle-Driven Lazy Loading**:
 
-1. **Chưa nạp toàn bộ docs của cả 6 góc ở bước này** — chỉ lập Context Map nội bộ từ dữ liệu Bước 1 (`Refs`, `Depends on`, `Acceptance Criteria`).
-2. **Xác định phạm vi file code cần review (chạy `git` trước, đọc file sau):**
-   - **Bước đầu tiên:** Chạy `git status --short` và `git diff --stat` để biết file nào và vùng dòng nào vừa thay đổi (không giới hạn review chỉ trong diff, nhưng dùng để tránh mở nguyên file lớn không đổi).
-   - Với file > 200 dòng thuộc task mở rộng module cũ: dùng `git diff` / `git grep -n` đọc đúng vùng dòng liên quan trước, chỉ mở phần còn lại khi cần kiểm tra tác động chéo.
-   - Phạm vi tích hợp: module chính của task, `src/app.module.ts`, các file `src/common/*` mà task dùng/sửa, migration/entity liên quan tới bảng của task và module gọi tới/bị gọi (vd `T-110` → `categories`, `uploads`).
-3. Mọi lần tra docs (từ Bước 4) đều dùng `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)`, bỏ qua `docs/DRAFT.md`, chỉ mở `docs/PRD.md` khi phân xử xung đột.
+1. **Do not load full docs for all 6 angles at this step** — only build an internal Context Map from Step 1 data (`Refs`, `Depends on`, `Acceptance Criteria`).
+2. **Determine code files in review scope (run `git` first, read files after):**
+   - **First:** Run `git status --short` and `git diff --stat` to identify newly added/modified files and line regions (do not limit review strictly to the diff, but use it to avoid opening large unchanged files in full).
+   - For files > 200 lines in tasks extending existing modules: use `git diff` / `git grep -n` to read the relevant line regions first; open the rest only when checking cross-cutting impacts.
+   - Integration scope: the task's main module, `src/app.module.ts`, `src/common/*` files used/modified by the task, related migrations/entities for the task's tables, and caller/callee modules (e.g., `T-110` → `categories`, `uploads`).
+3. All doc lookups (from Step 4 onward) use `git grep -n` / `Select-String` + `read_file(StartLine, EndLine)`, skipping `docs/DRAFT.md` and opening `docs/PRD.md` only when resolving conflicts.
 
-## Bước 3 — Kiểm chứng compile & test (Lọc theo file thay đổi & Tái sử dụng cùng phiên)
+## Step 3 — Compile & Test Verification (Filtered by Changed Files & Same-Session Reuse)
 
-Xác định **tập file thay đổi (Change Set)** từ `git status --short` + `git diff --name-only` ở Bước 2 *(nếu working tree sạch vì đang re-check task đã commit, lấy tập file thuộc task từ `git show --stat` / phạm vi module của task để áp dụng ma trận bên dưới)*.
+Determine the **Change Set** from `git status --short` + `git diff --name-only` in Step 2 *(if the working tree is clean because you are re-checking an already-committed task, derive the task's file set from `git show --stat` / the task's module scope to apply the matrix below)*.
 
-**Ma trận lệnh cần chạy** (Windows PowerShell dùng `npm.cmd` / `npx.cmd` nếu bị chặn ExecutionPolicy):
+**Command Matrix** (on Windows PowerShell use `npm.cmd` / `npx.cmd` if ExecutionPolicy blocks scripts):
 
-| Tập file thay đổi | `format:check` & `lint` | `build` / `tsc` | `test:cov` |
+| Changed File Set | `format:check` & `lint` | `build` / `tsc` | `test:cov` |
 | :--- | :--- | :--- | :--- |
-| Chỉ `docs/**`, `*.md`, `.env.example`, `docker-compose.yml`, `Dockerfile`, `.agents/**` | Bỏ qua | Bỏ qua | Bỏ qua |
-| Chỉ `test/**/*.ts` hoặc `scripts/**/*.ts` | Targeted trên `<changed-ts-files>` | `npx.cmd tsc --noEmit` (bỏ `build`) | Bỏ qua |
-| Chỉ `src/**/*.spec.ts` | Targeted trên `<changed-ts-files>` | Bỏ qua (`tsconfig.build.json` loại `**/*spec.ts`) | Full `npm.cmd run test:cov` |
-| Có non-spec `src/**/*.ts` cục bộ trong 1 module | Targeted `prettier --check <files>` & `eslint <files>` | Full `npm.cmd run build` | Full `npm.cmd run test:cov` |
-| Có file dùng chung (`src/common/*`, `src/config/*`, `eslint.config.mjs`, `tsconfig*.json`, `package.json`) hoặc task nghiệm thu mốc (`T-209`, `T-306`) | Full `npm.cmd run format:check` & `npm.cmd run lint` | Full `npm.cmd run build` | Full `npm.cmd run test:cov` |
+| Only `docs/**`, `*.md`, `.env.example`, `docker-compose.yml`, `Dockerfile`, `.agents/**` | Skip | Skip | Skip |
+| Only `test/**/*.ts` or `scripts/**/*.ts` | Targeted on `<changed-ts-files>` | `npx.cmd tsc --noEmit` (skip `build`) | Skip |
+| Only `src/**/*.spec.ts` | Targeted on `<changed-ts-files>` | Skip (`tsconfig.build.json` excludes `**/*spec.ts`) | Full `npm.cmd run test:cov` |
+| Has local non-spec `src/**/*.ts` within 1 module | Targeted `prettier --check <files>` & `eslint <files>` | Full `npm.cmd run build` | Full `npm.cmd run test:cov` |
+| Has shared files (`src/common/*`, `src/config/*`, `eslint.config.mjs`, `tsconfig*.json`, `package.json`) or milestone sign-off task (`T-209`, `T-306`) | Full `npm.cmd run format:check` & `npm.cmd run lint` | Full `npm.cmd run build` | Full `npm.cmd run test:cov` |
 
-- **Tái sử dụng kết quả trong cùng phiên (Same-Session Reuse):** Nếu ngay trước đó **trong cùng phiên chat**, một lệnh với phạm vi tương đương (hoặc rộng hơn) đã chạy và pass, **VÀ xác nhận không có file liên quan nào thay đổi kể từ lúc đó** → được phép tái sử dụng kết quả đã quan sát trực tiếp thay vì chạy lại; bắt buộc ghi rõ *"Tái sử dụng cùng phiên — không có file liên quan thay đổi"* trong báo cáo & bản nháp Session Log. Tuyệt đối không tái sử dụng kết quả từ phiên khác hoặc sau khi file bị sửa.
-- Bất kỳ lệnh áp dụng nào fail, hoặc `lines`/`statements` < `70%`, hoặc có file nghiệp vụ bị loại khỏi `collectCoverageFrom` → ghi **🔴 Critical** (góc quét `BUILD`), kèm trích output lỗi. Vẫn tiếp tục Bước 4 nếu tổng Critical < 5.
-- Mọi lệnh được bỏ qua do không có file liên quan thay đổi đều phải ghi rõ lý do ở mục `2` và mục `4b. Không kiểm tra` của báo cáo.
-- Nếu chạy nhóm lệnh kiểm chứng ở nền song song với việc đọc code/docs, **chờ hệ thống thông báo hoàn tất** — không gọi kiểm tra trạng thái (poll) lặp lại nhiều lần.
-- `npm.cmd run test:e2e` / `docker compose` **chỉ** chạy khi Acceptance Criteria của task yêu cầu (vd `T-118`, `T-209`, `T-306`), và **phải hỏi người dùng trước** (cần PostgreSQL/Docker đang chạy). Nếu không chạy, ghi rõ "Chưa chạy" trong báo cáo.
+- **Same-Session Reuse:** If immediately prior **in the same chat session**, a command with an equivalent (or broader) scope already ran and passed, **AND you confirm no relevant files changed since then** → you may reuse the directly observed result instead of re-running; you must explicitly note *"Reused from same session — no relevant files changed"* in the report & drafted Session Log. Never reuse results from another session or after files were edited.
+- Any applicable command failing, or `lines`/`statements` < `70%`, or any business file excluded from `collectCoverageFrom` → record **🔴 Critical** (angle `BUILD`), with quoted error output. Continue to Step 4 if total Critical < 5.
+- Every command skipped because no relevant files changed must state the reason in Section `2` and Section `4b. Not Checked` of the report.
+- If running verification commands in the background in parallel with reading code/docs, **wait for system completion notification** — do not poll status repeatedly.
+- `npm.cmd run test:e2e` / `docker compose` **only** runs when the task's Acceptance Criteria require it (e.g., `T-118`, `T-209`, `T-306`), and **must ask the user first** (requires running PostgreSQL/Docker). If not run, state "Not run" clearly in the report.
 
-## Bước 4 — Săn lỗi logic theo vòng quét (lặp Bước 4 ↔ 5)
+## Step 4 — Hunt Logic Flaws in Scan Rounds (Loop Step 4 ↔ 5)
 
-Đọc [references/review-angles.md](./references/review-angles.md) và [references/severity-and-report.md](./references/severity-and-report.md) trước khi quét.
+Read [references/review-angles.md](./references/review-angles.md) and [references/severity-and-report.md](./references/severity-and-report.md) before scanning.
 
-Quét lần lượt theo **6 góc cố định**, mỗi vòng một góc — **tại mỗi vòng mới `git grep` & đọc đúng section docs của góc đó** theo bảng ở [references/context-discovery.md](./references/context-discovery.md) mục 3 (không đọc lại section đã nạp ở góc trước):
+Scan sequentially across **6 fixed angles**, one angle per round — **at each new round, `git grep` & read only that angle's doc sections** per [references/context-discovery.md](./references/context-discovery.md) Section 3 (do not re-read sections loaded in earlier rounds):
 
-| Vòng | Góc quét | Mã |
-| :---: | :--- | :--- |
+| Round | Scan Angle | Code |
+| :---: | :--- | :---: |
 | 1 | Acceptance Criteria & API contract | `AC` |
-| 2 | Security & phân quyền | `SEC` |
-| 3 | Concurrency & transaction | `CONC` |
+| 2 | Security & authorization | `SEC` |
+| 3 | Concurrency & transactions | `CONC` |
 | 4 | Validation/DTO & error codes | `VAL` |
 | 5 | Data model / entity vs migration | `DATA` |
 | 6 | Tests & coverage | `TEST` |
 
-- Mỗi phát hiện ghi vào sổ lỗi theo định dạng 4 phần ở [references/severity-and-report.md](./references/severity-and-report.md) mục 2: Đây là gì / Vấn đề / Cách sửa / Nếu bỏ qua.
-- Một lỗi chỉ ghi một lần (lỗi trùng ở góc khác thì bổ sung góc vào lỗi cũ, không đếm lại).
-- **Không có tình huống cụ thể thì không phải lỗi** (áp dụng cho cả 4 mức): phải chỉ ra được "input/tình huống X dẫn tới kết quả sai Y". Nghi vấn chưa kiểm chứng được thì ghi vào mục **Không kiểm tra**, không đưa vào sổ lỗi.
-- Trước khi kết luận code thừa/không dùng, `git grep` toàn repo (kể cả test, config).
-- Không ghi lỗi về sở thích style, "nên cân nhắc", hay lo ngại mơ hồ.
-- Cách sửa đề xuất là **cách nhỏ nhất** giải quyết được; ưu tiên cách xóa bớt code, không thêm lớp/framework/config không cần thiết.
-- Ranh giới: skill này chỉ đối chiếu code với spec của **một task**. Không quét code thừa (lean) hay tối ưu tốc độ toàn repo — việc đó thuộc `/ponytail-audit`.
+- Record every finding in the 4-part format from [references/severity-and-report.md](./references/severity-and-report.md) Section 2: What this is / Problem / How to fix / If ignored.
+- Record each defect once (if spotted again in another angle, append the angle code to the existing finding rather than double-counting).
+- **Without a concrete scenario, it is not a defect** (applies to all 4 severities): you must show "input/situation X leads to wrong outcome Y". Unverified suspicions go into **Not Checked**, not the defect log.
+- Before concluding code is dead/unused, `git grep` the entire repo (including tests and config).
+- Do not log style preferences, "should consider", or vague concerns.
+- Proposed fixes must be the **smallest possible change** that solves the issue; prefer removing code over adding unnecessary layers/frameworks/configs.
+- Scope boundary: this skill only validates code against **one task's** spec. Do not audit repo-wide lean code or speed optimizations — that belongs to `/ponytail-audit`.
 
-## Bước 5 — Vòng lặp Critical & Điều kiện dừng
+## Step 5 — Critical Loop & Stop Conditions
 
-Sau mỗi vòng quét:
-1. **Nếu tổng 🔴 Critical ≥ 5 → DỪNG NGAY** (Bước 7), không quét thêm góc nào.
-2. Nếu vòng vừa rồi phát hiện Critical mới → ghi lại, quay lại Bước 4 với góc kế tiếp và **đọc lại các vùng code lân cận của lỗi Critical** (lỗi Critical thường đi theo cụm: cùng hàm, cùng luồng transaction, cùng DTO).
-3. Kết thúc vòng lặp khi **đã quét đủ 6 góc VÀ vòng cuối không phát sinh Critical mới**. Nếu vòng 6 vẫn ra Critical mới, chạy thêm **đúng 1 vòng xác nhận** tập trung vào vùng code của các Critical mới (vẫn tôn trọng ngưỡng dừng ≥ 5).
+After each scan round:
+1. **If total 🔴 Critical ≥ 5 → STOP IMMEDIATELY** (Step 7), do not scan further angles.
+2. If the round uncovered new Critical findings → record them, proceed to Step 4 with the next angle, and **re-read code adjacent to those Critical findings** (Critical bugs often cluster in the same function, transaction flow, or DTO).
+3. Exit the loop when **all 6 angles have been scanned AND the final round produced no new Criticals**. If round 6 still produces a new Critical, run **exactly 1 confirmation round** focused on the code areas of those new Criticals (still respecting the ≥ 5 stop threshold).
 
-## Bước 6 — Báo cáo & Đề xuất cập nhật `progress.md` / `task.md`
+## Step 6 — Report & Draft Updates for `progress.md` / `task.md`
 
-Xuất báo cáo trực tiếp trong câu trả lời theo mẫu ở [references/severity-and-report.md](./references/severity-and-report.md) mục 4 (không tạo file):
-- **0 Critical** → đề xuất đánh `[x]` cho task trong `docs/planning/task.md`, bản nháp Session Log đúng template mục 3 của `progress.md` (kèm số liệu lint/build/test:cov thật) và Dashboard mới (task tiếp theo, tiến độ `x / 33`, ngày cập nhật).
-- **Có Critical** → **không** đề xuất `[x]`; chỉ đề xuất ghi vào ô `Blockers / Open Decisions` của Dashboard và checklist fix theo thứ tự ưu tiên.
-- Kết thúc bằng câu nhắc: người dùng tự áp dụng cập nhật; có thể chạy lại skill sau khi sửa.
+Output the report directly in the response using the template in [references/severity-and-report.md](./references/severity-and-report.md) Section 4 (do not create a file):
+- **0 Critical** → propose marking `[x]` for the task in `docs/planning/task.md`, a drafted Session Log matching `progress.md` Section 3's Vietnamese template (with real lint/build/test:cov numbers), and the updated Dashboard (`Task tiếp theo`, progress `x / 33`, last updated date).
+- **Has Critical** → do **not** propose `[x]`; instead propose updating the Dashboard's `Blockers / Open Decisions` field and a prioritized fix checklist.
+- End with a reminder: the user applies these updates manually; they can re-run the skill after fixing.
 
-## Bước 7 — Dừng sớm khi Critical ≥ 5
+## Step 7 — Early Stop at Critical ≥ 5
 
-- Dừng quét ngay khi ghi nhận Critical thứ 5.
-- Vẫn xuất báo cáo đầy đủ những gì đã tìm (5 Critical + Threat/Minor/Info đã ghi), với banner **`⛔ DỪNG SỚM — chưa quét các góc: ...`** và liệt kê các góc chưa quét trong mục **Không kiểm tra**.
-- Đề xuất ghi Blocker vào `progress.md`, khuyên sửa các Critical rồi chạy lại skill. Không tiếp tục phiên làm việc tự động.
+- Stop scanning immediately upon recording the 5th Critical.
+- Still output the full report of everything found so far (5 Criticals + any recorded Threat/Minor/Info), with the banner **`⛔ STOPPED EARLY — unscanned angles: ...`** and list unscanned angles under **Not Checked**.
+- Propose recording a Blocker in `progress.md` and advise fixing the Criticals before re-running the skill. Do not continue automated work.

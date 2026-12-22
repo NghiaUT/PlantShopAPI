@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
@@ -22,14 +23,22 @@ import {
   OrderTransitionActor,
 } from './services/order-state-transition.guard';
 import { createPaginationMeta } from '../../common/utils/create-pagination-meta.util';
+import {
+  formatVnpayDateGmt7,
+  normalizeVnpayIpAddr,
+  signVnpayParams,
+} from '../../common/utils/vnpay.util';
+import { restoreOrderItemsStock, sortOrderItemsByProductId } from './utils/order-stock.util';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import {
   OrderStatus,
   PaymentMethod,
+  PaymentStatus,
   ProductSize,
   ProductType,
 } from '../../common/enums/database.enums';
+import { VNPAY_EXPIRE_MINUTES, VNPAY_MAX_PENDING_ORDERS } from './orders.constants';
 import { User } from '../users/entities/user.entity';
 import { Product } from '../products/entities/product.entity';
 import { Review } from '../reviews/entities/review.entity';
@@ -56,21 +65,19 @@ export class OrdersService {
     private readonly dataSource: DataSource,
     private readonly orderPricingService: OrderPricingService,
     private readonly orderStateTransitionGuard: OrderStateTransitionGuard,
+    private readonly configService: ConfigService,
   ) {}
 
   /**
-   * Tạo đơn hàng COD mới trong 1 database transaction nguyên tử (`POST /api/v1/orders`, `FR-016`, `NFR-008`).
+   * Tạo đơn hàng COD/VNPAY mới trong 1 database transaction nguyên tử (`POST /api/v1/orders`, `FR-016`, `BR-018`, `BR-019`, `NFR-008`).
    */
-  async createCustomerOrder(userId: string, dto: CreateOrderDto): Promise<CreateOrderResponseDto> {
-    // 1. Kiểm tra phase 1, mặc định fallback về COD
+  async createCustomerOrder(
+    userId: string,
+    dto: CreateOrderDto,
+    clientIp = '127.0.0.1',
+  ): Promise<CreateOrderResponseDto> {
+    // 1. Mặc định fallback về COD; hỗ trợ cả COD và VNPAY (T-206)
     const paymentMethod = dto.paymentMethod ?? PaymentMethod.COD;
-    if (paymentMethod !== PaymentMethod.COD) {
-      throw new AppException({
-        statusCode: HttpStatus.BAD_REQUEST,
-        errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Chưa hỗ trợ hình thức thanh toán khác ngoài COD',
-      });
-    }
 
     const usedPoints = dto.usedPoints ?? 0;
     if (usedPoints > 0) {
@@ -104,7 +111,7 @@ export class OrdersService {
     });
 
     // 4. Bản sao items để sắp xếp theo productId tăng dần để tránh deadlock
-    const sortItems = this.sortItems(dto.items);
+    const sortItems = sortOrderItemsByProductId(dto.items);
 
     // 5. Thực thi logic chính trong một transaction
     const { savedOrder } = await this.dataSource.transaction(async (manager) => {
@@ -125,7 +132,25 @@ export class OrdersService {
         });
       }
 
-      // Thêm kiểm tra green point đang có và đếm tối đa 2 đơn VNPAY PENDING/UNPAID, phase 2 và phase 3
+      if (paymentMethod === PaymentMethod.VNPAY) {
+        const pendingVnpayCount = await orderRepositoryTransaction.count({
+          where: {
+            userId,
+            paymentMethod: PaymentMethod.VNPAY,
+            orderStatus: OrderStatus.PENDING,
+            paymentStatus: PaymentStatus.UNPAID,
+          },
+        });
+
+        if (pendingVnpayCount >= VNPAY_MAX_PENDING_ORDERS) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            errorCode: ERROR_CODES.TOO_MANY_PENDING_PAYMENTS,
+            message: 'Vượt quá số lượng đơn VNPay chờ thanh toán tối đa',
+          });
+        }
+      }
+      // (Hook Phase 3 `T-301`): kiểm tra & trừ greenPoints của user.
 
       const pricingItems = [];
       // 5.b Trừ kh nguyên tử theo producId ASC
@@ -194,7 +219,7 @@ export class OrdersService {
       });
 
       // 5.e lưu order và order_items
-      const order = await orderRepositoryTransaction.save({
+      const order: Order = await orderRepositoryTransaction.save({
         userId: userId,
         receiverName: dto.receiverName,
         phone: dto.phone,
@@ -229,9 +254,31 @@ export class OrdersService {
         })),
       );
 
+      if (paymentMethod === PaymentMethod.VNPAY) {
+        const vnpTxnRef = order.id.replace(/-/g, '');
+        const paymentExpiresAt = new Date(
+          order.createdAt.getTime() + VNPAY_EXPIRE_MINUTES * 60 * 1000,
+        );
+        await orderRepositoryTransaction.update(order.id, {
+          vnpTxnRef,
+          paymentExpiresAt,
+        });
+        order.vnpTxnRef = vnpTxnRef;
+        order.paymentExpiresAt = paymentExpiresAt;
+      }
+
       return { savedOrder: { ...order, items: saveOrderItems } };
     });
-    return this.toOrderDetailDto(savedOrder);
+
+    const detailDto = this.toOrderDetailDto(savedOrder);
+    if (paymentMethod === PaymentMethod.VNPAY) {
+      return {
+        ...detailDto,
+        paymentUrl: this.buildVnpayPaymentUrl(savedOrder, clientIp),
+      };
+    }
+
+    return detailDto;
   }
 
   /**
@@ -368,13 +415,9 @@ export class OrdersService {
       }
 
       if (transition.effects.restoreStock) {
-        const sortItems = this.sortItems(order.items);
-
-        for (const item of sortItems) {
-          await this.restoreStockProduct(manager, item);
-        }
         // TUYỆT ĐỐI KHÔNG phát sự kiện `product.restocked` khi hoàn kho do hủy đơn (`BR-017`).
         // (Hook Phase 3 `T-301`: hoàn 100% `order.usedPoints` nếu `transition.effects.refundUsedPoints`).
+        await restoreOrderItemsStock(manager, order.items);
       }
 
       const updatedOrder = await manager.getRepository(Order).findOne({
@@ -542,12 +585,8 @@ export class OrdersService {
       }
 
       if (transition.effects.restoreStock) {
-        const sortItems = this.sortItems(order.items);
-
-        for (const item of sortItems) {
-          // Không phát sự kiện product.restocked.
-          await this.restoreStockProduct(manager, item);
-        }
+        // Không phát sự kiện product.restocked.
+        await restoreOrderItemsStock(manager, order.items);
       }
       // (Hook Phase 3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
       // (Hook Phase 3 `T-301`) Nếu `transition.effects.awardEarnedPoints && order.earnedPoints > 0`: cộng `order.earnedPoints` vào `users.green_points` đúng 1 lần (`BR-006`, `IT-03`).
@@ -559,6 +598,75 @@ export class OrdersService {
       if (!updatedOrder) throw new Error('Can not find order after update');
 
       return updatedOrder;
+    });
+
+    return this.toOrderDetailDto(updatedOrder);
+  }
+
+  /**
+   * Admin xác nhận đã hoàn tiền thủ công cho đơn VNPAY (`PATCH /api/v1/admin/orders/:id/confirm-refund`,
+   * `T-206`, `FR-020`, `BR-022` dòng #17).
+   */
+  async confirmRefundByAdmin(orderId: string): Promise<OrderDetailResponseDto> {
+    const updatedOrder = await this.dataSource.transaction(async (manager) => {
+      const orderRepositoryTransaction = manager.getRepository(Order);
+
+      const order = await orderRepositoryTransaction.findOne({
+        where: { id: orderId },
+        relations: { items: true },
+      });
+
+      if (!order) {
+        throw new AppException({
+          statusCode: HttpStatus.NOT_FOUND,
+          errorCode: ERROR_CODES.NOT_FOUND,
+          message: `Order #${orderId} can not be found`,
+        });
+      }
+
+      const transition = this.orderStateTransitionGuard.assertTransition({
+        paymentMethod: order.paymentMethod,
+        currentOrderStatus: order.orderStatus,
+        currentPaymentStatus: order.paymentStatus,
+        actor: OrderTransitionActor.ADMIN,
+        action: OrderTransitionAction.CONFIRM_REFUND,
+      });
+
+      const updateResult = await manager
+        .createQueryBuilder()
+        .update(Order)
+        .set({
+          orderStatus: transition.nextOrderStatus,
+          paymentStatus: transition.nextPaymentStatus,
+        })
+        .where('"id" = :orderId', { orderId })
+        .andWhere('order_status = :guardOrderStatus', {
+          guardOrderStatus: transition.whereGuard.orderStatus,
+        })
+        .andWhere('payment_status = :guardPaymentStatus', {
+          guardPaymentStatus: transition.whereGuard.paymentStatus,
+        })
+        .returning('id, order_status, payment_status')
+        .execute();
+
+      if (updateResult.affected !== 1) {
+        throw new AppException({
+          statusCode: HttpStatus.CONFLICT,
+          errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
+          message: 'Invalid order transition',
+        });
+      }
+
+      const refreshedOrder = await orderRepositoryTransaction.findOne({
+        where: { id: orderId },
+        relations: { items: true },
+      });
+
+      if (!refreshedOrder) {
+        throw new Error('Can not find order after update');
+      }
+
+      return refreshedOrder;
     });
 
     return this.toOrderDetailDto(updatedOrder);
@@ -626,37 +734,36 @@ export class OrdersService {
     };
   }
 
-  /** Helper hỗ trợ sort danh sách item theo product.id ASC */
-  private sortItems<T extends { productId: string }>(items: T[]): T[] {
-    return [...(items ?? [])].sort((a, b) =>
-      a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
-    );
-  }
-
   /**
-   * Helper hỗ trợ hoàn kho trong transaction khi hủy đơn (ADMIN và CUSTOMER)
-   * Atomic increment stock
-   * @param manager Entity Manager của transaction
-   * @param item OrderItem cần hoàn
+   * Xây dựng URL thanh toán VNPay ký HMAC-SHA512 cho đơn hàng (`T-206`, `FR-016`, `BR-018`, `ADR-005`).
    */
-  private async restoreStockProduct(manager: EntityManager, item: OrderItem): Promise<void> {
-    const result = await manager
-      .getRepository(Product)
-      .createQueryBuilder()
-      .update(Product)
-      .set({
-        stock: () => '"stock" + :qty',
-      })
-      .where('id = :id', { id: item.productId })
-      .setParameter('qty', item.quantity)
-      .execute();
-
-    if (result.affected !== 1) {
-      throw new AppException({
-        statusCode: HttpStatus.NOT_FOUND,
-        errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Product ${item.productId} not found`,
-      });
+  private buildVnpayPaymentUrl(order: Order, clientIp: string): string {
+    if (!order.vnpTxnRef || !order.paymentExpiresAt) {
+      throw new Error('VNPAY order missing vnpTxnRef or paymentExpiresAt');
     }
+
+    const tmnCode = this.configService.getOrThrow<string>('VNP_TMN_CODE');
+    const hashSecret = this.configService.getOrThrow<string>('VNP_HASH_SECRET');
+    const vnpUrl = this.configService.getOrThrow<string>('VNP_URL');
+    const returnUrl = this.configService.getOrThrow<string>('VNP_RETURN_URL');
+
+    const vnpParams: Record<string, string> = {
+      vnp_Version: '2.1.0',
+      vnp_Command: 'pay',
+      vnp_TmnCode: tmnCode,
+      vnp_Amount: String(order.totalAmount * 100),
+      vnp_CurrCode: 'VND',
+      vnp_TxnRef: order.vnpTxnRef,
+      vnp_OrderInfo: `Thanh toan don hang ${order.id}`,
+      vnp_OrderType: 'other',
+      vnp_Locale: 'vn',
+      vnp_ReturnUrl: returnUrl,
+      vnp_IpAddr: normalizeVnpayIpAddr(clientIp),
+      vnp_CreateDate: formatVnpayDateGmt7(order.createdAt),
+      vnp_ExpireDate: formatVnpayDateGmt7(order.paymentExpiresAt),
+    };
+
+    const { queryString, secureHash } = signVnpayParams(vnpParams, hashSecret);
+    return `${vnpUrl}?${queryString}&vnp_SecureHash=${secureHash}`;
   }
 }
