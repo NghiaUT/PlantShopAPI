@@ -9,17 +9,36 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                                |
 | :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Hoàn tất 100% & Nghiệm thu M2 đạt (Sẵn sàng chuyển sang Phase 3 — `T-301` Kích hoạt `Green Points` trong `OrdersModule`) |
+| **Phase hiện tại**                  | Phase 3 — Đang triển khai (Hoàn tất `T-301` Green Points; sẵn sàng `T-302` Google OAuth 2.0)                                        |
 | **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M2)_                                                                                                  |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
-| **Tiến độ Implementation Tasks**    | `27 / 33` (`T-101`..`T-118`, `T-201`..`T-209` hoàn thành)                                                                          |
-| **Task tiếp theo (Next Unblocked)** | **`T-301`** — Kích hoạt `Green Points` (`US-14`) trong `OrdersModule` (`FR-016`, `FR-018`, `FR-019`, `BR-004`..`BR-007`)           |
+| **Tiến độ Implementation Tasks**    | `28 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301` hoàn thành)                                                                 |
+| **Task tiếp theo (Next Unblocked)** | **`T-302`** — Implement Google OAuth 2.0 (`POST /auth/google` — `US-08`) (`FR-007`, `BR-027`)                                      |
 | **Blockers / Open Decisions**       | Không có                                                                                                                           |
-| **Cập nhật lần cuối**               | `2026-12-21`                                                                                                                       |
+| **Cập nhật lần cuối**               | `2026-12-22`                                                                                                                       |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-22] — Hoàn thành Task T-301 (Kích hoạt Green Points — US-14 trong OrdersModule)
+
+- **Task đã xử lý:** `T-301` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/utils/order-points.util.ts`: tạo helper dùng chung `refundOrderUsedPoints` & `awardOrderEarnedPoints` (atomic `UPDATE users SET green_points = "green_points" + :points WHERE id = :userId`, `affected === 1`).
+  - `src/modules/orders/dto/create-order.dto.ts` & `src/modules/orders/orders.service.ts`: gỡ chặn `usedPoints > 0` của Phase 1–2, cập nhật Swagger description, truyền `usedPoints` vào `OrderPricingService.calculate(...)` (`400 POINTS_EXCEED_LIMIT` / `400 POINTS_NOT_ENOUGH`), triển khai `deductUserGreenPoints` nguyên tử trong transaction sau `SELECT ... FOR UPDATE` dòng `users`, nối `refundOrderUsedPoints` khi khách/Admin hủy đơn và `awardOrderEarnedPoints` đúng 1 lần khi `SHIPPING -> DELIVERED` (`WHERE is_points_awarded = false`, `affected === 1`).
+  - `src/modules/payments/payments.service.ts` & `src/modules/orders/jobs/vnpay-order-expiry.job.ts`: nối `refundOrderUsedPoints` khi VNPay IPN thất bại hoặc Cron hủy đơn quá hạn; đồng thời sửa `.orderBy('order.payment_expires_at', 'ASC')` thành `.orderBy('order.paymentExpiresAt', 'ASC')` trong `VnpayOrderExpiryJob` để tránh lỗi TypeORM `databaseName` khi kết hợp `leftJoinAndSelect` + `take`.
+  - `src/modules/orders/orders.service.spec.ts`, `src/modules/payments/payments.service.spec.ts`, `src/modules/orders/jobs/vnpay-order-expiry.job.spec.ts` & `test/orders-concurrency.e2e-spec.ts`: bổ sung unit tests cho tiêu/hoàn/tích điểm (gồm ví dụ chuẩn `520k`/`50` điểm), cập nhật assertion `order.paymentExpiresAt` và mở rộng `IT-03` kiểm chứng `users.green_points` cộng đúng 1 lần trên PostgreSQL thật.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check <9 changed ts files>`: Pass (exit code `0`)
+  - `npx.cmd eslint <9 changed ts files>`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `894 passed, 894 total` tests; `98.56%` Stmts, `94.22%` Branch, `92.98%` Funcs, `98.64%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Pass (`4 passed, 4 total` suites; `29 passed, 29 total` tests; `17.78 s` trên PostgreSQL thật, gồm `IT-03` mở rộng)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `Green Points` (`US-14`) đã hoạt động đầy đủ xuyên suốt tạo đơn, hủy đơn (4 kịch bản) và giao hàng `DELIVERED`; giữ nguyên `order.paymentExpiresAt` (camelCase entity property) cho `.orderBy(...)` khi dùng `leftJoinAndSelect` + `take`.
+- **Bước kế tiếp:** Duyệt commit `T-301`, sau đó thực hiện **`T-302`** (Implement Google OAuth 2.0 — `POST /auth/google` — `US-08`).
 
 ### [2026-12-21] — Pre-Phase 3 Audit & Hardening (#1, #2, #3, #4, #6, #7, #8, #9, #11)
 
