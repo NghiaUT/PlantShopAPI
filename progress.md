@@ -9,17 +9,35 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                                |
 | :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 3 — Đang triển khai (Hoàn tất `T-301` Green Points; sẵn sàng `T-302` Google OAuth 2.0)                                        |
+| **Phase hiện tại**                  | Phase 3 — Đang triển khai (Hoàn tất `T-301`, `T-302`; sẵn sàng `T-303` Email Verification)                                        |
 | **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M2)_                                                                                                  |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
-| **Tiến độ Implementation Tasks**    | `28 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301` hoàn thành)                                                                 |
-| **Task tiếp theo (Next Unblocked)** | **`T-302`** — Implement Google OAuth 2.0 (`POST /auth/google` — `US-08`) (`FR-007`, `BR-027`)                                      |
+| **Tiến độ Implementation Tasks**    | `29 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`, `T-302` hoàn thành)                                                        |
+| **Task tiếp theo (Next Unblocked)** | **`T-303`** — Tích hợp `mailpit` vào Docker Compose & Implement Email Verification (`US-09`) (`FR-008`, `BR-028`)                  |
 | **Blockers / Open Decisions**       | Không có                                                                                                                           |
 | **Cập nhật lần cuối**               | `2026-12-22`                                                                                                                       |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-22] — Hoàn thành Task T-302 (Google OAuth 2.0 — `POST /auth/google` — `US-08`)
+
+- **Task đã xử lý:** `T-302` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `package.json` & `package-lock.json`: sử dụng `google-auth-library` (`^11.4.1`).
+  - `src/modules/auth/dto/google-login.dto.ts` & `src/modules/auth/services/google-token-verifier.service.ts`: tạo `GoogleLoginDto` (`idToken` `@IsString()`, `@IsNotEmpty()`) và `GoogleTokenVerifierService.verifyIdToken` xác thực `idToken` qua `OAuth2Client` với `GOOGLE_CLIENT_ID` (`500 INTERNAL_SERVER_ERROR` nếu thiếu cấu hình, `401 UNAUTHORIZED` nếu token không hợp lệ).
+  - `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.controller.ts` & `src/modules/auth/auth.module.ts`: thêm `@Public() @Post('google')` (`200 OK`, không gắn `ThrottlerGuard`) và `AuthService.loginWithGoogle` kiểm tra `emailVerified` (`401 GOOGLE_EMAIL_NOT_VERIFIED`), tìm theo `googleId = sub`, khóa `users` bằng `pessimistic_write` và xử lý đủ 3 nhánh theo `email` trong 1 transaction (chống pre-hijacking `BR-027` / `ADR-014` khi `isEmailVerified = false`, `409 GOOGLE_ACCOUNT_CONFLICT` khi trùng `googleId` khác hoặc race `23505`).
+  - `src/modules/auth/auth.service.spec.ts`: bổ sung 17 unit tests cho `GoogleLoginDto`, `GoogleTokenVerifierService`, `AuthService.loginWithGoogle` (3 nhánh + pre-hijacking + race `23505` + chuẩn hóa email/fullName) và `AuthController.loginWithGoogle`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `911 passed, 911 total` tests; `98.59%` Stmts, `94.3%` Branch, `93.12%` Funcs, `98.68%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Not run (P3 E2E thuộc `T-304`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Giữ `verifyIdToken` ngoài DB transaction để không giữ lock khi gọi Google OAuth; E2E/integration test cho `T-302` sẽ thực hiện ở `T-304`.
+- **Bước kế tiếp:** Duyệt commit `T-302`, sau đó thực hiện **`T-303`** (Tích hợp `mailpit` vào Docker Compose & Implement Email Verification — `US-09`).
 
 ### [2026-12-22] — Hoàn thành Task T-301 (Kích hoạt Green Points — US-14 trong OrdersModule)
 
