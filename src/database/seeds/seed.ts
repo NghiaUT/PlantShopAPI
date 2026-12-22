@@ -100,18 +100,7 @@ export async function copySeedAssets(
  */
 export async function seedUsers(dataSource: DataSource): Promise<Map<string, string>> {
   const userIdByEmail = new Map<string, string>();
-
-  // Hash trước khi mở transaction: chỉ 1 hash cho mỗi mật khẩu mẫu khác nhau,
-  // tránh giữ kết nối DB trong lúc chạy bcrypt và tránh hash lặp mỗi lần seed.
   const passwordHashByPlain = new Map<string, string>();
-  for (const input of SEED_USERS) {
-    if (!passwordHashByPlain.has(input.passwordPlain)) {
-      passwordHashByPlain.set(
-        input.passwordPlain,
-        await bcrypt.hash(input.passwordPlain, SEED_BCRYPT_ROUNDS),
-      );
-    }
-  }
 
   await dataSource.transaction(async (manager) => {
     const userRepo = manager.getRepository(User);
@@ -119,20 +108,17 @@ export async function seedUsers(dataSource: DataSource): Promise<Map<string, str
     for (const input of SEED_USERS) {
       const normalizedEmail = input.email.trim().toLowerCase();
       const existing = await userRepo.findOne({ where: { email: normalizedEmail } });
-      const passwordHash = passwordHashByPlain.get(input.passwordPlain);
-      if (!passwordHash) {
-        throw new Error(`Missing seeded password hash for email: ${normalizedEmail}`);
-      }
 
       if (existing) {
-        existing.passwordHash = passwordHash;
-        existing.greenPoints = input.greenPoints;
-        existing.fullName = input.fullName;
-        existing.role = input.role;
-        existing.isEmailVerified = input.isEmailVerified;
-        const saved = await userRepo.save(existing);
-        userIdByEmail.set(normalizedEmail, saved.id);
+        // Insert-if-missing: giữ nguyên greenPoints, mật khẩu và trạng thái của user đã tồn tại.
+        userIdByEmail.set(normalizedEmail, existing.id);
         continue;
+      }
+
+      let passwordHash = passwordHashByPlain.get(input.passwordPlain);
+      if (!passwordHash) {
+        passwordHash = await bcrypt.hash(input.passwordPlain, SEED_BCRYPT_ROUNDS);
+        passwordHashByPlain.set(input.passwordPlain, passwordHash);
       }
 
       const created = userRepo.create({
@@ -168,10 +154,8 @@ export async function seedCategories(dataSource: DataSource): Promise<Map<string
       const existing = await categoryRepo.findOne({ where: { slug: input.slug } });
 
       if (existing) {
-        existing.name = input.name;
-        existing.isActive = input.isActive;
-        const saved = await categoryRepo.save(existing);
-        categoryIdBySlug.set(input.slug, saved.id);
+        // Insert-if-missing: giữ nguyên tên và trạng thái isActive Admin đã chỉnh sửa.
+        categoryIdBySlug.set(input.slug, existing.id);
         continue;
       }
 
@@ -209,26 +193,9 @@ export async function seedProductsAndImages(
         throw new Error(`Missing seeded category for slug: ${input.categorySlug}`);
       }
 
-      const searchText = buildProductSearchText(input.name, input.scientificName);
-
       const existing = await productRepo.findOne({ where: { id: input.id } });
-      if (existing) {
-        existing.categoryId = categoryId;
-        existing.name = input.name;
-        existing.scientificName = input.scientificName;
-        existing.description = input.description;
-        existing.searchText = searchText;
-        existing.productType = input.productType;
-        existing.size = input.size;
-        existing.soilType = input.soilType;
-        existing.lightRequirement = input.lightRequirement;
-        existing.wateringIntervalDays = input.wateringIntervalDays;
-        existing.careLevel = input.careLevel;
-        existing.isPetFriendly = input.isPetFriendly;
-        existing.toxicityNote = input.toxicityNote;
-        existing.careTips = input.careTips;
-        await productRepo.save(existing);
-      } else {
+      if (!existing) {
+        const searchText = buildProductSearchText(input.name, input.scientificName);
         const created = productRepo.create({
           id: input.id,
           categoryId,
