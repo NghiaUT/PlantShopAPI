@@ -9,17 +9,36 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                                |
 | :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 3 — Đang triển khai (Hoàn tất `T-301`, `T-302`; sẵn sàng `T-303` Email Verification)                                        |
+| **Phase hiện tại**                  | Phase 3 — Đang triển khai (Hoàn tất `T-301`, `T-302`, `T-303`; sẵn sàng `T-304` Unit & Integration Tests P3)                       |
 | **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M2)_                                                                                                  |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
-| **Tiến độ Implementation Tasks**    | `29 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`, `T-302` hoàn thành)                                                        |
-| **Task tiếp theo (Next Unblocked)** | **`T-303`** — Tích hợp `mailpit` vào Docker Compose & Implement Email Verification (`US-09`) (`FR-008`, `BR-028`)                  |
+| **Tiến độ Implementation Tasks**    | `30 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`..`T-303` hoàn thành)                                                        |
+| **Task tiếp theo (Next Unblocked)** | **`T-304`** — Viết Unit Tests & Integration Tests P3 (`NFR-014`)                                                                   |
 | **Blockers / Open Decisions**       | Không có                                                                                                                           |
-| **Cập nhật lần cuối**               | `2026-12-22`                                                                                                                       |
+| **Cập nhật lần cuối**               | `2026-12-23`                                                                                                                       |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-23] — Hoàn thành Task T-303 (Tích hợp `mailpit` vào Docker Compose & Implement Email Verification — `US-09`)
+
+- **Task đã xử lý:** `T-303` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `package.json` & `package-lock.json`: cài đặt `nodemailer` (`^11.1.0`) và `@types/nodemailer` (`^8.0.2`).
+  - `docker-compose.yml`: bổ sung service `mailpit` (`axllent/mailpit:latest`, ports `1025:1025` & `8025:8025`), thêm `depends_on` (`mailpit: service_started`) và biến môi trường `SMTP_HOST=mailpit`, `SMTP_PORT=1025` cho service `api`.
+  - `src/modules/auth/dto/verify-email-query.dto.ts`, `src/modules/auth/dto/auth-response.dto.ts` & `src/modules/auth/services/email-verification-mailer.service.ts`: tạo `VerifyEmailQueryDto`, `RequestVerifyEmailResponseDto`, `VerifyEmailResponseDto` và `EmailVerificationMailerService.sendVerificationEmail` gửi mail xác thực qua SMTP (`nodemailer`), kiểm tra cấu hình `SMTP_HOST`/`SMTP_PORT`, escape HTML và bọc lỗi SMTP thành `500 INTERNAL_SERVER_ERROR` kèm log server-side (`NFR-001`, `NFR-015`).
+  - `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.controller.ts` & `src/modules/auth/auth.module.ts`: bổ sung `POST /api/v1/auth/verify-email/request` (`200 OK`, `@Roles(UserRole.CUSTOMER)`, không gắn `ThrottlerGuard`) sinh token 32-byte hex lưu SHA-256 hash + hạn 24h gửi link qua Mailpit, và `GET /api/v1/auth/verify-email?token=` (`200 OK`, `@Public()`, idempotent — đặt `isEmailVerified = true`, `emailVerifyExpiresAt = null`, `400 INVALID_VERIFY_TOKEN` khi token sai/hết hạn); không chặn đặt hàng khi `isEmailVerified = false`.
+  - `src/modules/auth/auth.service.spec.ts`: bổ sung 20 unit tests bao phủ `VerifyEmailQueryDto`, `EmailVerificationMailerService` (7 case cấu hình SMTP, HTML escaping, bọc lỗi transport), `AuthService.requestEmailVerification`/`verifyEmail` (idempotent + các nhánh lỗi) và metadata/delegation của `AuthController`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `931 passed, 931 total` tests; `98.63%` Stmts, `94.47%` Branch, `93.25%` Funcs, `98.72%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Not run (P3 E2E thuộc `T-304`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Giữ lại `email_verify_token_hash` (`select: false`) và xóa `email_verify_expires_at = null` sau khi xác thực thành công để `GET /api/v1/auth/verify-email?token=` (`@Public()`) hoạt động idempotent mà không cần thêm cột/migration ở Phase 3.
+- **Bước kế tiếp:** Duyệt commit `T-303`, sau đó thực hiện **`T-304`** (Viết Unit Tests & Integration Tests P3).
 
 ### [2026-12-22] — Hoàn thành Task T-302 (Google OAuth 2.0 — `POST /auth/google` — `US-08`)
 
