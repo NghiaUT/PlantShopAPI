@@ -66,7 +66,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.CONFLICT,
         errorCode: ERROR_CODES.EMAIL_ALREADY_EXISTS,
-        message: 'Email already exists',
+        message: 'Email đã tồn tại',
       });
     const passwordHash = await bcrypt.hash(dto.password, this.SALT_ROUNDS);
     // Lỗi đã được catch ở createCustomer
@@ -95,13 +95,13 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.INVALID_CREDENTIALS,
-        message: 'Invalid credentials',
+        message: 'Email hoặc mật khẩu không chính xác',
       });
     if (!(await bcrypt.compare(dto.password, user.passwordHash)))
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.INVALID_CREDENTIALS,
-        message: 'Invalid credentials',
+        message: 'Email hoặc mật khẩu không chính xác',
       });
     const { accessToken, refreshToken, refreshExpiresAt } = await this.issueTokenPair(user);
     const refresh = this.refreshTokenRepository.create({
@@ -128,7 +128,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.GOOGLE_EMAIL_NOT_VERIFIED,
-        message: 'Google email is not verified',
+        message: 'Email Google chưa được xác thực',
       });
     }
 
@@ -168,7 +168,7 @@ export class AuthService {
               throw new AppException({
                 statusCode: HttpStatus.CONFLICT,
                 errorCode: ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
-                message: 'Google account conflict',
+                message: 'Tài khoản Google bị xung đột',
               });
             }
             throw error;
@@ -199,7 +199,7 @@ export class AuthService {
             throw new AppException({
               statusCode: HttpStatus.CONFLICT,
               errorCode: ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
-              message: 'Email is already linked to another Google account',
+              message: 'Email này đã được liên kết với một tài khoản Google khác',
             });
           }
 
@@ -271,7 +271,7 @@ export class AuthService {
           throw new AppException({
             statusCode: HttpStatus.UNAUTHORIZED,
             errorCode: ERROR_CODES.INVALID_REFRESH_TOKEN,
-            message: 'Invalid Refresh Token',
+            message: 'Refresh token không hợp lệ hoặc đã hết hạn',
           });
         }
         const user = await userRepo.findOne({ where: { id: userId } });
@@ -279,7 +279,7 @@ export class AuthService {
           throw new AppException({
             statusCode: HttpStatus.UNAUTHORIZED,
             errorCode: ERROR_CODES.INVALID_REFRESH_TOKEN,
-            message: 'Invalid Refresh Token',
+            message: 'Refresh token không hợp lệ hoặc đã hết hạn',
           });
         }
         const { accessToken, refreshToken, refreshExpiresAt } = await this.issueTokenPair(user);
@@ -314,7 +314,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.INVALID_REFRESH_TOKEN,
-        message: 'Invalid Refresh Token',
+        message: 'Refresh token không hợp lệ hoặc đã hết hạn',
       });
     });
 
@@ -322,7 +322,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.TOKEN_REUSE_DETECTED,
-        message: 'Token reuse detected',
+        message: 'Phát hiện sử dụng lại refresh token, toàn bộ phiên đăng nhập đã bị thu hồi',
       });
     return txResult.tokens;
   }
@@ -345,7 +345,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Unauthorized',
+        message: 'Chưa xác thực người dùng',
       });
     }
 
@@ -384,7 +384,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.INVALID_VERIFY_TOKEN,
-        message: 'Invalid or expired verification token',
+        message: 'Liên kết xác thực email không hợp lệ hoặc đã hết hạn',
       });
     }
 
@@ -399,7 +399,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.INVALID_VERIFY_TOKEN,
-        message: 'Invalid or expired verification token',
+        message: 'Liên kết xác thực email không hợp lệ hoặc đã hết hạn',
       });
     }
 
@@ -411,7 +411,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.INVALID_VERIFY_TOKEN,
-        message: 'Invalid or expired verification token',
+        message: 'Liên kết xác thực email không hợp lệ hoặc đã hết hạn',
       });
     }
 
@@ -454,7 +454,7 @@ export class AuthService {
       throw new AppException({
         statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
-        message: 'Failed to decode refresh token expiration',
+        message: 'Không thể giải mã thời hạn của refresh token',
       });
     }
     const refreshExpiresAt = new Date(decodedRefresh.exp * 1000);

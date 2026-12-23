@@ -157,7 +157,7 @@ export class ProductsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Product #${id} can not be found`,
+        message: `Không tìm thấy sản phẩm #${id}`,
       });
     return this.toAdminDetailDto(product);
   }
@@ -172,7 +172,7 @@ export class ProductsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Category #${dto.categoryId} cannot be found`,
+        message: `Không tìm thấy danh mục #${dto.categoryId}`,
       });
     }
 
@@ -217,7 +217,7 @@ export class ProductsService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Category #${dto.categoryId} cannot be found`,
+          message: `Không tìm thấy danh mục #${dto.categoryId}`,
         });
       }
       throw error;
@@ -233,7 +233,7 @@ export class ProductsService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Category #${dto.categoryId} can not be found`,
+          message: `Không tìm thấy danh mục #${dto.categoryId}`,
         });
       }
     }
@@ -256,7 +256,7 @@ export class ProductsService {
           throw new AppException({
             statusCode: HttpStatus.NOT_FOUND,
             errorCode: ERROR_CODES.NOT_FOUND,
-            message: `Product #${id} can not be found`,
+            message: `Không tìm thấy sản phẩm #${id}`,
           });
         }
 
@@ -302,7 +302,7 @@ export class ProductsService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Category #${dto.categoryId} can not be found`,
+          message: `Không tìm thấy danh mục #${dto.categoryId}`,
         });
       }
       throw error;
@@ -335,13 +335,13 @@ export class ProductsService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Product #${id} can not be found`,
+          message: `Không tìm thấy sản phẩm #${id}`,
         });
       } else {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.STOCK_WOULD_BE_NEGATIVE,
-          message: 'Stock would be negative',
+          message: 'Số lượng tồn kho sau khi điều chỉnh không được âm',
         });
       }
     }
@@ -464,10 +464,8 @@ export class ProductsService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'minPrice must be less than or equal to maxPrice',
-        details: [
-          { field: 'minPrice', message: 'minPrice must be less than or equal to maxPrice' },
-        ],
+        message: 'Giá tối thiểu không được lớn hơn giá tối đa',
+        details: [{ field: 'minPrice', message: 'Giá tối thiểu không được lớn hơn giá tối đa' }],
       });
     }
 
@@ -557,7 +555,7 @@ export class ProductsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Product #${id} can not be found`,
+        message: `Không tìm thấy sản phẩm #${id}`,
       });
     }
 
@@ -806,7 +804,7 @@ export class ProductsService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.INVALID_IMAGE_KEY,
-        message: 'One or more image keys are invalid',
+        message: 'Một hoặc nhiều khóa hình ảnh không hợp lệ',
       });
   }
 

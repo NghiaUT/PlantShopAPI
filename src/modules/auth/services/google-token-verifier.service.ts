@@ -30,7 +30,7 @@ export class GoogleTokenVerifierService {
       throw new AppException({
         statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
-        message: 'Google OAuth is not configured',
+        message: 'Chưa cấu hình đăng nhập Google OAuth',
       });
     }
 
@@ -46,7 +46,7 @@ export class GoogleTokenVerifierService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Invalid Google ID token',
+        message: 'Google ID token không hợp lệ',
       });
     }
 
@@ -54,7 +54,7 @@ export class GoogleTokenVerifierService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Invalid Google ID token',
+        message: 'Google ID token không hợp lệ',
       });
     }
 

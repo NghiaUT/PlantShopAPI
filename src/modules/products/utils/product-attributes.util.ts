@@ -100,8 +100,8 @@ export function validateAndNormalizeCreateAttributes(
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Unsupported product type',
-        details: [{ field: 'productType', message: 'Unsupported product type' }],
+        message: 'Loại sản phẩm không được hỗ trợ',
+        details: [{ field: 'productType', message: 'Loại sản phẩm không được hỗ trợ' }],
       });
   }
 }
@@ -143,14 +143,14 @@ function validateRequiredFields(
     })
     .map((field) => ({
       field,
-      message: `${field} is required`,
+      message: `Trường ${field} là bắt buộc`,
     }));
 
   if (errors.length > 0) {
     throw new AppException({
       statusCode: HttpStatus.BAD_REQUEST,
       errorCode: ERROR_CODES.VALIDATION_ERROR,
-      message: 'Validation error when create product',
+      message: 'Dữ liệu thuộc tính sản phẩm không hợp lệ khi tạo mới',
       details: errors,
     });
   }
@@ -184,7 +184,7 @@ export function validateAndNormalizeUpdateAttributes(
     if (requiredFields[productType].includes(field) && value === null) {
       errors.push({
         field,
-        message: `${field} can not be null`,
+        message: `Trường ${field} không được để trống (null)`,
       });
       continue;
     }
@@ -200,7 +200,7 @@ export function validateAndNormalizeUpdateAttributes(
     throw new AppException({
       statusCode: HttpStatus.BAD_REQUEST,
       errorCode: ERROR_CODES.VALIDATION_ERROR,
-      message: 'Validation error when update product',
+      message: 'Dữ liệu thuộc tính sản phẩm không hợp lệ khi cập nhật',
       details: errors,
     });
   }

@@ -35,7 +35,7 @@ export class EmailVerificationMailerService {
       throw new AppException({
         statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
-        message: 'SMTP is not configured',
+        message: 'Chưa cấu hình máy chủ gửi email (SMTP)',
       });
     }
 
@@ -64,7 +64,7 @@ export class EmailVerificationMailerService {
       throw new AppException({
         statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
-        message: 'Failed to send verification email',
+        message: 'Không thể gửi email xác thực, vui lòng thử lại sau',
       });
     }
   }

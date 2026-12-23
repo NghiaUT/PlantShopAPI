@@ -375,7 +375,7 @@ describe('VnpayOrderExpiryJob (T-208)', () => {
 
       expect(errorSpy).toHaveBeenCalledWith(
         '[VNPay Expiry] Failed to cancel expired order order-fail',
-        expect.stringContaining('Product missing-product not found'),
+        expect.stringContaining('Không tìm thấy sản phẩm #missing-product'),
       );
       expect(logSpy).toHaveBeenCalledWith('[VNPay Expiry] Cancelled 1/2 expired VNPay orders');
     });

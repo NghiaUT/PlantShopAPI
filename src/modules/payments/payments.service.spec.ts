@@ -561,7 +561,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
         ERROR_CODES.VALIDATION_ERROR,
       );
 
-      expect(error.details).toEqual([{ field: 'vnp_SecureHash', message: 'Invalid signature' }]);
+      expect(error.details).toEqual([{ field: 'vnp_SecureHash', message: 'Chữ ký không hợp lệ' }]);
       expect(orderFindOne).not.toHaveBeenCalled();
     });
 

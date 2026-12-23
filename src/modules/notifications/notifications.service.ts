@@ -73,7 +73,7 @@ export class NotificationsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Không tìm thấy notification #${notificationId}`,
+        message: `Không tìm thấy thông báo #${notificationId}`,
       });
     }
 

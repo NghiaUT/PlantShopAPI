@@ -53,7 +53,7 @@ export class ReviewsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Không tìm thấy product #${productId}`,
+        message: `Không tìm thấy sản phẩm #${productId}`,
       });
     }
 
@@ -89,7 +89,7 @@ export class ReviewsService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.ORDER_ITEM_NOT_FOUND,
-          message: 'orderItemId không tồn tại hoặc thuộc đơn của user khác',
+          message: 'Không tìm thấy sản phẩm trong đơn hàng của bạn',
         });
       }
 
@@ -128,7 +128,7 @@ export class ReviewsService {
           throw new AppException({
             statusCode: HttpStatus.CONFLICT,
             errorCode: ERROR_CODES.REVIEW_ALREADY_EXISTS,
-            message: 'Đã tồn tại đánh giá cho orderItem này.',
+            message: 'Sản phẩm này trong đơn hàng đã được đánh giá',
           });
         }
         throw error;
@@ -184,7 +184,7 @@ export class ReviewsService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Không thể tìm thấy review #${id}`,
+          message: `Không tìm thấy đánh giá #${id}`,
         });
       }
 

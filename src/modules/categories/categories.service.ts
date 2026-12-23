@@ -73,7 +73,7 @@ export class CategoriesService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Name is empty',
+        message: 'Tên danh mục không hợp lệ',
         details: [{ field: 'name', message: 'Name must only contain valid characters' }],
       });
 
@@ -90,7 +90,7 @@ export class CategoriesService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.CATEGORY_SLUG_EXISTS,
-          message: 'Name already exists',
+          message: 'Tên hoặc đường dẫn (slug) danh mục đã tồn tại',
         });
       }
       throw error;
@@ -116,7 +116,7 @@ export class CategoriesService {
           throw new AppException({
             statusCode: HttpStatus.NOT_FOUND,
             errorCode: ERROR_CODES.NOT_FOUND,
-            message: `Category #${id} can not be found`,
+            message: `Không tìm thấy danh mục #${id}`,
           });
         }
 
@@ -129,11 +129,11 @@ export class CategoriesService {
             throw new AppException({
               statusCode: HttpStatus.BAD_REQUEST,
               errorCode: ERROR_CODES.VALIDATION_ERROR,
-              message: 'Name is empty',
+              message: 'Tên danh mục không hợp lệ',
               details: [
                 {
                   field: 'name',
-                  message: 'Name must only contain valid characters',
+                  message: 'Tên danh mục phải chứa ký tự hợp lệ để tạo slug',
                 },
               ],
             });
@@ -160,7 +160,7 @@ export class CategoriesService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.CATEGORY_SLUG_EXISTS,
-          message: 'Slug already exists',
+          message: 'Tên hoặc đường dẫn (slug) danh mục đã tồn tại',
         });
       }
 
@@ -179,7 +179,7 @@ export class CategoriesService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: 'Category not found!',
+          message: `Không tìm thấy danh mục #${id}`,
         });
       }
 
@@ -189,7 +189,7 @@ export class CategoriesService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.CATEGORY_IN_USE,
-          message: 'Category is in use',
+          message: 'Không thể xóa danh mục đang có sản phẩm',
         });
       }
       throw error;

@@ -122,7 +122,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.UNAUTHORIZED,
           errorCode: ERROR_CODES.UNAUTHORIZED,
-          message: 'Unauthorized',
+          message: 'Chưa xác thực người dùng',
         });
       }
 
@@ -324,7 +324,7 @@ export class OrdersService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Order #${orderId} can not be found`,
+        message: `Không tìm thấy đơn hàng #${orderId}`,
       });
     }
 
@@ -367,7 +367,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Order #${orderId} can not be found`,
+          message: `Không tìm thấy đơn hàng #${orderId}`,
         });
       }
 
@@ -406,7 +406,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-          message: 'Invalid order transition',
+          message: 'Không thể chuyển đổi trạng thái đơn hàng',
         });
       }
 
@@ -482,7 +482,7 @@ export class OrdersService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Order #${orderId} can not be found`,
+        message: `Không tìm thấy đơn hàng #${orderId}`,
       });
     }
 
@@ -506,7 +506,7 @@ export class OrdersService {
       throw new AppException({
         statusCode: HttpStatus.CONFLICT,
         errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-        message: 'Invalid order transitions',
+        message: 'Không thể chuyển đổi trạng thái đơn hàng',
       });
     }
 
@@ -522,7 +522,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Order #${orderId} can not be found`,
+          message: `Không tìm thấy đơn hàng #${orderId}`,
         });
       }
 
@@ -542,7 +542,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.BAD_REQUEST,
           errorCode: ERROR_CODES.VALIDATION_ERROR,
-          message: 'Missing cancel reason (required)',
+          message: 'Vui lòng cung cấp lý do hủy đơn hàng',
         });
       }
 
@@ -579,7 +579,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-          message: 'Invalid order transition',
+          message: 'Không thể chuyển đổi trạng thái đơn hàng',
         });
       }
 
@@ -625,7 +625,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Order #${orderId} can not be found`,
+          message: `Không tìm thấy đơn hàng #${orderId}`,
         });
       }
 
@@ -658,7 +658,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-          message: 'Invalid order transition',
+          message: 'Không thể chuyển đổi trạng thái đơn hàng',
         });
       }
 
@@ -799,7 +799,7 @@ export class OrdersService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.POINTS_NOT_ENOUGH,
-        message: 'Dùng quá số điểm thực tế tích lũy được',
+        message: 'Số điểm tích lũy hiện tại không đủ',
       });
     }
   }

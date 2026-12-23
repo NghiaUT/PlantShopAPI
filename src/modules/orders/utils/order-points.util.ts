@@ -28,7 +28,7 @@ async function addUserGreenPoints(
     throw new AppException({
       statusCode: HttpStatus.NOT_FOUND,
       errorCode: ERROR_CODES.NOT_FOUND,
-      message: `User ${userId} not found`,
+      message: `Không tìm thấy người dùng #${userId}`,
     });
   }
 }

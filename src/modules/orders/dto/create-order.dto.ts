@@ -99,7 +99,7 @@ export class CreateOrderDto {
   @IsString()
   @MaxLength(ORDER_PHONE_MAX_LENGTH)
   @Matches(VIETNAM_PHONE_REGEX, {
-    message: 'phone must be a valid Vietnam mobile number',
+    message: 'Số điện thoại phải là số di động Việt Nam hợp lệ',
   })
   phone: string;
 

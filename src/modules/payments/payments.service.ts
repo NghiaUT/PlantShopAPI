@@ -169,8 +169,8 @@ export class PaymentsService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Invalid VNPay signature',
-        details: [{ field: 'vnp_SecureHash', message: 'Invalid signature' }],
+        message: 'Chữ ký VNPay không hợp lệ',
+        details: [{ field: 'vnp_SecureHash', message: 'Chữ ký không hợp lệ' }],
       });
     }
 
@@ -179,7 +179,7 @@ export class PaymentsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: 'Order not found',
+        message: 'Không tìm thấy đơn hàng',
       });
     }
 
@@ -188,7 +188,7 @@ export class PaymentsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: 'Order not found',
+        message: 'Không tìm thấy đơn hàng',
       });
     }
 

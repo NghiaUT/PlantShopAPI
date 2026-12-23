@@ -212,7 +212,7 @@ describe('Common Foundation', () => {
         uuidPipe.transform('not-a-uuid', { type: 'param', data: 'productId' }),
       ).rejects.toMatchObject({
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        details: [{ field: 'productId', message: 'Must be a valid UUID' }],
+        details: [{ field: 'productId', message: 'Giá trị phải là một UUID hợp lệ' }],
       });
     });
   });
@@ -362,7 +362,7 @@ describe('Common Foundation', () => {
       expect(crashMock.jsonFn).toHaveBeenCalledWith({
         statusCode: 500,
         errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
-        message: 'Internal Server Error',
+        message: 'Lỗi hệ thống nội bộ',
         details: null,
       });
       expect(errorSpy).toHaveBeenCalledTimes(2);
