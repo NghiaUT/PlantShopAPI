@@ -88,8 +88,9 @@ export async function createE2eTestApp(): Promise<E2eTestContext> {
   const envPath = resolve(process.cwd(), '.env');
 
   if (existsSync(envTestPath)) {
-    dotenv.config({ path: envTestPath, override: true, quiet: true });
-  } else if (existsSync(envPath)) {
+    dotenv.config({ path: envTestPath, quiet: true });
+  }
+  if (existsSync(envPath)) {
     dotenv.config({ path: envPath, quiet: true });
   }
 
