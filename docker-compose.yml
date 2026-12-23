@@ -1,5 +1,3 @@
-# Lưu ý (T-303): Service `mailpit` (SMTP 1025 + UI 8025) sẽ bổ sung ở Phase 3.
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -18,18 +16,29 @@ services:
       timeout: 5s
       retries: 10
 
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
   api:
     build: .
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     env_file:
       - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-plantshop}:${POSTGRES_PASSWORD:-plantshop}@postgres:5432/${POSTGRES_DB:-plantshop}
       - UPLOAD_DIR=/app/uploads
       - AUTO_SEED=true
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
     ports:
       - '${PORT:-3000}:${PORT:-3000}'
     volumes:

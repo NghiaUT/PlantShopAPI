@@ -8,6 +8,7 @@ import {
   PaymentStatus,
 } from '../../../common/enums/database.enums';
 import { Product } from '../../products/entities/product.entity';
+import { User } from '../../users/entities/user.entity';
 import { OrderItem } from '../entities/order-item.entity';
 import { Order } from '../entities/order.entity';
 import {
@@ -99,7 +100,23 @@ function createJobHarness() {
     createQueryBuilder: jest.fn().mockReturnValue(productUpdateQb),
   };
 
-  const getRepository = jest.fn().mockReturnValue(productRepo);
+  const userUpdateQb: UpdateQueryBuilderMock = {
+    update: jest.fn().mockReturnThis(),
+    set: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    setParameter: jest.fn().mockReturnThis(),
+    execute: jest.fn().mockResolvedValue({ affected: 1 }),
+  };
+
+  const userRepo = {
+    createQueryBuilder: jest.fn().mockReturnValue(userUpdateQb),
+  };
+
+  const getRepository = jest.fn((entity: unknown) => {
+    if (entity === User) return userRepo;
+    return productRepo;
+  });
   const mockManager = {
     createQueryBuilder: jest.fn().mockReturnValue(orderUpdateQb),
     getRepository,
@@ -128,6 +145,8 @@ function createJobHarness() {
     orderUpdateQb,
     productUpdateQb,
     productRepo,
+    userUpdateQb,
+    userRepo,
     getRepository,
     mockManager,
     dataSource,
@@ -175,7 +194,7 @@ describe('VnpayOrderExpiryJob (T-208)', () => {
       expect(selectQb.andWhere).toHaveBeenCalledWith(
         `order.payment_expires_at < NOW() - INTERVAL '${VNPAY_CANCEL_GRACE_MINUTES} minutes'`,
       );
-      expect(selectQb.orderBy).toHaveBeenCalledWith('order.payment_expires_at', 'ASC');
+      expect(selectQb.orderBy).toHaveBeenCalledWith('order.paymentExpiresAt', 'ASC');
       expect(selectQb.take).toHaveBeenCalledWith(VNPAY_EXPIRY_BATCH_SIZE);
       expect(selectQb.getMany).toHaveBeenCalledTimes(1);
     });
@@ -356,9 +375,30 @@ describe('VnpayOrderExpiryJob (T-208)', () => {
 
       expect(errorSpy).toHaveBeenCalledWith(
         '[VNPay Expiry] Failed to cancel expired order order-fail',
-        expect.stringContaining('Product missing-product not found'),
+        expect.stringContaining('Không tìm thấy sản phẩm #missing-product'),
       );
       expect(logSpy).toHaveBeenCalledWith('[VNPay Expiry] Cancelled 1/2 expired VNPay orders');
+    });
+
+    it('nên hoàn 100% order.usedPoints về users.green_points khi Cron hủy đơn VNPay quá hạn (FR-023, BR-007, BR-022 #10)', async () => {
+      const { job, selectQb, productUpdateQb, userUpdateQb } = createJobHarness();
+      const expiredOrder = createExpiredOrder({
+        userId: 'user-cron-1',
+        usedPoints: 35,
+      });
+      selectQb.getMany.mockResolvedValueOnce([expiredOrder]);
+
+      await job.handleExpiredOrders();
+
+      expect(productUpdateQb.execute).toHaveBeenCalledTimes(1);
+      expect(userUpdateQb.execute).toHaveBeenCalledTimes(1);
+      const setPayload = userUpdateQb.set.mock.calls[0] as [{ greenPoints: () => string }];
+      expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
+      expect(userUpdateQb.where).toHaveBeenCalledWith('id = :userId', { userId: 'user-cron-1' });
+      expect(userUpdateQb.setParameter).toHaveBeenCalledWith('points', 35);
+      expect(userUpdateQb.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateQb.execute.mock.invocationCallOrder[0],
+      );
     });
   });
 });

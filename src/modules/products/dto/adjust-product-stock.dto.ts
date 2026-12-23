@@ -11,7 +11,7 @@ export class AdjustProductStockDto {
     description: 'Số lượng điều chỉnh tồn kho (số nguyên âm hoặc dương, khác 0)',
   })
   @IsInt()
-  @NotEquals(0, { message: 'delta must not be 0' })
+  @NotEquals(0, { message: 'Giá trị điều chỉnh tồn kho phải khác 0' })
   @Min(-LARGEST_DELTA_THRESHOLD)
   @Max(LARGEST_DELTA_THRESHOLD)
   delta: number;

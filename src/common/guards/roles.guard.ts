@@ -25,13 +25,13 @@ export class RolesGuard implements CanActivate {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Unauthorized',
+        message: 'Chưa xác thực người dùng',
       });
     if (!requiredRoles.includes(user.role))
       throw new AppException({
         statusCode: HttpStatus.FORBIDDEN,
         errorCode: ERROR_CODES.FORBIDDEN,
-        message: 'You can not access',
+        message: 'Bạn không có quyền truy cập tài nguyên này',
       });
     return true;
   }

@@ -32,7 +32,11 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
  */
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: process.env.NODE_ENV === 'test' ? ['.env.test.local', '.env'] : '.env',
+      validate: validateEnv,
+    }),
     EventEmitterModule.forRoot(),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),

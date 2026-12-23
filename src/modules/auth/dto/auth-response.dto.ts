@@ -74,3 +74,19 @@ export class LogoutResponseDto {
   @ApiProperty({ example: true })
   loggedOut: boolean;
 }
+
+/**
+ * DTO phản hồi cho `POST /api/v1/auth/verify-email/request` (`T-303`, `FR-008`, `api-specification.md`).
+ */
+export class RequestVerifyEmailResponseDto {
+  @ApiProperty({ example: true })
+  sent: boolean;
+}
+
+/**
+ * DTO phản hồi cho `GET /api/v1/auth/verify-email` (`T-303`, `FR-008`, `api-specification.md`).
+ */
+export class VerifyEmailResponseDto {
+  @ApiProperty({ example: true })
+  verified: boolean;
+}

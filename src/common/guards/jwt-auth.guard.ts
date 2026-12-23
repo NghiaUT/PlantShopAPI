@@ -35,7 +35,7 @@ export class JwtAuthGuard implements CanActivate {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Invalid Access Token',
+        message: 'Access token không hợp lệ hoặc đã hết hạn',
       });
 
     let payload: JwtUserPayload;
@@ -46,7 +46,7 @@ export class JwtAuthGuard implements CanActivate {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Invalid Access Token',
+        message: 'Access token không hợp lệ hoặc đã hết hạn',
       });
     }
     const isValidPayload =
@@ -59,7 +59,7 @@ export class JwtAuthGuard implements CanActivate {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Invalid Access Token',
+        message: 'Access token không hợp lệ hoặc đã hết hạn',
       });
     }
     request.user = { sub: payload.sub, email: payload.email, role: payload.role };

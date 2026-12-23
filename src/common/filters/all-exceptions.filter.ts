@@ -28,32 +28,32 @@ const HTTP_STATUS_MAP: Record<number, HttpStatusMapping> = {
   400: {
     statusCode: 400,
     errorCode: ERROR_CODES.VALIDATION_ERROR,
-    defaultMessage: 'Validation Error',
+    defaultMessage: 'Dữ liệu đầu vào không hợp lệ',
   },
   401: {
     statusCode: 401,
     errorCode: ERROR_CODES.UNAUTHORIZED,
-    defaultMessage: 'Unauthorized',
+    defaultMessage: 'Chưa xác thực hoặc phiên đăng nhập không hợp lệ',
   },
   403: {
     statusCode: 403,
     errorCode: ERROR_CODES.FORBIDDEN,
-    defaultMessage: 'Forbidden',
+    defaultMessage: 'Bạn không có quyền truy cập tài nguyên này',
   },
   404: {
     statusCode: 404,
     errorCode: ERROR_CODES.NOT_FOUND,
-    defaultMessage: 'Not Found',
+    defaultMessage: 'Không tìm thấy tài nguyên',
   },
   413: {
     statusCode: 400,
     errorCode: ERROR_CODES.FILE_TOO_LARGE,
-    defaultMessage: 'File size exceeds maximum limit',
+    defaultMessage: 'Kích thước tệp vượt quá giới hạn cho phép',
   },
   429: {
     statusCode: 429,
     errorCode: ERROR_CODES.TOO_MANY_REQUESTS,
-    defaultMessage: 'Too Many Requests',
+    defaultMessage: 'Quá nhiều yêu cầu, vui lòng thử lại sau',
   },
 };
 
@@ -105,13 +105,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
       } else if (rawStatus >= 400 && rawStatus < 500) {
         statusCode = rawStatus;
         errorCode = ERROR_CODES.VALIDATION_ERROR;
-        message = extractedMessage || 'Bad Request';
+        message = extractedMessage || 'Yêu cầu không hợp lệ';
       } else {
         this.logger.error(exception.message, exception.stack);
         statusCode = rawStatus >= 500 ? rawStatus : 500;
         errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
         message =
-          rawStatus === 503 ? extractedMessage || 'Service Unavailable' : 'Internal Server Error';
+          rawStatus === 503
+            ? extractedMessage || 'Dịch vụ tạm thời không khả dụng'
+            : 'Lỗi hệ thống nội bộ';
       }
     } else {
       if (exception instanceof Error) {
@@ -120,7 +122,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         this.logger.error(String(exception));
       }
       statusCode = 500;
-      message = 'Internal Server Error';
+      message = 'Lỗi hệ thống nội bộ';
       errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
     }
 

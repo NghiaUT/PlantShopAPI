@@ -48,7 +48,7 @@ export function createGlobalValidationPipe(): ValidationPipe {
       new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Validation failed',
+        message: 'Dữ liệu đầu vào không hợp lệ',
         details: formatDtoValidationErrors(errors),
       }),
   });

@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { validateEnv } from './env.validation';
 
 describe('validateEnv', () => {
@@ -107,5 +109,37 @@ describe('validateEnv', () => {
     });
     expect(valid.JWT_ACCESS_EXPIRES).toBe('900s');
     expect(valid.JWT_REFRESH_EXPIRES).toBe('7d');
+  });
+
+  it('validates .env.example out-of-the-box with all required Phase 1-3 keys', () => {
+    const envExamplePath = resolve(process.cwd(), '.env.example');
+    const rawContent = readFileSync(envExamplePath, 'utf8');
+    const parsed: Record<string, string> = {};
+
+    for (const rawLine of rawContent.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) {
+        continue;
+      }
+      const eqIdx = line.indexOf('=');
+      if (eqIdx > 0) {
+        parsed[line.slice(0, eqIdx).trim()] = line.slice(eqIdx + 1).trim();
+      }
+    }
+
+    const result = validateEnv(parsed);
+
+    expect(result.NODE_ENV).toBe('development');
+    expect(result.PORT).toBe(3000);
+    expect(result.TZ).toBe('Asia/Ho_Chi_Minh');
+    expect(result.AUTO_SEED).toBe(false);
+    expect(result.JWT_ACCESS_SECRET).not.toBe(result.JWT_REFRESH_SECRET);
+    expect(result.VNP_TMN_CODE).toBeTruthy();
+    expect(result.VNP_HASH_SECRET).toBeTruthy();
+    expect(result.VNP_URL).toBeTruthy();
+    expect(result.VNP_RETURN_URL).toBeTruthy();
+    expect(result.SMTP_HOST).toBe('localhost');
+    expect(result.SMTP_PORT).toBe(1025);
+    expect(result.GOOGLE_CLIENT_ID).toBeUndefined();
   });
 });

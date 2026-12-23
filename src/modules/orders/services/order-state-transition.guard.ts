@@ -607,7 +607,7 @@ export class OrderStateTransitionGuard {
       throw new AppException({
         statusCode: HttpStatus.CONFLICT,
         errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-        message: 'Invalid order transitions',
+        message: 'Không thể chuyển đổi trạng thái đơn hàng',
       });
     return result;
   }

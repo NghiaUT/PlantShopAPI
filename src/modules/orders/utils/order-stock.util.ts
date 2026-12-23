@@ -38,7 +38,7 @@ export async function restoreOrderItemStock(
     throw new AppException({
       statusCode: HttpStatus.NOT_FOUND,
       errorCode: ERROR_CODES.NOT_FOUND,
-      message: `Product ${item.productId} not found`,
+      message: `Không tìm thấy sản phẩm #${item.productId}`,
     });
   }
 }

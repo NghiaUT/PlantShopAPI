@@ -106,7 +106,7 @@ export class OrderPricingService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Danh mục items phải lớn hơn 0',
+        message: 'Danh sách sản phẩm trong đơn hàng không được để trống',
       });
 
     if (
@@ -121,7 +121,7 @@ export class OrderPricingService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'quantity hoặc unitPrice không hợp lệ',
+        message: 'Số lượng hoặc đơn giá sản phẩm không hợp lệ',
       });
     }
 
@@ -134,7 +134,7 @@ export class OrderPricingService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'usedPoints hoặc userGreenPoints không hợp lệ',
+        message: 'Số điểm sử dụng hoặc số dư điểm tích lũy không hợp lệ',
       });
     }
 
@@ -146,7 +146,7 @@ export class OrderPricingService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.POINTS_EXCEED_LIMIT,
-        message: 'Dùng quá số điểm cho phép',
+        message: 'Số điểm sử dụng vượt quá giới hạn cho phép của đơn hàng',
       });
     }
 
@@ -154,7 +154,7 @@ export class OrderPricingService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.POINTS_NOT_ENOUGH,
-        message: 'Dùng quá số điểm thực tế tích lũy được',
+        message: 'Số điểm tích lũy hiện tại không đủ',
       });
     }
 

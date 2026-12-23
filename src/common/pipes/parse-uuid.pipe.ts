@@ -18,8 +18,8 @@ export class AppParseUUIDPipe extends ParseUUIDPipe {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Invalid UUID format',
-        details: [{ field, message: 'Must be a valid UUID' }],
+        message: 'Định dạng UUID không hợp lệ',
+        details: [{ field, message: 'Giá trị phải là một UUID hợp lệ' }],
       });
     }
   }
