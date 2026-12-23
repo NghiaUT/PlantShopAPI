@@ -1537,6 +1537,7 @@ describe('OrdersModule — Customer COD (T-114)', () => {
         cancelReason: 'Đổi ý',
       });
       const userUpdateQb = createUpdateQb(1);
+      const productUpdateQb = createUpdateQb(1);
       const orderRepo = {
         findOne: jest
           .fn()
@@ -1545,7 +1546,7 @@ describe('OrdersModule — Customer COD (T-114)', () => {
         createQueryBuilder: jest.fn().mockReturnValue(createUpdateQb(1)),
       };
       const productRepo = {
-        createQueryBuilder: jest.fn().mockReturnValue(createUpdateQb(1)),
+        createQueryBuilder: jest.fn().mockReturnValue(productUpdateQb),
       };
       const userRepo = {
         createQueryBuilder: jest.fn().mockReturnValue(userUpdateQb),
@@ -1569,6 +1570,9 @@ describe('OrdersModule — Customer COD (T-114)', () => {
       expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
       expect(userUpdateQb.where).toHaveBeenCalledWith('id = :userId', { userId: USER_ID });
       expect(userUpdateQb.setParameter).toHaveBeenCalledWith('points', 30);
+      expect(userUpdateQb.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateQb.execute.mock.invocationCallOrder[0],
+      );
       expect(result.orderStatus).toBe(OrderStatus.CANCELLED);
     });
   });
@@ -2446,7 +2450,7 @@ describe('OrdersModule Admin (T-115)', () => {
         cancelledBy: CancelledBy.ADMIN,
         cancelReason: 'Hết hàng',
       });
-      const { manager, userRepo, userUpdateQbs } = createAdminUpdateManager({
+      const { manager, userRepo, userUpdateQbs, productUpdateQbs } = createAdminUpdateManager({
         initialOrder,
         refetchedOrder,
       });
@@ -2463,6 +2467,9 @@ describe('OrdersModule Admin (T-115)', () => {
       expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
       expect(userUpdateQbs[0].where).toHaveBeenCalledWith('id = :userId', { userId: USER_ID });
       expect(userUpdateQbs[0].setParameter).toHaveBeenCalledWith('points', 25);
+      expect(userUpdateQbs[0].execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateQbs[0].execute.mock.invocationCallOrder[0],
+      );
       expect(result.orderStatus).toBe(OrderStatus.CANCELLED);
     });
   });

@@ -131,16 +131,16 @@ export class PaymentsService {
           return { ...VNPAY_IPN_RESPONSES.ORDER_ALREADY_CONFIRMED };
         }
 
+        if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+          await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
+        }
+
         if (transition.effects.restoreStock) {
           const orderItems = await manager.getRepository(OrderItem).find({
             where: { orderId: order.id },
           });
           // BR-017: hoàn kho do hủy/thất bại đơn TUYỆT ĐỐI KHÔNG phát sự kiện product.restocked
           await restoreOrderItemsStock(manager, orderItems);
-        }
-
-        if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
-          await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
         }
 
         if (transition.effects.logLateIpnError) {

@@ -522,6 +522,9 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
         userId: order.userId,
       });
       expect(userUpdateBuilder.setParameter).toHaveBeenCalledWith('points', 40);
+      expect(userUpdateBuilder.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateBuilder.execute.mock.invocationCallOrder[0],
+      );
     });
   });
 

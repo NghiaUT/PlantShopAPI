@@ -410,13 +410,13 @@ export class OrdersService {
         });
       }
 
+      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
+      }
+
       if (transition.effects.restoreStock) {
         // TUYỆT ĐỐI KHÔNG phát sự kiện `product.restocked` khi hoàn kho do hủy đơn (`BR-017`).
         await restoreOrderItemsStock(manager, order.items);
-      }
-
-      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
-        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
       }
 
       const updatedOrder = await manager.getRepository(Order).findOne({
@@ -583,13 +583,13 @@ export class OrdersService {
         });
       }
 
+      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
+      }
+
       if (transition.effects.restoreStock) {
         // Không phát sự kiện product.restocked.
         await restoreOrderItemsStock(manager, order.items);
-      }
-
-      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
-        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
       }
 
       if (transition.effects.awardEarnedPoints && order.earnedPoints > 0) {

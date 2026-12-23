@@ -127,13 +127,13 @@ export class VnpayOrderExpiryJob {
         return false;
       }
 
+      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
+      }
+
       if (transition.effects.restoreStock) {
         // BR-017: hoàn kho do hủy/hết hạn đơn TUYỆT ĐỐI KHÔNG phát sự kiện product.restocked
         await restoreOrderItemsStock(manager, order.items);
-      }
-
-      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
-        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
       }
 
       return true;

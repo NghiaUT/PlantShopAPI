@@ -396,6 +396,9 @@ describe('VnpayOrderExpiryJob (T-208)', () => {
       expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
       expect(userUpdateQb.where).toHaveBeenCalledWith('id = :userId', { userId: 'user-cron-1' });
       expect(userUpdateQb.setParameter).toHaveBeenCalledWith('points', 35);
+      expect(userUpdateQb.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateQb.execute.mock.invocationCallOrder[0],
+      );
     });
   });
 });
