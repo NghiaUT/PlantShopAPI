@@ -7,19 +7,38 @@
 
 ## 1. Live Status Dashboard
 
-| Hạng mục                            | Trạng thái hiện tại                                                                                                                |
-| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 3 — Hoàn thành (Đạt nghiệm thu M3; toàn bộ `33 / 33` tasks hoàn tất)                                                         |
-| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M1, M2, M3)_                                                                                          |
-| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
-| **Tiến độ Implementation Tasks**    | `33 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`..`T-306` hoàn thành)                                                        |
-| **Task tiếp theo (Next Unblocked)** | Không có _(Hoàn tất 100% kế hoạch PlantShop API V1)_                                                                               |
-| **Blockers / Open Decisions**       | Không có                                                                                                                           |
-| **Cập nhật lần cuối**               | `2026-12-23`                                                                                                                       |
+| Hạng mục                            | Trạng thái hiện tại                                                                                                     |
+| :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| **Phase hiện tại**                  | Phase 3 — Hoàn thành (Đạt nghiệm thu M3; toàn bộ `33 / 33` tasks hoàn tất)                                              |
+| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M1, M2, M3)_                                                                               |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
+| **Tiến độ Implementation Tasks**    | `33 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`..`T-306` hoàn thành)                                             |
+| **Task tiếp theo (Next Unblocked)** | Không có _(Hoàn tất 100% kế hoạch PlantShop API V1)_                                                                    |
+| **Blockers / Open Decisions**       | Không có                                                                                                                |
+| **Cập nhật lần cuối**               | `2026-12-23`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-23] — Khắc phục 7 phát hiện từ `/ponytail-audit` hậu M3 (Concurrency, Auth, DB Index & E2E Env)
+
+- **Task đã xử lý:** Audit hậu M3 trên các commit sau `6def537` (`#1`–`#7`; không đổi danh sách task trong `docs/planning/task.md`)
+- **Thay đổi chính:**
+  - **Chống deadlock AB-BA (`users` → `products`):** đổi thứ tự gọi `refundOrderUsedPoints` trước `restoreOrderItemsStock` ở cả 4 luồng hủy/hết hạn/IPN thất bại (`src/modules/orders/orders.service.ts`, `src/modules/payments/payments.service.ts`, `src/modules/orders/jobs/vnpay-order-expiry.job.ts`) và bổ sung assertion `invocationCallOrder` trong các file `.spec.ts` tương ứng.
+  - **Auth hardening (`src/modules/auth/`):** gắn `@UseGuards(ThrottlerGuard)` + `@ApiTooManyRequestsResponse` trên `POST /api/v1/auth/verify-email/request`; cache `OAuth2Client` theo `GOOGLE_CLIENT_ID` trong `GoogleTokenVerifierService` để giữ JWKS cache; cache `nodemailer` `Transporter` theo `(host, port)` kèm timeout (`5s/5s/10s`) và `onModuleDestroy()` trong `EmailVerificationMailerService`; xử lý race đăng nhập Google lần đầu bằng retry 1 lần ngoài transaction đã rollback khi gặp PG `23505` trong `AuthService.loginWithGoogle`; cập nhật & bổ sung unit tests trong `src/modules/auth/auth.service.spec.ts`.
+  - **DB index:** thêm migration `src/database/migrations/1798000000000-AddEmailVerifyTokenIndex.ts` tạo partial B-Tree index `idx_users_email_verify_token_hash` (`WHERE "email_verify_token_hash" IS NOT NULL`) và unit test `src/database/add-email-verify-token-index.migration.spec.ts`.
+  - **E2E env precedence:** sửa `test/utils/e2e-test-app.helper.ts` nạp tuần tự `.env.test.local` rồi `.env` không `override: true` để giữ thứ tự `shell/CI > .env.test.local > .env`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd test`: Pass (`27 passed, 27 total` suites; `948 passed, 948 total` tests)
+  - `npm.cmd run migration:run` / `npm.cmd run test:e2e`: Not run (chưa chạy trên PostgreSQL thật)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Cần chạy `npm run migration:run` (hoặc `docker compose up --build`) trên PostgreSQL thật để áp dụng migration `AddEmailVerifyTokenIndex1798000000000`.
+  - Giữ lại hạng mục Nice-to-have `#8` (`order-points.util.ts` wrappers) không thay đổi theo yêu cầu người dùng.
+- **Bước kế tiếp:** Duyệt và thực hiện các atomic commits cho 7 bản sửa lỗi và cập nhật `progress.md`.
 
 ### [2026-12-23] — Hoàn thành Task T-306 (Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M3)
 
