@@ -9,17 +9,72 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                                |
 | :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 3 — Đang triển khai (Hoàn tất `T-301`, `T-302`, `T-303`; sẵn sàng `T-304` Unit & Integration Tests P3)                       |
-| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M2)_                                                                                                  |
+| **Phase hiện tại**                  | Phase 3 — Hoàn thành (Đạt nghiệm thu M3; toàn bộ `33 / 33` tasks hoàn tất)                                                         |
+| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M1, M2, M3)_                                                                                          |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
-| **Tiến độ Implementation Tasks**    | `30 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`..`T-303` hoàn thành)                                                        |
-| **Task tiếp theo (Next Unblocked)** | **`T-304`** — Viết Unit Tests & Integration Tests P3 (`NFR-014`)                                                                   |
+| **Tiến độ Implementation Tasks**    | `33 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`..`T-306` hoàn thành)                                                        |
+| **Task tiếp theo (Next Unblocked)** | Không có _(Hoàn tất 100% kế hoạch PlantShop API V1)_                                                                               |
 | **Blockers / Open Decisions**       | Không có                                                                                                                           |
 | **Cập nhật lần cuối**               | `2026-12-23`                                                                                                                       |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-23] — Hoàn thành Task T-306 (Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M3)
+
+- **Task đã xử lý:** `T-306` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Hoàn tất cổng kiểm định & nghiệm thu cuối **M3 (Phase 1–3)**: không cần chỉnh sửa mã nguồn hay cấu hình Docker (`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`, `package.json`, `nest-cli.json` đều sạch và khớp `NFR-014`/`NFR-015`).
+  - Rà soát 6 góc độ (`AC`, `SEC`, `CONC`, `VAL`, `DATA`, `TEST`) & các Hard Guardrails (`synchronize: false`, `select: false`, `0` `@Type(() => Boolean)`, `@BypassEnvelope()` duy nhất trên `vnpay-ipn`, 3 Pure Services không inject DB, `0` marker `TODO`/`it.todo` còn sót): **0 lỗi**.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`26 passed, 26 total` suites; `944 passed, 944 total` tests; `48.838 s`; `98.79%` Stmts, `94.7%` Branch, `93.83%` Funcs, `98.88%` Lines — đạt ngưỡng `>= 70%`, không loại trừ file nghiệp vụ)
+  - `npm.cmd run test:e2e`: Pass (`5 passed, 5 total` suites; `43 passed, 43 total` tests; `21.029 s` trên PostgreSQL thật, gồm `IT-01`..`IT-04`)
+  - `docker compose down -v && docker compose up -d --build`: Pass (3 containers `postgres`, `mailpit`, `api` đều `healthy`; auto-migrate `InitPhase1Schema` + `AddPhase2Tables` & auto-seed sạch; `GET /health` `200`, `GET /docs-json` `200`, Mailpit `:8025` `200`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Chốt nghiệm thu **M3** — hoàn thành `33 / 33` implementation tasks của **PlantShop API V1**.
+- **Bước kế tiếp:** Duyệt commit các thay đổi chưa commit (`T-304`, `T-305`, `T-306`) theo Conventional Commits.
+
+### [2026-12-23] — Hoàn thành Task T-305 (Hoàn thiện `README.md`, `.env.example` & rà soát Swagger `/docs` — `NFR-015`)
+
+- **Task đã xử lý:** `T-305` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `README.md`: cập nhật toàn diện cho đủ 3 Phase (`P1`–`P3`), thống nhất danh sách `42` API endpoints (+ static `GET /uploads/*`) thuộc 9 nhóm, bảng biến môi trường đầy đủ khớp `src/config/env.validation.ts` / `.env.example` / `docker-compose.yml` / `scripts/vnpay-mock-ipn.ts`, hướng dẫn Docker 1 chạm 3 services (`postgres`, `mailpit`, `api` + Mailpit UI `http://localhost:8025`), tài khoản mẫu Admin/Customer khớp `seed.data.ts`, mục 4.6 hướng dẫn test VNPay bằng CLI `npm run vnpay:mock-ipn -- <orderId> [success|fail]` và mục 4.7 thống kê test (`26` unit suites / `944` tests; `5` E2E suites / `43` tests).
+  - `.env.example`: giữ nguyên đủ 19 biến môi trường được validate kèm giá trị sandbox chạy ngay out-of-the-box, bổ sung chú thích rõ `JWT_ACCESS_SECRET !== JWT_REFRESH_SECRET`, Docker Compose overrides, `GOOGLE_CLIENT_ID` tùy chọn và các biến override tùy chọn (`POSTGRES_*`, `API_BASE_URL`).
+  - `src/main.ts`, `src/modules/health/health.controller.ts`, `src/modules/auth/auth.controller.ts`, `src/modules/orders/orders.controller.ts`, `src/modules/payments/payments.controller.ts`: hoàn thiện tài liệu Swagger `/docs` (mô tả tổng thể P1–P3, `@ApiOkResponse`/`@ApiServiceUnavailableResponse` cho `/health`, `@ApiBadRequestResponse` cho auth endpoints, mô tả Green Points & mã lỗi `POINTS_EXCEED_LIMIT`/`POINTS_NOT_ENOUGH` trên `POST /orders`, và `@ApiQuery` cho `vnpay-return`/`vnpay-ipn` giữ nguyên runtime `VnpayRawQuery`).
+  - `src/config/env.validation.spec.ts`: bổ sung 1 unit test xác nhận `.env.example` parse và pass `validateEnv(...)` out-of-the-box với đầy đủ cấu hình Phase 1–3.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check README.md`: Pass (exit code `0`)
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`26 passed, 26 total` suites; `944 passed, 944 total` tests; `98.79%` Stmts, `94.7%` Branch, `93.83%` Funcs, `98.88%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (full regression & fresh Docker build thuộc `T-306`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Tài liệu `README.md`, `.env.example` và Swagger `/docs` đã đồng bộ 100% với mã nguồn P1–P3 (`42` API endpoints + static `/uploads/*`).
+- **Bước kế tiếp:** Thực hiện **`T-306`** (Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M3).
+
+### [2026-12-23] — Hoàn thành Task T-304 (Viết Unit Tests & Integration Tests P3 — `NFR-014`)
+
+- **Task đã xử lý:** `T-304` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `test/utils/e2e-test-app.helper.ts`: mở rộng `CreateTestUserInput` & `createTestUser` hỗ trợ `password?: string | null`, `googleId`, `emailVerifyTokenHash`, `emailVerifyExpiresAt` (tương thích ngược 100%).
+  - `src/modules/orders/utils/order-points.util.spec.ts`: bổ sung 12 unit tests (`it.each`) cho `refundOrderUsedPoints` và `awardOrderEarnedPoints` (`points <= 0`, atomic `UPDATE` khi `affected === 1`, ném `404 NOT_FOUND` khi `affected` là `0`/`undefined`).
+  - `test/phase3-e2e.e2e-spec.ts`: bổ sung 14 E2E tests trên PostgreSQL thật bao phủ Green Points (ví dụ chuẩn `520k`/`50` điểm, `POINTS_EXCEED_LIMIT`/`POINTS_NOT_ENOUGH`, hoàn điểm khi Customer/Admin/VNPay IPN hủy, cộng điểm 1 lần khi `DELIVERED`, concurrency `Promise.all` trừ điểm), Google OAuth 2.0 (`GOOGLE_EMAIL_NOT_VERIFIED`, tạo mới & login lại theo `google_id`, chống pre-hijacking + thu hồi `refresh_tokens`, liên kết & `409 GOOGLE_ACCOUNT_CONFLICT`), Email Verification (gửi link SHA-256 24h, không lộ hash qua `/users/me`, chặn `ADMIN` `403`, verify idempotent `200`, token sai/hết hạn `400 INVALID_VERIFY_TOKEN`, chưa verify vẫn đặt hàng `201`) và Swagger `/docs-json` đủ 3 paths P3 + `CreateOrderDto.usedPoints`.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check test/utils/e2e-test-app.helper.ts src/modules/orders/utils/order-points.util.spec.ts test/phase3-e2e.e2e-spec.ts`: Pass (exit code `0`)
+  - `npx.cmd eslint test/utils/e2e-test-app.helper.ts src/modules/orders/utils/order-points.util.spec.ts test/phase3-e2e.e2e-spec.ts`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`26 passed, 26 total` suites; `943 passed, 943 total` tests; `98.71%` Stmts, `94.7%` Branch, `93.27%` Funcs, `98.8%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Pass (`5 passed, 5 total` suites; `43 passed, 43 total` tests; `30.35 s`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Toàn bộ bộ regression E2E Phase 1–3 (`43/43` tests) và Unit Tests (`943/943` tests) đều pass sạch trên PostgreSQL thật.
+- **Bước kế tiếp:** Thực hiện **`T-305`** (Hoàn thiện `README.md`, `.env.example` & rà soát Swagger `/docs`).
 
 ### [2026-12-23] — Hoàn thành Task T-303 (Tích hợp `mailpit` vào Docker Compose & Implement Email Verification — `US-09`)
 
