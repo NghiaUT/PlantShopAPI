@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { RefreshTokenCleanupJob } from './jobs/refresh-token-cleanup.job';
+import { EmailVerificationMailerService } from './services/email-verification-mailer.service';
 import { GoogleTokenVerifierService } from './services/google-token-verifier.service';
 
 /**
@@ -15,7 +16,12 @@ import { GoogleTokenVerifierService } from './services/google-token-verifier.ser
 @Module({
   imports: [TypeOrmModule.forFeature([RefreshToken]), UsersModule, JwtModule.register({})],
   controllers: [AuthController],
-  providers: [AuthService, RefreshTokenCleanupJob, GoogleTokenVerifierService],
+  providers: [
+    AuthService,
+    RefreshTokenCleanupJob,
+    GoogleTokenVerifierService,
+    EmailVerificationMailerService,
+  ],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

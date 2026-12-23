@@ -8,6 +8,7 @@ import * as bcrypt from 'bcryptjs';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { OAuth2Client, type LoginTicket } from 'google-auth-library';
+import * as nodemailer from 'nodemailer';
 import {
   getMetadataArgsStorage,
   QueryFailedError,
@@ -16,6 +17,7 @@ import {
 } from 'typeorm';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
+import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/database.enums';
 import { AppException } from '../../common/exceptions/app.exception';
 import { sha256Hex } from '../../common/utils/crypto.util';
@@ -29,12 +31,16 @@ import {
   LogoutResponseDto,
   RefreshResponseDto,
   RegisterResponseDto,
+  RequestVerifyEmailResponseDto,
+  VerifyEmailResponseDto,
 } from './dto/auth-response.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
+import { VerifyEmailQueryDto } from './dto/verify-email-query.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
+import { EmailVerificationMailerService } from './services/email-verification-mailer.service';
 import { GoogleTokenVerifierService } from './services/google-token-verifier.service';
 import { RefreshTokenCleanupJob } from './jobs/refresh-token-cleanup.job';
 
@@ -309,6 +315,9 @@ describe('AuthService', () => {
     const googleTokenVerifierService = {
       verifyIdToken: jest.fn(),
     } as unknown as GoogleTokenVerifierService;
+    const emailVerificationMailerService = {
+      sendVerificationEmail: jest.fn(),
+    } as unknown as EmailVerificationMailerService;
     const service = new AuthService(
       usersService as unknown as UsersService,
       refreshTokenRepository as unknown as Repository<RefreshToken>,
@@ -316,6 +325,7 @@ describe('AuthService', () => {
       configService,
       dataSource as unknown as DataSource,
       googleTokenVerifierService,
+      emailVerificationMailerService,
     );
     return {
       service,
@@ -547,6 +557,9 @@ describe('T-107 RefreshTokenCleanupJob & AuthService', () => {
     const googleTokenVerifierService = {
       verifyIdToken: jest.fn(),
     } as unknown as GoogleTokenVerifierService;
+    const emailVerificationMailerService = {
+      sendVerificationEmail: jest.fn(),
+    } as unknown as EmailVerificationMailerService;
     const service = new AuthService(
       usersService as unknown as UsersService,
       refreshTokenRepository as unknown as Repository<RefreshToken>,
@@ -554,6 +567,7 @@ describe('T-107 RefreshTokenCleanupJob & AuthService', () => {
       configService,
       dataSource as unknown as DataSource,
       googleTokenVerifierService,
+      emailVerificationMailerService,
     );
     return { service, refreshTokenRepository, dataSource, jwtService };
   };
@@ -821,6 +835,9 @@ describe('T-302 Google OAuth 2.0 (POST /auth/google)', () => {
     const googleTokenVerifierService = {
       verifyIdToken,
     } as unknown as GoogleTokenVerifierService;
+    const emailVerificationMailerService = {
+      sendVerificationEmail: jest.fn(),
+    } as unknown as EmailVerificationMailerService;
 
     const service = new AuthService(
       usersService as unknown as UsersService,
@@ -829,6 +846,7 @@ describe('T-302 Google OAuth 2.0 (POST /auth/google)', () => {
       configService,
       dataSource as unknown as DataSource,
       googleTokenVerifierService,
+      emailVerificationMailerService,
     );
 
     return {
@@ -1380,6 +1398,460 @@ describe('T-302 Google OAuth 2.0 (POST /auth/google)', () => {
       const result = await controller.loginWithGoogle(dto);
       expect(authService.loginWithGoogle).toHaveBeenCalledWith(dto);
       expect(result).toEqual(expectedResponse);
+    });
+  });
+});
+
+describe('T-303 Email Verification (POST /auth/verify-email/request & GET /auth/verify-email)', () => {
+  interface VerifyEmailUserQbMock {
+    where: jest.Mock<VerifyEmailUserQbMock, [string, Record<string, unknown>?]>;
+    getOne: jest.Mock<Promise<User | null>, []>;
+  }
+
+  function createVerifyEmailUserQbMock(result: User | null): VerifyEmailUserQbMock {
+    const qb: VerifyEmailUserQbMock = {
+      where: jest.fn<VerifyEmailUserQbMock, [string, Record<string, unknown>?]>(),
+      getOne: jest.fn<Promise<User | null>, []>().mockResolvedValue(result),
+    };
+    qb.where.mockReturnValue(qb);
+    return qb;
+  }
+
+  function setupEmailVerification(
+    options: {
+      publicBaseUrl?: string;
+      userByToken?: User | null;
+    } = {},
+  ) {
+    const usersService = {
+      findById: jest.fn<Promise<User | null>, [string]>(),
+      findByEmail: jest.fn(),
+      findByEmailWithPassword: jest.fn(),
+      createCustomer: jest.fn(),
+    };
+    const refreshTokenRepository = {
+      create: jest.fn((data: Partial<RefreshToken>) => data as RefreshToken),
+      save: jest.fn((entity: RefreshToken) => Promise.resolve(entity)),
+      delete: jest.fn(),
+    };
+    const userQb = createVerifyEmailUserQbMock(options.userByToken ?? null);
+    const userRepo = {
+      update: jest
+        .fn<Promise<{ affected?: number }>, [unknown, Partial<User>]>()
+        .mockResolvedValue({ affected: 1 }),
+      createQueryBuilder: jest.fn<VerifyEmailUserQbMock, [string]>(() => userQb),
+    };
+    const dataSource = {
+      transaction: jest.fn(),
+      getRepository: jest.fn<unknown, [unknown]>((entity: unknown) =>
+        entity === User ? userRepo : refreshTokenRepository,
+      ),
+    };
+    const env: Record<string, string> = {
+      JWT_ACCESS_SECRET: 'test-access-secret',
+      JWT_REFRESH_SECRET: 'test-refresh-secret',
+      JWT_ACCESS_EXPIRES: '15m',
+      JWT_REFRESH_EXPIRES: '1d',
+      PUBLIC_BASE_URL: options.publicBaseUrl ?? 'http://localhost:3000/',
+    };
+    const configService = {
+      getOrThrow: jest.fn((key: string) => env[key]),
+    } as unknown as ConfigService;
+    const jwtService = new JwtService();
+    const googleTokenVerifierService = {
+      verifyIdToken: jest.fn(),
+    } as unknown as GoogleTokenVerifierService;
+    const sendVerificationEmail = jest.fn<
+      Promise<void>,
+      [{ to: string; fullName: string; verifyUrl: string }]
+    >();
+    sendVerificationEmail.mockResolvedValue(undefined);
+    const emailVerificationMailerService = {
+      sendVerificationEmail,
+    } as unknown as EmailVerificationMailerService;
+
+    const service = new AuthService(
+      usersService as unknown as UsersService,
+      refreshTokenRepository as unknown as Repository<RefreshToken>,
+      jwtService,
+      configService,
+      dataSource as unknown as DataSource,
+      googleTokenVerifierService,
+      emailVerificationMailerService,
+    );
+
+    return {
+      service,
+      usersService,
+      userRepo,
+      userQb,
+      dataSource,
+      sendVerificationEmail,
+    };
+  }
+
+  describe('VerifyEmailQueryDto validation', () => {
+    it('should reject missing or empty token query parameter with VALIDATION_ERROR (FR-008)', () => {
+      expect(validateSync(plainToInstance(VerifyEmailQueryDto, {})).length).toBeGreaterThan(0);
+      expect(
+        validateSync(plainToInstance(VerifyEmailQueryDto, { token: '' })).length,
+      ).toBeGreaterThan(0);
+      expect(
+        validateSync(plainToInstance(VerifyEmailQueryDto, { token: 12345 })).length,
+      ).toBeGreaterThan(0);
+
+      const withExtra = plainToInstance(VerifyEmailQueryDto, {
+        token: 'valid-token-value',
+        extraField: 'unexpected',
+      });
+      expect(
+        validateSync(withExtra, { whitelist: true, forbidNonWhitelisted: true }).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it('should accept a non-empty token string', () => {
+      const dto = plainToInstance(VerifyEmailQueryDto, {
+        token: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      });
+      expect(validateSync(dto)).toHaveLength(0);
+
+      const requestRes = new RequestVerifyEmailResponseDto();
+      requestRes.sent = true;
+      expect(requestRes.sent).toBe(true);
+
+      const verifyRes = new VerifyEmailResponseDto();
+      verifyRes.verified = true;
+      expect(verifyRes.verified).toBe(true);
+    });
+  });
+
+  describe('EmailVerificationMailerService.sendVerificationEmail', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each([
+      { caseName: 'SMTP_HOST missing', host: undefined, port: 1025 },
+      { caseName: 'SMTP_HOST blank', host: '   ', port: 1025 },
+      { caseName: 'SMTP_PORT missing', host: 'mailpit', port: undefined },
+      { caseName: 'SMTP_PORT non-numeric', host: 'mailpit', port: 'invalid' },
+      { caseName: 'SMTP_PORT below 1', host: 'mailpit', port: 0 },
+      { caseName: 'SMTP_PORT above 65535', host: 'mailpit', port: 65536 },
+      { caseName: 'SMTP_PORT non-integer', host: 'mailpit', port: 1025.5 },
+    ])(
+      'should throw 500 INTERNAL_SERVER_ERROR when SMTP config is invalid: $caseName (NFR-015)',
+      async ({ host, port }) => {
+        const configService = {
+          get: jest.fn((key: string) => (key === 'SMTP_HOST' ? host : port)),
+        } as unknown as ConfigService;
+        const mailer = new EmailVerificationMailerService(configService);
+
+        await expectAppError(
+          () =>
+            mailer.sendVerificationEmail({
+              to: 'customer@plantshop.vn',
+              fullName: 'Nguyen Van An',
+              verifyUrl: 'http://localhost:3000/api/v1/auth/verify-email?token=abc',
+            }),
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          ERROR_CODES.INTERNAL_SERVER_ERROR,
+        );
+      },
+    );
+
+    it('should send verification email via nodemailer transport containing verifyUrl (FR-008)', async () => {
+      interface SentMailPayload {
+        from: string;
+        to: string;
+        subject: string;
+        text: string;
+        html: string;
+      }
+
+      const configService = {
+        get: jest.fn((key: string) => (key === 'SMTP_HOST' ? '  mailpit  ' : '1025')),
+      } as unknown as ConfigService;
+      const sendMail = jest
+        .fn<Promise<{ messageId: string }>, [SentMailPayload]>()
+        .mockResolvedValue({ messageId: 'msg-1' });
+      const createTransportSpy = jest
+        .spyOn(nodemailer, 'createTransport')
+        .mockReturnValue({ sendMail } as unknown as ReturnType<typeof nodemailer.createTransport>);
+
+      const mailer = new EmailVerificationMailerService(configService);
+      const verifyUrl = 'http://localhost:3000/api/v1/auth/verify-email?token=abc&ref="1"';
+
+      await mailer.sendVerificationEmail({
+        to: 'customer@plantshop.vn',
+        fullName: `<script>alert('An')</script>`,
+        verifyUrl,
+      });
+
+      expect(createTransportSpy).toHaveBeenCalledWith({
+        host: 'mailpit',
+        port: 1025,
+        secure: false,
+      });
+      expect(sendMail).toHaveBeenCalledTimes(1);
+      const mailArg = sendMail.mock.calls[0][0];
+      expect(mailArg.from).toBe('PlantShop <no-reply@plantshop.local>');
+      expect(mailArg.to).toBe('customer@plantshop.vn');
+      expect(mailArg.subject).toContain('PlantShop');
+      expect(mailArg.text).toContain(verifyUrl);
+      expect(mailArg.html).toContain('&lt;script&gt;alert(&#39;An&#39;)&lt;/script&gt;');
+      expect(mailArg.html).toContain(
+        'http://localhost:3000/api/v1/auth/verify-email?token=abc&amp;ref=&quot;1&quot;',
+      );
+      expect(mailArg.html).not.toContain('<script>');
+    });
+
+    it('should wrap SMTP transport failure into 500 INTERNAL_SERVER_ERROR (NFR-001)', async () => {
+      const configService = {
+        get: jest.fn((key: string) => (key === 'SMTP_HOST' ? 'mailpit' : 1025)),
+      } as unknown as ConfigService;
+      const smtpError = new Error('ECONNREFUSED');
+      const sendMail = jest
+        .fn()
+        .mockRejectedValueOnce(smtpError)
+        .mockRejectedValueOnce('string-smtp-failure');
+      jest
+        .spyOn(nodemailer, 'createTransport')
+        .mockReturnValue({ sendMail } as unknown as ReturnType<typeof nodemailer.createTransport>);
+      const errorLogSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      const mailer = new EmailVerificationMailerService(configService);
+
+      await expectAppError(
+        () =>
+          mailer.sendVerificationEmail({
+            to: 'customer@plantshop.vn',
+            fullName: 'Nguyen Van An',
+            verifyUrl: 'http://localhost:3000/api/v1/auth/verify-email?token=abc',
+          }),
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.INTERNAL_SERVER_ERROR,
+      );
+      expect(errorLogSpy).toHaveBeenNthCalledWith(
+        1,
+        'Failed to send verification email',
+        smtpError.stack,
+      );
+
+      await expectAppError(
+        () =>
+          mailer.sendVerificationEmail({
+            to: 'customer@plantshop.vn',
+            fullName: 'Nguyen Van An',
+            verifyUrl: 'http://localhost:3000/api/v1/auth/verify-email?token=abc',
+          }),
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.INTERNAL_SERVER_ERROR,
+      );
+      expect(errorLogSpy).toHaveBeenNthCalledWith(
+        2,
+        'Failed to send verification email',
+        'string-smtp-failure',
+      );
+    });
+  });
+
+  describe('AuthService.requestEmailVerification', () => {
+    it('should throw 401 UNAUTHORIZED when current user is not found', async () => {
+      const { service, usersService, userRepo, sendVerificationEmail } = setupEmailVerification();
+      usersService.findById.mockResolvedValue(null);
+
+      await expectAppError(
+        () => service.requestEmailVerification('10000000-0000-4000-8000-000000000099'),
+        HttpStatus.UNAUTHORIZED,
+        ERROR_CODES.UNAUTHORIZED,
+      );
+      expect(userRepo.update).not.toHaveBeenCalled();
+      expect(sendVerificationEmail).not.toHaveBeenCalled();
+    });
+
+    it('should return { sent: true } without sending email when user is already verified', async () => {
+      const { service, usersService, userRepo, sendVerificationEmail } = setupEmailVerification();
+      const verifiedUser = createMockUser({ isEmailVerified: true });
+      usersService.findById.mockResolvedValue(verifiedUser);
+
+      const result = await service.requestEmailVerification(verifiedUser.id);
+
+      expect(result).toEqual({ sent: true });
+      expect(userRepo.update).not.toHaveBeenCalled();
+      expect(sendVerificationEmail).not.toHaveBeenCalled();
+    });
+
+    it('should store SHA-256 token hash + 24h expiry, send link built from PUBLIC_BASE_URL, and return { sent: true } (FR-008, BR-028)', async () => {
+      const { service, usersService, userRepo, sendVerificationEmail } = setupEmailVerification({
+        publicBaseUrl: 'https://plantshop.example.com///',
+      });
+      const unverifiedUser = createMockUser({ isEmailVerified: false });
+      usersService.findById.mockResolvedValue(unverifiedUser);
+
+      const beforeMs = Date.now();
+      const result = await service.requestEmailVerification(unverifiedUser.id);
+      const afterMs = Date.now();
+
+      expect(result).toEqual({ sent: true });
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
+      const sentArg = sendVerificationEmail.mock.calls[0][0];
+      expect(sentArg.to).toBe(unverifiedUser.email);
+      expect(sentArg.fullName).toBe(unverifiedUser.fullName);
+      expect(
+        sentArg.verifyUrl.startsWith(
+          'https://plantshop.example.com/api/v1/auth/verify-email?token=',
+        ),
+      ).toBe(true);
+
+      const parsedUrl = new URL(sentArg.verifyUrl);
+      const rawToken = parsedUrl.searchParams.get('token');
+      expect(rawToken).toMatch(/^[a-f0-9]{64}$/);
+
+      expect(userRepo.update).toHaveBeenCalledTimes(1);
+      const [whereArg, updatePayload] = userRepo.update.mock.calls[0];
+      expect(whereArg).toEqual({ id: unverifiedUser.id });
+      expect(updatePayload.emailVerifyTokenHash).toBe(sha256Hex(rawToken as string));
+      expect(updatePayload.emailVerifyExpiresAt).toBeInstanceOf(Date);
+
+      const ttlMs = 24 * 60 * 60 * 1000;
+      const expiresMs = (updatePayload.emailVerifyExpiresAt as Date).getTime();
+      expect(expiresMs).toBeGreaterThanOrEqual(beforeMs + ttlMs);
+      expect(expiresMs).toBeLessThanOrEqual(afterMs + ttlMs);
+    });
+  });
+
+  describe('AuthService.verifyEmail', () => {
+    it('should mark isEmailVerified = true and return { verified: true } for a valid unexpired token (FR-008, BR-028)', async () => {
+      const rawToken = 'valid-email-verify-token-hex';
+      const unverifiedUser = createMockUser({
+        isEmailVerified: false,
+        emailVerifyTokenHash: sha256Hex(rawToken),
+        emailVerifyExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      });
+      const { service, userRepo, userQb } = setupEmailVerification({
+        userByToken: unverifiedUser,
+      });
+
+      const result = await service.verifyEmail({ token: `  ${rawToken}  ` });
+
+      expect(userRepo.createQueryBuilder).toHaveBeenCalledWith('user');
+      expect(userQb.where).toHaveBeenCalledWith('user.email_verify_token_hash = :tokenHash', {
+        tokenHash: sha256Hex(rawToken),
+      });
+      expect(userRepo.update).toHaveBeenCalledWith(
+        { id: unverifiedUser.id },
+        {
+          isEmailVerified: true,
+          emailVerifyExpiresAt: null,
+        },
+      );
+      expect(result).toEqual({ verified: true });
+    });
+
+    it('should return { verified: true } idempotently when called again for an already verified user (FR-008, BR-028)', async () => {
+      const rawToken = 'already-verified-token-hex';
+      const verifiedUser = createMockUser({
+        isEmailVerified: true,
+        emailVerifyTokenHash: sha256Hex(rawToken),
+        emailVerifyExpiresAt: null,
+      });
+      const { service, userRepo } = setupEmailVerification({
+        userByToken: verifiedUser,
+      });
+
+      const result = await service.verifyEmail({ token: rawToken });
+
+      expect(result).toEqual({ verified: true });
+      expect(userRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('should throw 400 INVALID_VERIFY_TOKEN when token is blank or does not match any user (BR-028)', async () => {
+      const { service, userRepo } = setupEmailVerification({ userByToken: null });
+
+      await expectAppError(
+        () => service.verifyEmail({ token: '   ' }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.INVALID_VERIFY_TOKEN,
+      );
+      expect(userRepo.createQueryBuilder).not.toHaveBeenCalled();
+
+      await expectAppError(
+        () => service.verifyEmail({ token: 'unknown-token' }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.INVALID_VERIFY_TOKEN,
+      );
+      expect(userRepo.createQueryBuilder).toHaveBeenCalledTimes(1);
+      expect(userRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('should throw 400 INVALID_VERIFY_TOKEN when token is expired (> 24h) or expiry is null for an unverified user (BR-028)', async () => {
+      const expiredUser = createMockUser({
+        isEmailVerified: false,
+        emailVerifyExpiresAt: new Date(Date.now() - 1000),
+      });
+      const setupExpired = setupEmailVerification({ userByToken: expiredUser });
+
+      await expectAppError(
+        () => setupExpired.service.verifyEmail({ token: 'expired-token' }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.INVALID_VERIFY_TOKEN,
+      );
+      expect(setupExpired.userRepo.update).not.toHaveBeenCalled();
+
+      const nullExpiryUser = createMockUser({
+        isEmailVerified: false,
+        emailVerifyExpiresAt: null,
+      });
+      const setupNullExpiry = setupEmailVerification({ userByToken: nullExpiryUser });
+
+      await expectAppError(
+        () => setupNullExpiry.service.verifyEmail({ token: 'null-expiry-token' }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.INVALID_VERIFY_TOKEN,
+      );
+      expect(setupNullExpiry.userRepo.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('AuthController email verification endpoints', () => {
+    it('requestEmailVerification requires @Roles(UserRole.CUSTOMER), returns HTTP 200 without ThrottlerGuard, and delegates userId (FR-008, NFR-002)', async () => {
+      const authService = {
+        requestEmailVerification: jest.fn().mockResolvedValue({ sent: true }),
+      };
+      const controller = new AuthController(authService as unknown as AuthService);
+
+      const handler = Object.getOwnPropertyDescriptor(
+        AuthController.prototype,
+        'requestEmailVerification',
+      )?.value as object;
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([UserRole.CUSTOMER]);
+      expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler)).toBe(HttpStatus.OK);
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
+
+      const userId = '10000000-0000-4000-8000-000000000002';
+      const result = await controller.requestEmailVerification(userId);
+      expect(authService.requestEmailVerification).toHaveBeenCalledWith(userId);
+      expect(result).toEqual({ sent: true });
+    });
+
+    it('verifyEmail is @Public(), returns HTTP 200 without ThrottlerGuard, and delegates VerifyEmailQueryDto (FR-008, NFR-002)', async () => {
+      const authService = {
+        verifyEmail: jest.fn().mockResolvedValue({ verified: true }),
+      };
+      const controller = new AuthController(authService as unknown as AuthService);
+
+      const handler = Object.getOwnPropertyDescriptor(AuthController.prototype, 'verifyEmail')
+        ?.value as object;
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBe(true);
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
+
+      const query: VerifyEmailQueryDto = { token: 'verify-token-123' };
+      const result = await controller.verifyEmail(query);
+      expect(authService.verifyEmail).toHaveBeenCalledWith(query);
+      expect(result).toEqual({ verified: true });
     });
   });
 });

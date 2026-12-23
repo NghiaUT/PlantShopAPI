@@ -1,8 +1,19 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -10,18 +21,24 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { UserRole } from '../../common/enums/database.enums';
 import { AuthService } from './auth.service';
 import {
   LoginResponseDto,
   LogoutResponseDto,
   RefreshResponseDto,
   RegisterResponseDto,
+  RequestVerifyEmailResponseDto,
+  VerifyEmailResponseDto,
 } from './dto/auth-response.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
+import { VerifyEmailQueryDto } from './dto/verify-email-query.dto';
 
 /**
  * Controller xác thực (`T-106`: `register`, `login`).
@@ -96,5 +113,31 @@ export class AuthController {
   })
   loginWithGoogle(@Body() dto: GoogleLoginDto): Promise<LoginResponseDto> {
     return this.authService.loginWithGoogle(dto);
+  }
+
+  @ApiBearerAuth()
+  @Roles(UserRole.CUSTOMER)
+  @Post('verify-email/request')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Yêu cầu gửi email xác thực tài khoản (CUSTOMER)' })
+  @ApiOkResponse({ type: RequestVerifyEmailResponseDto })
+  @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai accessToken (UNAUTHORIZED)' })
+  @ApiForbiddenResponse({ description: 'Chỉ tài khoản CUSTOMER mới có quyền gọi (FORBIDDEN)' })
+  requestEmailVerification(
+    @CurrentUser('sub') userId: string,
+  ): Promise<RequestVerifyEmailResponseDto> {
+    return this.authService.requestEmailVerification(userId);
+  }
+
+  @Public()
+  @Get('verify-email')
+  @ApiOperation({ summary: 'Xác thực email tài khoản bằng token từ hộp thư (Idempotent)' })
+  @ApiOkResponse({ type: VerifyEmailResponseDto })
+  @ApiBadRequestResponse({
+    description:
+      'Thiếu token hoặc token xác thực sai/hết hạn 24h (VALIDATION_ERROR / INVALID_VERIFY_TOKEN)',
+  })
+  verifyEmail(@Query() query: VerifyEmailQueryDto): Promise<VerifyEmailResponseDto> {
+    return this.authService.verifyEmail(query);
   }
 }

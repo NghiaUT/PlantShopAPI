@@ -10,18 +10,22 @@ import {
   type LogoutResponseDto,
   type RefreshResponseDto,
   type RegisterResponseDto,
+  type RequestVerifyEmailResponseDto,
+  type VerifyEmailResponseDto,
 } from './dto/auth-response.dto';
 import { type GoogleLoginDto } from './dto/google-login.dto';
 import { type LoginDto } from './dto/login.dto';
 import { type RefreshTokenDto } from './dto/refresh-token.dto';
 import { type RegisterDto } from './dto/register.dto';
+import { type VerifyEmailQueryDto } from './dto/verify-email-query.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
+import { EmailVerificationMailerService } from './services/email-verification-mailer.service';
 import { GoogleTokenVerifierService } from './services/google-token-verifier.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { UserRole } from '../../common/enums/database.enums';
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { sha256Hex } from '../../common/utils/crypto.util';
 import { isUniqueKeyViolation } from '../../common/utils/postgres-errors.util';
 import { JwtUserPayload } from '../../common/decorators/current-user.decorator';
@@ -41,6 +45,7 @@ type RefreshTxResult =
 @Injectable()
 export class AuthService {
   private readonly SALT_ROUNDS = 10;
+  private readonly EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
   constructor(
     private readonly usersService: UsersService,
     @InjectRepository(RefreshToken)
@@ -49,6 +54,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly dataSource: DataSource,
     private readonly googleTokenVerifierService: GoogleTokenVerifierService,
+    private readonly emailVerificationMailerService: EmailVerificationMailerService,
   ) {}
 
   /**
@@ -328,6 +334,96 @@ export class AuthService {
     const tokenHash = sha256Hex(dto.refreshToken);
     await this.refreshTokenRepository.delete({ tokenHash });
     return { loggedOut: true };
+  }
+
+  /**
+   * Yêu cầu gửi email xác thực tài khoản (`POST /api/v1/auth/verify-email/request`, `T-303`, `FR-008`, `BR-028`).
+   */
+  async requestEmailVerification(userId: string): Promise<RequestVerifyEmailResponseDto> {
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new AppException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        errorCode: ERROR_CODES.UNAUTHORIZED,
+        message: 'Unauthorized',
+      });
+    }
+
+    if (user.isEmailVerified) {
+      return { sent: true };
+    }
+
+    const rawToken = randomBytes(32).toString('hex');
+    const emailVerifyTokenHash = sha256Hex(rawToken);
+    const emailVerifyExpiresAt = new Date(Date.now() + this.EMAIL_VERIFY_TTL_MS);
+
+    await this.dataSource
+      .getRepository(User)
+      .update({ id: user.id }, { emailVerifyTokenHash, emailVerifyExpiresAt });
+
+    const publicBaseUrl = this.configService
+      .getOrThrow<string>('PUBLIC_BASE_URL')
+      .replace(/\/+$/, '');
+    const verifyUrl = `${publicBaseUrl}/api/v1/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
+
+    await this.emailVerificationMailerService.sendVerificationEmail({
+      to: user.email,
+      fullName: user.fullName,
+      verifyUrl,
+    });
+
+    return { sent: true };
+  }
+
+  /**
+   * Xác thực email bằng token từ link (`GET /api/v1/auth/verify-email?token=`, `T-303`, `FR-008`, `BR-028`).
+   */
+  async verifyEmail(query: VerifyEmailQueryDto): Promise<VerifyEmailResponseDto> {
+    const token = query.token.trim();
+    if (token.length === 0) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        errorCode: ERROR_CODES.INVALID_VERIFY_TOKEN,
+        message: 'Invalid or expired verification token',
+      });
+    }
+
+    const tokenHash = sha256Hex(token);
+    const userRepo = this.dataSource.getRepository(User);
+    const user = await userRepo
+      .createQueryBuilder('user')
+      .where('user.email_verify_token_hash = :tokenHash', { tokenHash })
+      .getOne();
+
+    if (!user) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        errorCode: ERROR_CODES.INVALID_VERIFY_TOKEN,
+        message: 'Invalid or expired verification token',
+      });
+    }
+
+    if (user.isEmailVerified) {
+      return { verified: true };
+    }
+
+    if (!user.emailVerifyExpiresAt || user.emailVerifyExpiresAt.getTime() <= Date.now()) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        errorCode: ERROR_CODES.INVALID_VERIFY_TOKEN,
+        message: 'Invalid or expired verification token',
+      });
+    }
+
+    await userRepo.update(
+      { id: user.id },
+      {
+        isEmailVerified: true,
+        emailVerifyExpiresAt: null,
+      },
+    );
+
+    return { verified: true };
   }
 
   /**
