@@ -84,7 +84,7 @@ export type CreateTestProductInput = Partial<Product> & {
  * Khởi tạo `NestExpressApplication` bám sát cấu hình `src/main.ts` để chạy Supertest trên PostgreSQL thật.
  */
 export async function createE2eTestApp(): Promise<E2eTestContext> {
-  const envTestPath = resolve(process.cwd(), '.env.test');
+  const envTestPath = resolve(process.cwd(), '.env.test.local');
   const envPath = resolve(process.cwd(), '.env');
 
   if (existsSync(envTestPath)) {
