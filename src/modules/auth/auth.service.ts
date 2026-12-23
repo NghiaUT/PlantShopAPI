@@ -20,7 +20,10 @@ import { type RegisterDto } from './dto/register.dto';
 import { type VerifyEmailQueryDto } from './dto/verify-email-query.dto';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { EmailVerificationMailerService } from './services/email-verification-mailer.service';
-import { GoogleTokenVerifierService } from './services/google-token-verifier.service';
+import {
+  GoogleTokenVerifierService,
+  type VerifiedGoogleProfile,
+} from './services/google-token-verifier.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { UserRole } from '../../common/enums/database.enums';
@@ -135,6 +138,33 @@ export class AuthService {
     const email = profile.email.trim().toLowerCase();
     const fullName = this.resolveGoogleFullName(profile.name, email);
 
+    try {
+      return await this.executeGoogleLoginTransaction(profile, email, fullName);
+    } catch (error) {
+      if (!isUniqueKeyViolation(error)) {
+        throw error;
+      }
+
+      try {
+        return await this.executeGoogleLoginTransaction(profile, email, fullName);
+      } catch (retryError) {
+        if (isUniqueKeyViolation(retryError)) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            errorCode: ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
+            message: 'Tài khoản Google bị xung đột',
+          });
+        }
+        throw retryError;
+      }
+    }
+  }
+
+  private async executeGoogleLoginTransaction(
+    profile: VerifiedGoogleProfile,
+    email: string,
+    fullName: string,
+  ): Promise<LoginResponseDto> {
     return this.dataSource.transaction(async (manager) => {
       const userRepo = manager.getRepository(User);
       const refreshRepo = manager.getRepository(RefreshToken);
@@ -149,30 +179,19 @@ export class AuthService {
           .getOne();
 
         if (!existingUser) {
-          try {
-            user = await userRepo.save(
-              userRepo.create({
-                email,
-                passwordHash: null,
-                fullName,
-                role: UserRole.CUSTOMER,
-                greenPoints: 0,
-                isEmailVerified: true,
-                emailVerifyTokenHash: null,
-                emailVerifyExpiresAt: null,
-                googleId: profile.sub,
-              }),
-            );
-          } catch (error) {
-            if (isUniqueKeyViolation(error)) {
-              throw new AppException({
-                statusCode: HttpStatus.CONFLICT,
-                errorCode: ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
-                message: 'Tài khoản Google bị xung đột',
-              });
-            }
-            throw error;
-          }
+          user = await userRepo.save(
+            userRepo.create({
+              email,
+              passwordHash: null,
+              fullName,
+              role: UserRole.CUSTOMER,
+              greenPoints: 0,
+              isEmailVerified: true,
+              emailVerifyTokenHash: null,
+              emailVerifyExpiresAt: null,
+              googleId: profile.sub,
+            }),
+          );
         } else if (!existingUser.isEmailVerified) {
           // Chống pre-hijacking (BR-027, ADR-014): thu hồi toàn bộ phiên cũ và xóa password/verify token
           await manager

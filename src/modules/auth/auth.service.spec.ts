@@ -1000,6 +1000,43 @@ describe('T-302 Google OAuth 2.0 (POST /auth/google)', () => {
       });
     });
 
+    it('reuses cached OAuth2Client when GOOGLE_CLIENT_ID is unchanged and creates new one when changed', async () => {
+      let currentClientId = 'google-client-id-1';
+      const configService = {
+        get: jest.fn(() => currentClientId),
+      } as unknown as ConfigService;
+      const verifier = new GoogleTokenVerifierService(configService);
+
+      const usedClients: unknown[] = [];
+      jest
+        .spyOn(
+          OAuth2Client.prototype as unknown as {
+            verifyIdToken: (options: unknown) => Promise<LoginTicket>;
+          },
+          'verifyIdToken',
+        )
+        .mockImplementation(function (this: unknown) {
+          usedClients.push(this);
+          return Promise.resolve({
+            getPayload: () => ({
+              sub: 'google-sub-cache',
+              email: 'cache@gmail.com',
+              email_verified: true,
+              name: 'Cache User',
+            }),
+          } as unknown as LoginTicket);
+        });
+
+      await verifier.verifyIdToken('token-1');
+      await verifier.verifyIdToken('token-2');
+      currentClientId = 'google-client-id-2';
+      await verifier.verifyIdToken('token-3');
+
+      expect(usedClients).toHaveLength(3);
+      expect(usedClients[0]).toBe(usedClients[1]);
+      expect(usedClients[2]).not.toBe(usedClients[0]);
+    });
+
     it('throws 500 INTERNAL_SERVER_ERROR when GOOGLE_CLIENT_ID is missing or empty', async () => {
       const missingConfig = {
         get: jest.fn().mockReturnValue(undefined),
@@ -1167,8 +1204,16 @@ describe('T-302 Google OAuth 2.0 (POST /auth/google)', () => {
       });
     });
 
-    it('Branch 1 race: maps PG 23505 unique violation to 409 GOOGLE_ACCOUNT_CONFLICT and rethrows other DB errors', async () => {
+    it('Branch 1 race: retries once on PG 23505 (succeeds when concurrent login created same googleId, maps persistent 23505 to 409 GOOGLE_ACCOUNT_CONFLICT, and rethrows non-23505 immediately)', async () => {
       const { service, dataSource, verifyIdToken } = setupGoogleAuth();
+      const createdByConcurrentRequest = createMockUser({
+        id: '10000000-0000-4000-8000-000000000088',
+        email: 'race@gmail.com',
+        fullName: 'Race User',
+        googleId: 'google-sub-race',
+        isEmailVerified: true,
+        passwordHash: null,
+      });
       verifyIdToken.mockResolvedValue({
         sub: 'google-sub-race',
         email: 'race@gmail.com',
@@ -1176,26 +1221,62 @@ describe('T-302 Google OAuth 2.0 (POST /auth/google)', () => {
         name: 'Race User',
       });
 
-      const tx1 = setupGoogleTx(dataSource);
       const pgUniqueErr = new QueryFailedError(
         'INSERT INTO users ...',
         [],
         Object.assign(new Error('duplicate key'), { code: '23505' }),
       );
-      tx1.userRepo.save.mockRejectedValueOnce(pgUniqueErr);
+
+      // Case 1: Attempt 1 hits PG 23505, retry finds user by googleId and succeeds
+      const tx1Fail = setupGoogleTx(dataSource, { userByGoogleId: null, existingByEmail: null });
+      tx1Fail.userRepo.save.mockRejectedValueOnce(pgUniqueErr);
+      const tx1FailImpl = dataSource.transaction.getMockImplementation()!;
+
+      const tx1Retry = setupGoogleTx(dataSource, {
+        userByGoogleId: createdByConcurrentRequest,
+      });
+      const tx1RetryImpl = dataSource.transaction.getMockImplementation()!;
+
+      dataSource.transaction
+        .mockReset()
+        .mockImplementationOnce(tx1FailImpl)
+        .mockImplementationOnce(tx1RetryImpl);
+
+      const retriedResult = await service.loginWithGoogle({ idToken: 'race-token' });
+      expect(dataSource.transaction).toHaveBeenCalledTimes(2);
+      expect(tx1Fail.txState.committed).toBe(false);
+      expect(tx1Retry.txState.committed).toBe(true);
+      expect(retriedResult.user.id).toBe(createdByConcurrentRequest.id);
+
+      // Case 2: Both attempt 1 and retry hit PG 23505 -> 409 GOOGLE_ACCOUNT_CONFLICT
+      const tx2Fail1 = setupGoogleTx(dataSource);
+      tx2Fail1.userRepo.save.mockRejectedValueOnce(pgUniqueErr);
+      const tx2Fail1Impl = dataSource.transaction.getMockImplementation()!;
+
+      const tx2Fail2 = setupGoogleTx(dataSource);
+      tx2Fail2.userRepo.save.mockRejectedValueOnce(pgUniqueErr);
+      const tx2Fail2Impl = dataSource.transaction.getMockImplementation()!;
+
+      dataSource.transaction
+        .mockReset()
+        .mockImplementationOnce(tx2Fail1Impl)
+        .mockImplementationOnce(tx2Fail2Impl);
 
       await expectAppError(
-        () => service.loginWithGoogle({ idToken: 'race-token' }),
+        () => service.loginWithGoogle({ idToken: 'race-token-2' }),
         HttpStatus.CONFLICT,
         ERROR_CODES.GOOGLE_ACCOUNT_CONFLICT,
       );
-      expect(tx1.txState.committed).toBe(false);
+      expect(dataSource.transaction).toHaveBeenCalledTimes(2);
 
-      const tx2 = setupGoogleTx(dataSource);
-      tx2.userRepo.save.mockRejectedValueOnce(new Error('connection lost'));
+      // Case 3: Non-23505 error rethrows immediately without retry
+      dataSource.transaction.mockClear();
+      const tx3 = setupGoogleTx(dataSource);
+      tx3.userRepo.save.mockRejectedValueOnce(new Error('connection lost'));
       await expect(service.loginWithGoogle({ idToken: 'err-token' })).rejects.toThrow(
         'connection lost',
       );
+      expect(dataSource.transaction).toHaveBeenCalledTimes(1);
     });
 
     it('Branch 2 (Anti Pre-Hijacking): clears passwordHash, emailVerifyTokenHash, emailVerifyExpiresAt, revokes all active refresh_tokens, links googleId=sub, sets isEmailVerified=true, and issues new token pair in 1 transaction (BR-027, ADR-014)', async () => {
@@ -1591,6 +1672,9 @@ describe('T-303 Email Verification (POST /auth/verify-email/request & GET /auth/
         host: 'mailpit',
         port: 1025,
         secure: false,
+        connectionTimeout: 5_000,
+        greetingTimeout: 5_000,
+        socketTimeout: 10_000,
       });
       expect(sendMail).toHaveBeenCalledTimes(1);
       const mailArg = sendMail.mock.calls[0][0];
@@ -1652,6 +1736,53 @@ describe('T-303 Email Verification (POST /auth/verify-email/request & GET /auth/
         'Failed to send verification email',
         'string-smtp-failure',
       );
+    });
+
+    it('should reuse cached transporter for same host/port, close old one on config change, and close on module destroy', async () => {
+      let host = 'mailpit';
+      let port = 1025;
+      const configService = {
+        get: jest.fn((key: string) => (key === 'SMTP_HOST' ? host : port)),
+      } as unknown as ConfigService;
+
+      const sendMail1 = jest.fn().mockResolvedValue({ messageId: 'm1' });
+      const close1 = jest.fn();
+      const sendMail2 = jest.fn().mockResolvedValue({ messageId: 'm2' });
+      const close2 = jest.fn();
+
+      const createTransportSpy = jest
+        .spyOn(nodemailer, 'createTransport')
+        .mockReturnValueOnce({
+          sendMail: sendMail1,
+          close: close1,
+        } as unknown as ReturnType<typeof nodemailer.createTransport>)
+        .mockReturnValueOnce({
+          sendMail: sendMail2,
+          close: close2,
+        } as unknown as ReturnType<typeof nodemailer.createTransport>);
+
+      const mailer = new EmailVerificationMailerService(configService);
+      const input = {
+        to: 'customer@plantshop.vn',
+        fullName: 'Nguyen Van An',
+        verifyUrl: 'http://localhost:3000/api/v1/auth/verify-email?token=abc',
+      };
+
+      await mailer.sendVerificationEmail(input);
+      await mailer.sendVerificationEmail(input);
+      expect(createTransportSpy).toHaveBeenCalledTimes(1);
+      expect(sendMail1).toHaveBeenCalledTimes(2);
+      expect(close1).not.toHaveBeenCalled();
+
+      host = 'smtp.example.com';
+      port = 587;
+      await mailer.sendVerificationEmail(input);
+      expect(close1).toHaveBeenCalledTimes(1);
+      expect(createTransportSpy).toHaveBeenCalledTimes(2);
+      expect(sendMail2).toHaveBeenCalledTimes(1);
+
+      mailer.onModuleDestroy();
+      expect(close2).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1814,7 +1945,7 @@ describe('T-303 Email Verification (POST /auth/verify-email/request & GET /auth/
   });
 
   describe('AuthController email verification endpoints', () => {
-    it('requestEmailVerification requires @Roles(UserRole.CUSTOMER), returns HTTP 200 without ThrottlerGuard, and delegates userId (FR-008, NFR-002)', async () => {
+    it('requestEmailVerification requires @Roles(UserRole.CUSTOMER), returns HTTP 200 with ThrottlerGuard, and delegates userId (FR-008, NFR-002)', async () => {
       const authService = {
         requestEmailVerification: jest.fn().mockResolvedValue({ sent: true }),
       };
@@ -1827,7 +1958,7 @@ describe('T-303 Email Verification (POST /auth/verify-email/request & GET /auth/
       expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
       expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([UserRole.CUSTOMER]);
       expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler)).toBe(HttpStatus.OK);
-      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([ThrottlerGuard]);
 
       const userId = '10000000-0000-4000-8000-000000000002';
       const result = await controller.requestEmailVerification(userId);

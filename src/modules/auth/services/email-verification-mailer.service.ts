@@ -1,6 +1,6 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createTransport } from 'nodemailer';
+import { createTransport, type Transporter } from 'nodemailer';
 import { ERROR_CODES } from '../../../common/constants/error-codes';
 import { AppException } from '../../../common/exceptions/app.exception';
 import { verifyEmailTemplate } from '../../../common/utils/email-templates.util';
@@ -18,10 +18,22 @@ export interface SendVerificationEmailInput {
  * Service gửi email xác thực qua SMTP (Mailpit trên local Docker) sử dụng `nodemailer` (`T-303`, `FR-008`).
  */
 @Injectable()
-export class EmailVerificationMailerService {
+export class EmailVerificationMailerService implements OnModuleDestroy {
   private readonly logger = new Logger(EmailVerificationMailerService.name);
+  private readonly CONNECTION_TIMEOUT_MS = 5_000;
+  private readonly GREETING_TIMEOUT_MS = 5_000;
+  private readonly SOCKET_TIMEOUT_MS = 10_000;
+
+  private cachedTransportKey: string | null = null;
+  private cachedTransporter: Transporter | null = null;
 
   constructor(private readonly configService: ConfigService) {}
+
+  onModuleDestroy(): void {
+    this.cachedTransporter?.close?.();
+    this.cachedTransporter = null;
+    this.cachedTransportKey = null;
+  }
 
   /**
    * Gửi email chứa liên kết xác thực tài khoản tới địa chỉ người dùng (`FR-008`, `BR-028`).
@@ -39,11 +51,7 @@ export class EmailVerificationMailerService {
       });
     }
 
-    const transporter = createTransport({
-      host,
-      port,
-      secure: false,
-    });
+    const transporter = this.getTransporter(host, port);
 
     const safeName = this.escapeHtml(input.fullName);
     const safeUrl = this.escapeHtml(input.verifyUrl);
@@ -67,6 +75,24 @@ export class EmailVerificationMailerService {
         message: 'Không thể gửi email xác thực, vui lòng thử lại sau',
       });
     }
+  }
+
+  private getTransporter(host: string, port: number): Transporter {
+    const key = `${host}:${port}`;
+    if (!this.cachedTransporter || this.cachedTransportKey !== key) {
+      this.cachedTransporter?.close?.();
+      this.cachedTransporter = createTransport({
+        host,
+        port,
+        secure: false,
+        connectionTimeout: this.CONNECTION_TIMEOUT_MS,
+        greetingTimeout: this.GREETING_TIMEOUT_MS,
+        socketTimeout: this.SOCKET_TIMEOUT_MS,
+      });
+      this.cachedTransportKey = key;
+    }
+
+    return this.cachedTransporter;
   }
 
   private escapeHtml(value: string): string {

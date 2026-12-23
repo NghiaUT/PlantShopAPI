@@ -44,7 +44,7 @@ import { VerifyEmailQueryDto } from './dto/verify-email-query.dto';
  * Controller xác thực (`register`, `login`, `refresh`, `logout`, `google`, `verify-email`).
  *
  * Lưu ý (`NFR-002`, `ADR-003`):
- * - Gắn `@UseGuards(ThrottlerGuard)` CỤC BỘ trên `register` và `login` (10 req/phút/IP),
+ * - Gắn `@UseGuards(ThrottlerGuard)` CỤC BỘ trên `register`, `login` và `verify-email/request` (10 req/phút/IP),
  *   không bật global rate limit để tránh ảnh hưởng test concurrency.
  */
 @ApiTags('Auth')
@@ -120,12 +120,14 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Roles(UserRole.CUSTOMER)
+  @UseGuards(ThrottlerGuard)
   @Post('verify-email/request')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Yêu cầu gửi email xác thực tài khoản (CUSTOMER)' })
   @ApiOkResponse({ type: RequestVerifyEmailResponseDto })
   @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai accessToken (UNAUTHORIZED)' })
   @ApiForbiddenResponse({ description: 'Chỉ tài khoản CUSTOMER mới có quyền gọi (FORBIDDEN)' })
+  @ApiTooManyRequestsResponse({ description: 'Vượt quá 10 request/phút/IP (TOO_MANY_REQUESTS)' })
   requestEmailVerification(
     @CurrentUser('sub') userId: string,
   ): Promise<RequestVerifyEmailResponseDto> {

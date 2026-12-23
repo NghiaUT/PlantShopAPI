@@ -19,6 +19,9 @@ export interface VerifiedGoogleProfile {
  */
 @Injectable()
 export class GoogleTokenVerifierService {
+  private cachedClientId: string | null = null;
+  private cachedClient: OAuth2Client | null = null;
+
   constructor(private readonly configService: ConfigService) {}
 
   /**
@@ -34,7 +37,7 @@ export class GoogleTokenVerifierService {
       });
     }
 
-    const client = new OAuth2Client(googleClientId);
+    const client = this.getClient(googleClientId);
     let payload: TokenPayload | undefined;
     try {
       const ticket = await client.verifyIdToken({
@@ -64,5 +67,15 @@ export class GoogleTokenVerifierService {
       emailVerified: payload.email_verified === true,
       name: payload.name ?? null,
     };
+  }
+
+  private getClient(googleClientId: string): OAuth2Client {
+    if (this.cachedClient && this.cachedClientId === googleClientId) {
+      return this.cachedClient;
+    }
+
+    this.cachedClient = new OAuth2Client(googleClientId);
+    this.cachedClientId = googleClientId;
+    return this.cachedClient;
   }
 }
