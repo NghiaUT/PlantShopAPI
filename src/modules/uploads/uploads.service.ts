@@ -37,8 +37,8 @@ export class UploadsService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'File is required',
-        details: [{ field: 'file', message: 'File is required' }],
+        message: 'Vui lòng chọn tệp hình ảnh để tải lên',
+        details: [{ field: 'file', message: 'Vui lòng chọn tệp hình ảnh để tải lên' }],
       });
 
     if (
@@ -48,7 +48,7 @@ export class UploadsService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.FILE_TOO_LARGE,
-        message: 'File too large',
+        message: 'Kích thước tệp vượt quá giới hạn tối đa 5MB',
       });
 
     const ext = detectAllowedImageExtension(file.buffer);
@@ -57,7 +57,7 @@ export class UploadsService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.INVALID_FILE_TYPE,
-        message: 'Invalid file type',
+        message: 'Định dạng tệp không hợp lệ (chỉ chấp nhận JPEG, PNG, WebP)',
       });
 
     const fileName = `${randomUUID()}.${ext}`;

@@ -7,19 +7,149 @@
 
 ## 1. Live Status Dashboard
 
-| Hạng mục                            | Trạng thái hiện tại                                                                                                                |
-| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 2 — Hoàn tất 100% & Nghiệm thu M2 đạt (Sẵn sàng chuyển sang Phase 3 — `T-301` Kích hoạt `Green Points` trong `OrdersModule`) |
-| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M2)_                                                                                                  |
-| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`)            |
-| **Tiến độ Implementation Tasks**    | `27 / 33` (`T-101`..`T-118`, `T-201`..`T-209` hoàn thành)                                                                          |
-| **Task tiếp theo (Next Unblocked)** | **`T-301`** — Kích hoạt `Green Points` (`US-14`) trong `OrdersModule` (`FR-016`, `FR-018`, `FR-019`, `BR-004`..`BR-007`)           |
-| **Blockers / Open Decisions**       | Không có                                                                                                                           |
-| **Cập nhật lần cuối**               | `2026-12-21`                                                                                                                       |
+| Hạng mục                            | Trạng thái hiện tại                                                                                                     |
+| :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| **Phase hiện tại**                  | Phase 3 — Hoàn thành (Đạt nghiệm thu M3; toàn bộ `33 / 33` tasks hoàn tất)                                              |
+| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M1, M2, M3)_                                                                               |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
+| **Tiến độ Implementation Tasks**    | `33 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`..`T-306` hoàn thành)                                             |
+| **Task tiếp theo (Next Unblocked)** | Không có _(Hoàn tất 100% kế hoạch PlantShop API V1)_                                                                    |
+| **Blockers / Open Decisions**       | Không có                                                                                                                |
+| **Cập nhật lần cuối**               | `2026-12-23`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-23] — Khắc phục 7 phát hiện từ `/ponytail-audit` hậu M3 (Concurrency, Auth, DB Index & E2E Env)
+
+- **Task đã xử lý:** Audit hậu M3 trên các commit sau `6def537` (`#1`–`#7`; không đổi danh sách task trong `docs/planning/task.md`)
+- **Thay đổi chính:**
+  - **Chống deadlock AB-BA (`users` → `products`):** đổi thứ tự gọi `refundOrderUsedPoints` trước `restoreOrderItemsStock` ở cả 4 luồng hủy/hết hạn/IPN thất bại (`src/modules/orders/orders.service.ts`, `src/modules/payments/payments.service.ts`, `src/modules/orders/jobs/vnpay-order-expiry.job.ts`) và bổ sung assertion `invocationCallOrder` trong các file `.spec.ts` tương ứng.
+  - **Auth hardening (`src/modules/auth/`):** gắn `@UseGuards(ThrottlerGuard)` + `@ApiTooManyRequestsResponse` trên `POST /api/v1/auth/verify-email/request`; cache `OAuth2Client` theo `GOOGLE_CLIENT_ID` trong `GoogleTokenVerifierService` để giữ JWKS cache; cache `nodemailer` `Transporter` theo `(host, port)` kèm timeout (`5s/5s/10s`) và `onModuleDestroy()` trong `EmailVerificationMailerService`; xử lý race đăng nhập Google lần đầu bằng retry 1 lần ngoài transaction đã rollback khi gặp PG `23505` trong `AuthService.loginWithGoogle`; cập nhật & bổ sung unit tests trong `src/modules/auth/auth.service.spec.ts`.
+  - **DB index:** thêm migration `src/database/migrations/1798000000000-AddEmailVerifyTokenIndex.ts` tạo partial B-Tree index `idx_users_email_verify_token_hash` (`WHERE "email_verify_token_hash" IS NOT NULL`) và unit test `src/database/add-email-verify-token-index.migration.spec.ts`.
+  - **E2E env precedence:** sửa `test/utils/e2e-test-app.helper.ts` nạp tuần tự `.env.test.local` rồi `.env` không `override: true` để giữ thứ tự `shell/CI > .env.test.local > .env`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd test`: Pass (`27 passed, 27 total` suites; `948 passed, 948 total` tests)
+  - `npm.cmd run migration:run` / `npm.cmd run test:e2e`: Not run (chưa chạy trên PostgreSQL thật)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Cần chạy `npm run migration:run` (hoặc `docker compose up --build`) trên PostgreSQL thật để áp dụng migration `AddEmailVerifyTokenIndex1798000000000`.
+  - Giữ lại hạng mục Nice-to-have `#8` (`order-points.util.ts` wrappers) không thay đổi theo yêu cầu người dùng.
+- **Bước kế tiếp:** Duyệt và thực hiện các atomic commits cho 7 bản sửa lỗi và cập nhật `progress.md`.
+
+### [2026-12-23] — Hoàn thành Task T-306 (Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M3)
+
+- **Task đã xử lý:** `T-306` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - Hoàn tất cổng kiểm định & nghiệm thu cuối **M3 (Phase 1–3)**: không cần chỉnh sửa mã nguồn hay cấu hình Docker (`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`, `package.json`, `nest-cli.json` đều sạch và khớp `NFR-014`/`NFR-015`).
+  - Rà soát 6 góc độ (`AC`, `SEC`, `CONC`, `VAL`, `DATA`, `TEST`) & các Hard Guardrails (`synchronize: false`, `select: false`, `0` `@Type(() => Boolean)`, `@BypassEnvelope()` duy nhất trên `vnpay-ipn`, 3 Pure Services không inject DB, `0` marker `TODO`/`it.todo` còn sót): **0 lỗi**.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`26 passed, 26 total` suites; `944 passed, 944 total` tests; `48.838 s`; `98.79%` Stmts, `94.7%` Branch, `93.83%` Funcs, `98.88%` Lines — đạt ngưỡng `>= 70%`, không loại trừ file nghiệp vụ)
+  - `npm.cmd run test:e2e`: Pass (`5 passed, 5 total` suites; `43 passed, 43 total` tests; `21.029 s` trên PostgreSQL thật, gồm `IT-01`..`IT-04`)
+  - `docker compose down -v && docker compose up -d --build`: Pass (3 containers `postgres`, `mailpit`, `api` đều `healthy`; auto-migrate `InitPhase1Schema` + `AddPhase2Tables` & auto-seed sạch; `GET /health` `200`, `GET /docs-json` `200`, Mailpit `:8025` `200`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Chốt nghiệm thu **M3** — hoàn thành `33 / 33` implementation tasks của **PlantShop API V1**.
+- **Bước kế tiếp:** Duyệt commit các thay đổi chưa commit (`T-304`, `T-305`, `T-306`) theo Conventional Commits.
+
+### [2026-12-23] — Hoàn thành Task T-305 (Hoàn thiện `README.md`, `.env.example` & rà soát Swagger `/docs` — `NFR-015`)
+
+- **Task đã xử lý:** `T-305` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `README.md`: cập nhật toàn diện cho đủ 3 Phase (`P1`–`P3`), thống nhất danh sách `42` API endpoints (+ static `GET /uploads/*`) thuộc 9 nhóm, bảng biến môi trường đầy đủ khớp `src/config/env.validation.ts` / `.env.example` / `docker-compose.yml` / `scripts/vnpay-mock-ipn.ts`, hướng dẫn Docker 1 chạm 3 services (`postgres`, `mailpit`, `api` + Mailpit UI `http://localhost:8025`), tài khoản mẫu Admin/Customer khớp `seed.data.ts`, mục 4.6 hướng dẫn test VNPay bằng CLI `npm run vnpay:mock-ipn -- <orderId> [success|fail]` và mục 4.7 thống kê test (`26` unit suites / `944` tests; `5` E2E suites / `43` tests).
+  - `.env.example`: giữ nguyên đủ 19 biến môi trường được validate kèm giá trị sandbox chạy ngay out-of-the-box, bổ sung chú thích rõ `JWT_ACCESS_SECRET !== JWT_REFRESH_SECRET`, Docker Compose overrides, `GOOGLE_CLIENT_ID` tùy chọn và các biến override tùy chọn (`POSTGRES_*`, `API_BASE_URL`).
+  - `src/main.ts`, `src/modules/health/health.controller.ts`, `src/modules/auth/auth.controller.ts`, `src/modules/orders/orders.controller.ts`, `src/modules/payments/payments.controller.ts`: hoàn thiện tài liệu Swagger `/docs` (mô tả tổng thể P1–P3, `@ApiOkResponse`/`@ApiServiceUnavailableResponse` cho `/health`, `@ApiBadRequestResponse` cho auth endpoints, mô tả Green Points & mã lỗi `POINTS_EXCEED_LIMIT`/`POINTS_NOT_ENOUGH` trên `POST /orders`, và `@ApiQuery` cho `vnpay-return`/`vnpay-ipn` giữ nguyên runtime `VnpayRawQuery`).
+  - `src/config/env.validation.spec.ts`: bổ sung 1 unit test xác nhận `.env.example` parse và pass `validateEnv(...)` out-of-the-box với đầy đủ cấu hình Phase 1–3.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check README.md`: Pass (exit code `0`)
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`26 passed, 26 total` suites; `944 passed, 944 total` tests; `98.79%` Stmts, `94.7%` Branch, `93.83%` Funcs, `98.88%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (full regression & fresh Docker build thuộc `T-306`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Tài liệu `README.md`, `.env.example` và Swagger `/docs` đã đồng bộ 100% với mã nguồn P1–P3 (`42` API endpoints + static `/uploads/*`).
+- **Bước kế tiếp:** Thực hiện **`T-306`** (Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M3).
+
+### [2026-12-23] — Hoàn thành Task T-304 (Viết Unit Tests & Integration Tests P3 — `NFR-014`)
+
+- **Task đã xử lý:** `T-304` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `test/utils/e2e-test-app.helper.ts`: mở rộng `CreateTestUserInput` & `createTestUser` hỗ trợ `password?: string | null`, `googleId`, `emailVerifyTokenHash`, `emailVerifyExpiresAt` (tương thích ngược 100%).
+  - `src/modules/orders/utils/order-points.util.spec.ts`: bổ sung 12 unit tests (`it.each`) cho `refundOrderUsedPoints` và `awardOrderEarnedPoints` (`points <= 0`, atomic `UPDATE` khi `affected === 1`, ném `404 NOT_FOUND` khi `affected` là `0`/`undefined`).
+  - `test/phase3-e2e.e2e-spec.ts`: bổ sung 14 E2E tests trên PostgreSQL thật bao phủ Green Points (ví dụ chuẩn `520k`/`50` điểm, `POINTS_EXCEED_LIMIT`/`POINTS_NOT_ENOUGH`, hoàn điểm khi Customer/Admin/VNPay IPN hủy, cộng điểm 1 lần khi `DELIVERED`, concurrency `Promise.all` trừ điểm), Google OAuth 2.0 (`GOOGLE_EMAIL_NOT_VERIFIED`, tạo mới & login lại theo `google_id`, chống pre-hijacking + thu hồi `refresh_tokens`, liên kết & `409 GOOGLE_ACCOUNT_CONFLICT`), Email Verification (gửi link SHA-256 24h, không lộ hash qua `/users/me`, chặn `ADMIN` `403`, verify idempotent `200`, token sai/hết hạn `400 INVALID_VERIFY_TOKEN`, chưa verify vẫn đặt hàng `201`) và Swagger `/docs-json` đủ 3 paths P3 + `CreateOrderDto.usedPoints`.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check test/utils/e2e-test-app.helper.ts src/modules/orders/utils/order-points.util.spec.ts test/phase3-e2e.e2e-spec.ts`: Pass (exit code `0`)
+  - `npx.cmd eslint test/utils/e2e-test-app.helper.ts src/modules/orders/utils/order-points.util.spec.ts test/phase3-e2e.e2e-spec.ts`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`26 passed, 26 total` suites; `943 passed, 943 total` tests; `98.71%` Stmts, `94.7%` Branch, `93.27%` Funcs, `98.8%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Pass (`5 passed, 5 total` suites; `43 passed, 43 total` tests; `30.35 s`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Toàn bộ bộ regression E2E Phase 1–3 (`43/43` tests) và Unit Tests (`943/943` tests) đều pass sạch trên PostgreSQL thật.
+- **Bước kế tiếp:** Thực hiện **`T-305`** (Hoàn thiện `README.md`, `.env.example` & rà soát Swagger `/docs`).
+
+### [2026-12-23] — Hoàn thành Task T-303 (Tích hợp `mailpit` vào Docker Compose & Implement Email Verification — `US-09`)
+
+- **Task đã xử lý:** `T-303` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `package.json` & `package-lock.json`: cài đặt `nodemailer` (`^11.1.0`) và `@types/nodemailer` (`^8.0.2`).
+  - `docker-compose.yml`: bổ sung service `mailpit` (`axllent/mailpit:latest`, ports `1025:1025` & `8025:8025`), thêm `depends_on` (`mailpit: service_started`) và biến môi trường `SMTP_HOST=mailpit`, `SMTP_PORT=1025` cho service `api`.
+  - `src/modules/auth/dto/verify-email-query.dto.ts`, `src/modules/auth/dto/auth-response.dto.ts` & `src/modules/auth/services/email-verification-mailer.service.ts`: tạo `VerifyEmailQueryDto`, `RequestVerifyEmailResponseDto`, `VerifyEmailResponseDto` và `EmailVerificationMailerService.sendVerificationEmail` gửi mail xác thực qua SMTP (`nodemailer`), kiểm tra cấu hình `SMTP_HOST`/`SMTP_PORT`, escape HTML và bọc lỗi SMTP thành `500 INTERNAL_SERVER_ERROR` kèm log server-side (`NFR-001`, `NFR-015`).
+  - `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.controller.ts` & `src/modules/auth/auth.module.ts`: bổ sung `POST /api/v1/auth/verify-email/request` (`200 OK`, `@Roles(UserRole.CUSTOMER)`, không gắn `ThrottlerGuard`) sinh token 32-byte hex lưu SHA-256 hash + hạn 24h gửi link qua Mailpit, và `GET /api/v1/auth/verify-email?token=` (`200 OK`, `@Public()`, idempotent — đặt `isEmailVerified = true`, `emailVerifyExpiresAt = null`, `400 INVALID_VERIFY_TOKEN` khi token sai/hết hạn); không chặn đặt hàng khi `isEmailVerified = false`.
+  - `src/modules/auth/auth.service.spec.ts`: bổ sung 20 unit tests bao phủ `VerifyEmailQueryDto`, `EmailVerificationMailerService` (7 case cấu hình SMTP, HTML escaping, bọc lỗi transport), `AuthService.requestEmailVerification`/`verifyEmail` (idempotent + các nhánh lỗi) và metadata/delegation của `AuthController`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `931 passed, 931 total` tests; `98.63%` Stmts, `94.47%` Branch, `93.25%` Funcs, `98.72%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Not run (P3 E2E thuộc `T-304`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Giữ lại `email_verify_token_hash` (`select: false`) và xóa `email_verify_expires_at = null` sau khi xác thực thành công để `GET /api/v1/auth/verify-email?token=` (`@Public()`) hoạt động idempotent mà không cần thêm cột/migration ở Phase 3.
+- **Bước kế tiếp:** Duyệt commit `T-303`, sau đó thực hiện **`T-304`** (Viết Unit Tests & Integration Tests P3).
+
+### [2026-12-22] — Hoàn thành Task T-302 (Google OAuth 2.0 — `POST /auth/google` — `US-08`)
+
+- **Task đã xử lý:** `T-302` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `package.json` & `package-lock.json`: sử dụng `google-auth-library` (`^11.4.1`).
+  - `src/modules/auth/dto/google-login.dto.ts` & `src/modules/auth/services/google-token-verifier.service.ts`: tạo `GoogleLoginDto` (`idToken` `@IsString()`, `@IsNotEmpty()`) và `GoogleTokenVerifierService.verifyIdToken` xác thực `idToken` qua `OAuth2Client` với `GOOGLE_CLIENT_ID` (`500 INTERNAL_SERVER_ERROR` nếu thiếu cấu hình, `401 UNAUTHORIZED` nếu token không hợp lệ).
+  - `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.controller.ts` & `src/modules/auth/auth.module.ts`: thêm `@Public() @Post('google')` (`200 OK`, không gắn `ThrottlerGuard`) và `AuthService.loginWithGoogle` kiểm tra `emailVerified` (`401 GOOGLE_EMAIL_NOT_VERIFIED`), tìm theo `googleId = sub`, khóa `users` bằng `pessimistic_write` và xử lý đủ 3 nhánh theo `email` trong 1 transaction (chống pre-hijacking `BR-027` / `ADR-014` khi `isEmailVerified = false`, `409 GOOGLE_ACCOUNT_CONFLICT` khi trùng `googleId` khác hoặc race `23505`).
+  - `src/modules/auth/auth.service.spec.ts`: bổ sung 17 unit tests cho `GoogleLoginDto`, `GoogleTokenVerifierService`, `AuthService.loginWithGoogle` (3 nhánh + pre-hijacking + race `23505` + chuẩn hóa email/fullName) và `AuthController.loginWithGoogle`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `911 passed, 911 total` tests; `98.59%` Stmts, `94.3%` Branch, `93.12%` Funcs, `98.68%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Not run (P3 E2E thuộc `T-304`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Giữ `verifyIdToken` ngoài DB transaction để không giữ lock khi gọi Google OAuth; E2E/integration test cho `T-302` sẽ thực hiện ở `T-304`.
+- **Bước kế tiếp:** Duyệt commit `T-302`, sau đó thực hiện **`T-303`** (Tích hợp `mailpit` vào Docker Compose & Implement Email Verification — `US-09`).
+
+### [2026-12-22] — Hoàn thành Task T-301 (Kích hoạt Green Points — US-14 trong OrdersModule)
+
+- **Task đã xử lý:** `T-301` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - `src/modules/orders/utils/order-points.util.ts`: tạo helper dùng chung `refundOrderUsedPoints` & `awardOrderEarnedPoints` (atomic `UPDATE users SET green_points = "green_points" + :points WHERE id = :userId`, `affected === 1`).
+  - `src/modules/orders/dto/create-order.dto.ts` & `src/modules/orders/orders.service.ts`: gỡ chặn `usedPoints > 0` của Phase 1–2, cập nhật Swagger description, truyền `usedPoints` vào `OrderPricingService.calculate(...)` (`400 POINTS_EXCEED_LIMIT` / `400 POINTS_NOT_ENOUGH`), triển khai `deductUserGreenPoints` nguyên tử trong transaction sau `SELECT ... FOR UPDATE` dòng `users`, nối `refundOrderUsedPoints` khi khách/Admin hủy đơn và `awardOrderEarnedPoints` đúng 1 lần khi `SHIPPING -> DELIVERED` (`WHERE is_points_awarded = false`, `affected === 1`).
+  - `src/modules/payments/payments.service.ts` & `src/modules/orders/jobs/vnpay-order-expiry.job.ts`: nối `refundOrderUsedPoints` khi VNPay IPN thất bại hoặc Cron hủy đơn quá hạn; đồng thời sửa `.orderBy('order.payment_expires_at', 'ASC')` thành `.orderBy('order.paymentExpiresAt', 'ASC')` trong `VnpayOrderExpiryJob` để tránh lỗi TypeORM `databaseName` khi kết hợp `leftJoinAndSelect` + `take`.
+  - `src/modules/orders/orders.service.spec.ts`, `src/modules/payments/payments.service.spec.ts`, `src/modules/orders/jobs/vnpay-order-expiry.job.spec.ts` & `test/orders-concurrency.e2e-spec.ts`: bổ sung unit tests cho tiêu/hoàn/tích điểm (gồm ví dụ chuẩn `520k`/`50` điểm), cập nhật assertion `order.paymentExpiresAt` và mở rộng `IT-03` kiểm chứng `users.green_points` cộng đúng 1 lần trên PostgreSQL thật.
+- **Kiểm chứng đã chạy:**
+  - `npx.cmd prettier --check <9 changed ts files>`: Pass (exit code `0`)
+  - `npx.cmd eslint <9 changed ts files>`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (`25 passed, 25 total` suites; `894 passed, 894 total` tests; `98.56%` Stmts, `94.22%` Branch, `92.98%` Funcs, `98.64%` Lines — đạt ngưỡng `>= 70%`)
+  - `npm.cmd run test:e2e`: Pass (`4 passed, 4 total` suites; `29 passed, 29 total` tests; `17.78 s` trên PostgreSQL thật, gồm `IT-03` mở rộng)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `Green Points` (`US-14`) đã hoạt động đầy đủ xuyên suốt tạo đơn, hủy đơn (4 kịch bản) và giao hàng `DELIVERED`; giữ nguyên `order.paymentExpiresAt` (camelCase entity property) cho `.orderBy(...)` khi dùng `leftJoinAndSelect` + `take`.
+- **Bước kế tiếp:** Duyệt commit `T-301`, sau đó thực hiện **`T-302`** (Implement Google OAuth 2.0 — `POST /auth/google` — `US-08`).
 
 ### [2026-12-21] — Pre-Phase 3 Audit & Hardening (#1, #2, #3, #4, #6, #7, #8, #9, #11)
 

@@ -58,11 +58,14 @@ export interface AuthTokens {
 
 export interface CreateTestUserInput {
   email: string;
-  password?: string;
+  password?: string | null;
   fullName?: string;
   role?: UserRole;
   isEmailVerified?: boolean;
   greenPoints?: number;
+  googleId?: string | null;
+  emailVerifyTokenHash?: string | null;
+  emailVerifyExpiresAt?: Date | null;
 }
 
 export interface CreateTestCategoryInput {
@@ -81,12 +84,13 @@ export type CreateTestProductInput = Partial<Product> & {
  * Khởi tạo `NestExpressApplication` bám sát cấu hình `src/main.ts` để chạy Supertest trên PostgreSQL thật.
  */
 export async function createE2eTestApp(): Promise<E2eTestContext> {
-  const envTestPath = resolve(process.cwd(), '.env.test');
+  const envTestPath = resolve(process.cwd(), '.env.test.local');
   const envPath = resolve(process.cwd(), '.env');
 
   if (existsSync(envTestPath)) {
-    dotenv.config({ path: envTestPath, override: true, quiet: true });
-  } else if (existsSync(envPath)) {
+    dotenv.config({ path: envTestPath, quiet: true });
+  }
+  if (existsSync(envPath)) {
     dotenv.config({ path: envPath, quiet: true });
   }
 
@@ -191,8 +195,10 @@ export async function createTestUser(
   overrides: CreateTestUserInput,
 ): Promise<User> {
   const userRepo = dataSource.getRepository(User);
-  const passwordPlain = overrides.password ?? 'PlantShop@123';
-  const passwordHash = await bcrypt.hash(passwordPlain, 4);
+  const passwordHash =
+    overrides.password === null
+      ? null
+      : await bcrypt.hash(overrides.password ?? 'PlantShop@123', 4);
 
   const user = userRepo.create({
     email: overrides.email.trim().toLowerCase(),
@@ -201,9 +207,9 @@ export async function createTestUser(
     role: overrides.role ?? UserRole.CUSTOMER,
     greenPoints: overrides.greenPoints ?? 0,
     isEmailVerified: overrides.isEmailVerified ?? true,
-    emailVerifyTokenHash: null,
-    emailVerifyExpiresAt: null,
-    googleId: null,
+    emailVerifyTokenHash: overrides.emailVerifyTokenHash ?? null,
+    emailVerifyExpiresAt: overrides.emailVerifyExpiresAt ?? null,
+    googleId: overrides.googleId ?? null,
   });
 
   return userRepo.save(user);

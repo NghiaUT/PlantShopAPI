@@ -22,6 +22,7 @@ import { Order } from '../orders/entities/order.entity';
 import { SYSTEM_CANCEL_REASONS } from '../orders/orders.constants';
 import { OrderStateTransitionGuard } from '../orders/services/order-state-transition.guard';
 import { Product } from '../products/entities/product.entity';
+import { User } from '../users/entities/user.entity';
 import { PaymentsController } from './payments.controller';
 import { VNPAY_IPN_RESPONSES } from './payments.constants';
 import { PaymentsService, type VnpayRawQuery } from './payments.service';
@@ -125,6 +126,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
   let orderItemFind: jest.Mock;
   let orderUpdateBuilder: MockUpdateBuilder;
   let productUpdateBuilder: MockUpdateBuilder;
+  let userUpdateBuilder: MockUpdateBuilder;
   let restoreProductIdsOrder: string[];
   let mockManager: EntityManager;
   let transaction: jest.Mock;
@@ -137,6 +139,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
     orderItemFind = jest.fn().mockResolvedValue(createTestOrder().items);
     orderUpdateBuilder = createMockUpdateBuilder(1);
     productUpdateBuilder = createMockUpdateBuilder(1);
+    userUpdateBuilder = createMockUpdateBuilder(1);
     restoreProductIdsOrder = [];
 
     productUpdateBuilder.where.mockImplementation(
@@ -160,6 +163,11 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
         if (entity === Product) {
           return {
             createQueryBuilder: jest.fn().mockReturnValue(productUpdateBuilder),
+          };
+        }
+        if (entity === User) {
+          return {
+            createQueryBuilder: jest.fn().mockReturnValue(userUpdateBuilder),
           };
         }
         return {};
@@ -488,6 +496,36 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
         expect.any(String),
       );
     });
+
+    it('nên hoàn 100% order.usedPoints về users.green_points khi VNPay IPN báo thất bại (FR-021, BR-007, BR-022 #9)', async () => {
+      const order = createTestOrder({
+        usedPoints: 40,
+        discountAmount: 40_000,
+      });
+      lockedOrderFindOne.mockResolvedValueOnce(order);
+
+      const query = signVnpayQuery({
+        vnp_TxnRef: order.vnpTxnRef as string,
+        vnp_Amount: '25000000',
+        vnp_ResponseCode: '24',
+        vnp_TransactionStatus: '02',
+      });
+
+      const result = await service.handleVnpayIpn(query);
+
+      expect(result).toEqual(VNPAY_IPN_RESPONSES.CONFIRM_SUCCESS);
+      expect(productUpdateBuilder.execute).toHaveBeenCalledTimes(2);
+      expect(userUpdateBuilder.execute).toHaveBeenCalledTimes(1);
+      const setPayload = userUpdateBuilder.set.mock.calls[0] as [{ greenPoints: () => string }];
+      expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
+      expect(userUpdateBuilder.where).toHaveBeenCalledWith('id = :userId', {
+        userId: order.userId,
+      });
+      expect(userUpdateBuilder.setParameter).toHaveBeenCalledWith('points', 40);
+      expect(userUpdateBuilder.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateBuilder.execute.mock.invocationCallOrder[0],
+      );
+    });
   });
 
   describe('handleVnpayReturn', () => {
@@ -526,7 +564,7 @@ describe('PaymentsService & PaymentsController (T-207)', () => {
         ERROR_CODES.VALIDATION_ERROR,
       );
 
-      expect(error.details).toEqual([{ field: 'vnp_SecureHash', message: 'Invalid signature' }]);
+      expect(error.details).toEqual([{ field: 'vnp_SecureHash', message: 'Chữ ký không hợp lệ' }]);
       expect(orderFindOne).not.toHaveBeenCalled();
     });
 

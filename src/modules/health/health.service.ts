@@ -20,7 +20,7 @@ export class HealthService {
   async check(): Promise<HealthCheckResult> {
     if (!this.dataSource?.isInitialized) {
       this.logger.error('Database connection is not initialized');
-      throw new ServiceUnavailableException('Database connection is not initialized');
+      throw new ServiceUnavailableException('Kết nối cơ sở dữ liệu chưa được khởi tạo');
     }
 
     try {
@@ -31,7 +31,7 @@ export class HealthService {
         'Database health check failed',
         error instanceof Error ? error.stack : String(error),
       );
-      throw new ServiceUnavailableException('Database unavailable');
+      throw new ServiceUnavailableException('Cơ sở dữ liệu tạm thời không khả dụng');
     }
   }
 }

@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
@@ -29,6 +29,7 @@ import {
   signVnpayParams,
 } from '../../common/utils/vnpay.util';
 import { restoreOrderItemsStock, sortOrderItemsByProductId } from './utils/order-stock.util';
+import { awardOrderEarnedPoints, refundOrderUsedPoints } from './utils/order-points.util';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import {
@@ -80,13 +81,6 @@ export class OrdersService {
     const paymentMethod = dto.paymentMethod ?? PaymentMethod.COD;
 
     const usedPoints = dto.usedPoints ?? 0;
-    if (usedPoints > 0) {
-      throw new AppException({
-        statusCode: HttpStatus.BAD_REQUEST,
-        errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Chưa hỗ trợ hình thức giảm giá sử dung green points',
-      });
-    }
 
     // 2. Kiểm tra trùng productId (FR-016, BR-020)
     const productIdSet = new Set<string>();
@@ -128,7 +122,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.UNAUTHORIZED,
           errorCode: ERROR_CODES.UNAUTHORIZED,
-          message: 'Unauthorized',
+          message: 'Chưa xác thực người dùng',
         });
       }
 
@@ -150,8 +144,6 @@ export class OrdersService {
           });
         }
       }
-      // (Hook Phase 3 `T-301`): kiểm tra & trừ greenPoints của user.
-
       const pricingItems = [];
       // 5.b Trừ kh nguyên tử theo producId ASC
       for (const item of sortItems) {
@@ -211,12 +203,16 @@ export class OrdersService {
         });
       }
 
-      // 5.d Tính toán tổng tiền
+      // 5.d Tính toán tổng tiền (validate POINTS_EXCEED_LIMIT & POINTS_NOT_ENOUGH theo BR-004)
       const orderPricingResult = this.orderPricingService.calculate({
         items: pricingItems,
-        usedPoints: 0,
+        usedPoints,
         userGreenPoints: user.greenPoints,
       });
+
+      if (usedPoints > 0) {
+        await this.deductUserGreenPoints(manager, userId, usedPoints);
+      }
 
       // 5.e lưu order và order_items
       const order: Order = await orderRepositoryTransaction.save({
@@ -328,7 +324,7 @@ export class OrdersService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Order #${orderId} can not be found`,
+        message: `Không tìm thấy đơn hàng #${orderId}`,
       });
     }
 
@@ -371,7 +367,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Order #${orderId} can not be found`,
+          message: `Không tìm thấy đơn hàng #${orderId}`,
         });
       }
 
@@ -410,13 +406,16 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-          message: 'Invalid order transition',
+          message: 'Không thể chuyển đổi trạng thái đơn hàng',
         });
+      }
+
+      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
       }
 
       if (transition.effects.restoreStock) {
         // TUYỆT ĐỐI KHÔNG phát sự kiện `product.restocked` khi hoàn kho do hủy đơn (`BR-017`).
-        // (Hook Phase 3 `T-301`: hoàn 100% `order.usedPoints` nếu `transition.effects.refundUsedPoints`).
         await restoreOrderItemsStock(manager, order.items);
       }
 
@@ -483,7 +482,7 @@ export class OrdersService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: `Order #${orderId} can not be found`,
+        message: `Không tìm thấy đơn hàng #${orderId}`,
       });
     }
 
@@ -507,7 +506,7 @@ export class OrdersService {
       throw new AppException({
         statusCode: HttpStatus.CONFLICT,
         errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-        message: 'Invalid order transitions',
+        message: 'Không thể chuyển đổi trạng thái đơn hàng',
       });
     }
 
@@ -523,7 +522,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Order #${orderId} can not be found`,
+          message: `Không tìm thấy đơn hàng #${orderId}`,
         });
       }
 
@@ -543,7 +542,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.BAD_REQUEST,
           errorCode: ERROR_CODES.VALIDATION_ERROR,
-          message: 'Missing cancel reason (required)',
+          message: 'Vui lòng cung cấp lý do hủy đơn hàng',
         });
       }
 
@@ -580,16 +579,22 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-          message: 'Invalid order transition',
+          message: 'Không thể chuyển đổi trạng thái đơn hàng',
         });
+      }
+
+      if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+        await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
       }
 
       if (transition.effects.restoreStock) {
         // Không phát sự kiện product.restocked.
         await restoreOrderItemsStock(manager, order.items);
       }
-      // (Hook Phase 3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
-      // (Hook Phase 3 `T-301`) Nếu `transition.effects.awardEarnedPoints && order.earnedPoints > 0`: cộng `order.earnedPoints` vào `users.green_points` đúng 1 lần (`BR-006`, `IT-03`).
+
+      if (transition.effects.awardEarnedPoints && order.earnedPoints > 0) {
+        await awardOrderEarnedPoints(manager, order.userId, order.earnedPoints);
+      }
       const updatedOrder = await orderRepositoryTransaction.findOne({
         where: { id: orderId },
         relations: { items: true },
@@ -620,7 +625,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.NOT_FOUND,
           errorCode: ERROR_CODES.NOT_FOUND,
-          message: `Order #${orderId} can not be found`,
+          message: `Không tìm thấy đơn hàng #${orderId}`,
         });
       }
 
@@ -653,7 +658,7 @@ export class OrdersService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.INVALID_ORDER_TRANSITION,
-          message: 'Invalid order transition',
+          message: 'Không thể chuyển đổi trạng thái đơn hàng',
         });
       }
 
@@ -765,5 +770,37 @@ export class OrdersService {
 
     const { queryString, secureHash } = signVnpayParams(vnpParams, hashSecret);
     return `${vnpUrl}?${queryString}&vnp_SecureHash=${secureHash}`;
+  }
+
+  /**
+   * Trừ `usedPoints` của user nguyên tử trong transaction tạo đơn (`T-301`, `FR-016`, `BR-004`, `NFR-008`).
+   */
+  private async deductUserGreenPoints(
+    manager: EntityManager,
+    userId: string,
+    usedPoints: number,
+  ): Promise<void> {
+    if (usedPoints <= 0) {
+      return;
+    }
+
+    const result = await manager
+      .getRepository(User)
+      .createQueryBuilder()
+      .update(User)
+      .set({
+        greenPoints: () => '"green_points" - :usedPoints',
+      })
+      .where('id = :userId', { userId })
+      .andWhere('green_points >= :usedPoints', { usedPoints })
+      .execute();
+
+    if (result.affected !== 1) {
+      throw new AppException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        errorCode: ERROR_CODES.POINTS_NOT_ENOUGH,
+        message: 'Số điểm tích lũy hiện tại không đủ',
+      });
+    }
   }
 }

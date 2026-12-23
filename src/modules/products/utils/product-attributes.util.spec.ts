@@ -109,7 +109,7 @@ describe('product-attributes.util (T-110)', () => {
           ERROR_CODES.VALIDATION_ERROR,
         );
         expect(error.details).toEqual([
-          { field: missingField, message: `${missingField} is required` },
+          { field: missingField, message: `Trường ${missingField} là bắt buộc` },
         ]);
       },
     );
@@ -256,7 +256,9 @@ describe('product-attributes.util (T-110)', () => {
           HttpStatus.BAD_REQUEST,
           ERROR_CODES.VALIDATION_ERROR,
         );
-        expect(error.details).toEqual([{ field, message: `${field} can not be null` }]);
+        expect(error.details).toEqual([
+          { field, message: `Trường ${field} không được để trống (null)` },
+        ]);
       },
     );
 

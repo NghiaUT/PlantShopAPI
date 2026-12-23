@@ -33,7 +33,7 @@ export class UsersService {
       throw new AppException({
         statusCode: HttpStatus.UNAUTHORIZED,
         errorCode: ERROR_CODES.UNAUTHORIZED,
-        message: 'Unauthorized',
+        message: 'Chưa xác thực người dùng',
       });
     return this.toProfileDto(user);
   }
@@ -87,7 +87,7 @@ export class UsersService {
         throw new AppException({
           statusCode: HttpStatus.CONFLICT,
           errorCode: ERROR_CODES.EMAIL_ALREADY_EXISTS,
-          message: 'Email already exists',
+          message: 'Email đã tồn tại',
         });
       }
       throw error;

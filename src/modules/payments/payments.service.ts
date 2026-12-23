@@ -14,6 +14,7 @@ import {
   OrderTransitionActor,
 } from '../orders/services/order-state-transition.guard';
 import { restoreOrderItemsStock } from '../orders/utils/order-stock.util';
+import { refundOrderUsedPoints } from '../orders/utils/order-points.util';
 import { VnpayIpnResponseDto, VnpayReturnResponseDto } from './dto/vnpay-response.dto';
 import { VNPAY_IPN_RESPONSES, VNPAY_SUCCESS_CODE } from './payments.constants';
 
@@ -130,6 +131,10 @@ export class PaymentsService {
           return { ...VNPAY_IPN_RESPONSES.ORDER_ALREADY_CONFIRMED };
         }
 
+        if (transition.effects.refundUsedPoints && order.usedPoints > 0) {
+          await refundOrderUsedPoints(manager, order.userId, order.usedPoints);
+        }
+
         if (transition.effects.restoreStock) {
           const orderItems = await manager.getRepository(OrderItem).find({
             where: { orderId: order.id },
@@ -137,8 +142,6 @@ export class PaymentsService {
           // BR-017: hoàn kho do hủy/thất bại đơn TUYỆT ĐỐI KHÔNG phát sự kiện product.restocked
           await restoreOrderItemsStock(manager, orderItems);
         }
-
-        // (Hook Phase 3 `T-301`) Nếu `transition.effects.refundUsedPoints && order.usedPoints > 0`: hoàn 100% `order.usedPoints` về `users.green_points`.
 
         if (transition.effects.logLateIpnError) {
           this.logger.error(
@@ -166,8 +169,8 @@ export class PaymentsService {
       throw new AppException({
         statusCode: HttpStatus.BAD_REQUEST,
         errorCode: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Invalid VNPay signature',
-        details: [{ field: 'vnp_SecureHash', message: 'Invalid signature' }],
+        message: 'Chữ ký VNPay không hợp lệ',
+        details: [{ field: 'vnp_SecureHash', message: 'Chữ ký không hợp lệ' }],
       });
     }
 
@@ -176,7 +179,7 @@ export class PaymentsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: 'Order not found',
+        message: 'Không tìm thấy đơn hàng',
       });
     }
 
@@ -185,7 +188,7 @@ export class PaymentsService {
       throw new AppException({
         statusCode: HttpStatus.NOT_FOUND,
         errorCode: ERROR_CODES.NOT_FOUND,
-        message: 'Order not found',
+        message: 'Không tìm thấy đơn hàng',
       });
     }
 

@@ -593,16 +593,229 @@ describe('OrdersModule — Customer COD (T-114)', () => {
       );
     });
 
-    it('nên từ chối usedPoints > 0 ở Phase 1 (400 VALIDATION_ERROR) và không mở transaction', async () => {
+    it('nên tính discountAmount, earnedPoints và trừ users.green_points khi tạo đơn với usedPoints > 0 (FR-016, BR-004, BR-006)', async () => {
       const { service, dataSource } = createServiceHarness();
-      const dto = plainToInstance(CreateOrderDto, createValidCreateOrderPayload({ usedPoints: 5 }));
+      const userWithPoints = createMockUser({ greenPoints: 100 });
+      const createdOrder = createMockOrder({
+        subtotal: 520_000,
+        shippingFee: 0,
+        usedPoints: 50,
+        discountAmount: 50_000,
+        earnedPoints: 23,
+        totalAmount: 470_000,
+        isPointsAwarded: false,
+      });
+
+      const userUpdateQb = createUpdateQb(1);
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(userWithPoints),
+        createQueryBuilder: jest.fn().mockReturnValue(userUpdateQb),
+      };
+      const orderRepo = {
+        count: jest.fn().mockResolvedValue(0),
+        save: jest.fn().mockResolvedValue(createdOrder),
+      };
+      const orderItemRepo = {
+        save: jest.fn().mockResolvedValue([
+          createMockOrderItem({
+            unitPrice: 260_000,
+            quantity: 2,
+          }),
+        ]),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 260_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({
+          items: [{ productId: PRODUCT_ID_A, quantity: 2 }],
+          usedPoints: 50,
+        }),
+      );
+
+      const result = await service.createCustomerOrder(USER_ID, dto);
+
+      expect(userRepo.findOne).toHaveBeenCalledWith({
+        where: { id: USER_ID },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(userRepo.createQueryBuilder).toHaveBeenCalledTimes(1);
+      const setPayload = userUpdateQb.set.mock.calls[0] as [{ greenPoints: () => string }];
+      expect(setPayload[0].greenPoints()).toBe('"green_points" - :usedPoints');
+      expect(userUpdateQb.where).toHaveBeenCalledWith('id = :userId', { userId: USER_ID });
+      expect(userUpdateQb.andWhere).toHaveBeenCalledWith('green_points >= :usedPoints', {
+        usedPoints: 50,
+      });
+      expect(orderRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subtotal: 520_000,
+          shippingFee: 0,
+          usedPoints: 50,
+          discountAmount: 50_000,
+          earnedPoints: 23,
+          totalAmount: 470_000,
+          isPointsAwarded: false,
+        }),
+      );
+      expect(result.usedPoints).toBe(50);
+      expect(result.discountAmount).toBe(50_000);
+      expect(result.earnedPoints).toBe(23);
+      expect(result.totalAmount).toBe(470_000);
+    });
+
+    it('nên ném 400 POINTS_EXCEED_LIMIT khi usedPoints > Math.floor(subtotal / 10000) và không trừ điểm hay lưu đơn (BR-004)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 100 })),
+        createQueryBuilder: jest.fn(),
+      };
+      const orderRepo = {
+        save: jest.fn(),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({
+          items: [{ productId: PRODUCT_ID_A, quantity: 1 }],
+          usedPoints: 21,
+        }),
+      );
 
       await expectAppError(
         () => service.createCustomerOrder(USER_ID, dto),
         HttpStatus.BAD_REQUEST,
-        ERROR_CODES.VALIDATION_ERROR,
+        ERROR_CODES.POINTS_EXCEED_LIMIT,
       );
-      expect(dataSource.transaction).not.toHaveBeenCalled();
+      expect(userRepo.createQueryBuilder).not.toHaveBeenCalled();
+      expect(orderRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('nên ném 400 POINTS_NOT_ENOUGH khi usedPoints > user.greenPoints hoặc trừ điểm affected !== 1 và không lưu đơn (BR-004)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 10 })),
+        createQueryBuilder: jest.fn(),
+      };
+      const orderRepo = {
+        save: jest.fn(),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({
+          items: [{ productId: PRODUCT_ID_A, quantity: 1 }],
+          usedPoints: 20,
+        }),
+      );
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.POINTS_NOT_ENOUGH,
+      );
+      expect(userRepo.createQueryBuilder).not.toHaveBeenCalled();
+      expect(orderRepo.save).not.toHaveBeenCalled();
+
+      // Trường hợp affected === 0 khi UPDATE atomic trừ điểm
+      const raceUserUpdateQb = createUpdateQb(0);
+      const raceUserRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 100 })),
+        createQueryBuilder: jest.fn().mockReturnValue(raceUserUpdateQb),
+      };
+      const raceQuery = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+      const raceManager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return raceUserRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        query: raceQuery,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(raceManager);
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.POINTS_NOT_ENOUGH,
+      );
+      expect(orderRepo.save).not.toHaveBeenCalled();
     });
 
     it('nên ném 400 DUPLICATE_ORDER_ITEM khi có productId trùng và không mở transaction', async () => {
@@ -1309,6 +1522,59 @@ describe('OrdersModule — Customer COD (T-114)', () => {
         'Order not found after update',
       );
     });
+
+    it('nên hoàn 100% order.usedPoints về users.green_points khi khách hủy đơn PENDING/UNPAID (FR-018, BR-007)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const existingOrder = createMockOrder({
+        usedPoints: 30,
+        discountAmount: 30_000,
+      });
+      const cancelledOrder = createMockOrder({
+        usedPoints: 30,
+        discountAmount: 30_000,
+        orderStatus: OrderStatus.CANCELLED,
+        cancelledBy: CancelledBy.CUSTOMER,
+        cancelReason: 'Đổi ý',
+      });
+      const userUpdateQb = createUpdateQb(1);
+      const productUpdateQb = createUpdateQb(1);
+      const orderRepo = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(existingOrder)
+          .mockResolvedValueOnce(cancelledOrder),
+        createQueryBuilder: jest.fn().mockReturnValue(createUpdateQb(1)),
+      };
+      const productRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(productUpdateQb),
+      };
+      const userRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(userUpdateQb),
+      };
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === Order) return orderRepo;
+          if (entity === Product) return productRepo;
+          if (entity === User) return userRepo;
+          return {};
+        }),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const result = await service.cancelByCustomer(USER_ID, ORDER_ID, {
+        cancelReason: 'Đổi ý',
+      });
+
+      expect(userRepo.createQueryBuilder).toHaveBeenCalledTimes(1);
+      const setPayload = userUpdateQb.set.mock.calls[0] as [{ greenPoints: () => string }];
+      expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
+      expect(userUpdateQb.where).toHaveBeenCalledWith('id = :userId', { userId: USER_ID });
+      expect(userUpdateQb.setParameter).toHaveBeenCalledWith('points', 30);
+      expect(userUpdateQb.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateQb.execute.mock.invocationCallOrder[0],
+      );
+      expect(result.orderStatus).toBe(OrderStatus.CANCELLED);
+    });
   });
 
   describe('OrdersController', () => {
@@ -1372,10 +1638,12 @@ describe('OrdersModule Admin (T-115)', () => {
     initialOrder: Order | null;
     updateOrderAffected?: number;
     restoreProductAffected?: number;
+    updateUserAffected?: number;
     refetchedOrder?: Order | null;
   }) {
     const orderUpdateQb = createUpdateQb(options.updateOrderAffected ?? 1);
     const productUpdateQbs: ReturnType<typeof createUpdateQb>[] = [];
+    const userUpdateQbs: ReturnType<typeof createUpdateQb>[] = [];
 
     const orderRepo = {
       findOne: jest
@@ -1394,9 +1662,18 @@ describe('OrdersModule Admin (T-115)', () => {
       }),
     };
 
+    const userRepo = {
+      createQueryBuilder: jest.fn(() => {
+        const qb = createUpdateQb(options.updateUserAffected ?? 1);
+        userUpdateQbs.push(qb);
+        return qb;
+      }),
+    };
+
     const getRepository = jest.fn((entity: unknown) => {
       if (entity === Order) return orderRepo;
       if (entity === Product) return productRepo;
+      if (entity === User) return userRepo;
       return {};
     });
 
@@ -1407,7 +1684,16 @@ describe('OrdersModule Admin (T-115)', () => {
       createQueryBuilder,
     } as unknown as EntityManager;
 
-    return { manager, orderRepo, productRepo, orderUpdateQb, productUpdateQbs, createQueryBuilder };
+    return {
+      manager,
+      orderRepo,
+      productRepo,
+      userRepo,
+      orderUpdateQb,
+      productUpdateQbs,
+      userUpdateQbs,
+      createQueryBuilder,
+    };
   }
 
   describe('AdminOrdersQueryDto', () => {
@@ -2099,6 +2385,92 @@ describe('OrdersModule Admin (T-115)', () => {
       await expect(
         service.updateStatusByAdmin(ORDER_ID, { status: OrderStatus.CONFIRMED }),
       ).rejects.toThrow('Can not find order after update');
+    });
+
+    it('nên cộng order.earnedPoints vào users.green_points đúng 1 lần khi chuyển SHIPPING -> DELIVERED (FR-019, BR-006, IT-03)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const initialOrder = createMockOrder({
+        paymentMethod: PaymentMethod.COD,
+        orderStatus: OrderStatus.SHIPPING,
+        paymentStatus: PaymentStatus.UNPAID,
+        earnedPoints: 23,
+        isPointsAwarded: false,
+      });
+      const refetchedOrder = createMockOrder({
+        ...initialOrder,
+        orderStatus: OrderStatus.DELIVERED,
+        paymentStatus: PaymentStatus.PAID,
+        isPointsAwarded: true,
+      });
+      const { manager, userRepo, userUpdateQbs } = createAdminUpdateManager({
+        initialOrder,
+        refetchedOrder,
+      });
+      dataSource.transaction = mockTransaction(manager);
+
+      const result = await service.updateStatusByAdmin(ORDER_ID, {
+        status: OrderStatus.DELIVERED,
+      });
+
+      expect(userRepo.createQueryBuilder).toHaveBeenCalledTimes(1);
+      expect(userUpdateQbs).toHaveLength(1);
+      const setPayload = userUpdateQbs[0].set.mock.calls[0] as [{ greenPoints: () => string }];
+      expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
+      expect(userUpdateQbs[0].where).toHaveBeenCalledWith('id = :userId', { userId: USER_ID });
+      expect(userUpdateQbs[0].setParameter).toHaveBeenCalledWith('points', 23);
+      expect(result.orderStatus).toBe(OrderStatus.DELIVERED);
+
+      // Khi affected === 0 (race condition), không cộng điểm trùng
+      const { manager: raceManager, userRepo: raceUserRepo } = createAdminUpdateManager({
+        initialOrder,
+        updateOrderAffected: 0,
+      });
+      dataSource.transaction = mockTransaction(raceManager);
+
+      await expectAppError(
+        () => service.updateStatusByAdmin(ORDER_ID, { status: OrderStatus.DELIVERED }),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.INVALID_ORDER_TRANSITION,
+      );
+      expect(raceUserRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it('nên hoàn 100% order.usedPoints về users.green_points khi Admin hủy đơn (FR-019, BR-007)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const initialOrder = createMockOrder({
+        paymentMethod: PaymentMethod.COD,
+        orderStatus: OrderStatus.CONFIRMED,
+        paymentStatus: PaymentStatus.UNPAID,
+        usedPoints: 25,
+        discountAmount: 25_000,
+      });
+      const refetchedOrder = createMockOrder({
+        ...initialOrder,
+        orderStatus: OrderStatus.CANCELLED,
+        cancelledBy: CancelledBy.ADMIN,
+        cancelReason: 'Hết hàng',
+      });
+      const { manager, userRepo, userUpdateQbs, productUpdateQbs } = createAdminUpdateManager({
+        initialOrder,
+        refetchedOrder,
+      });
+      dataSource.transaction = mockTransaction(manager);
+
+      const result = await service.updateStatusByAdmin(ORDER_ID, {
+        status: OrderStatus.CANCELLED,
+        cancelReason: 'Hết hàng',
+      });
+
+      expect(userRepo.createQueryBuilder).toHaveBeenCalledTimes(1);
+      expect(userUpdateQbs).toHaveLength(1);
+      const setPayload = userUpdateQbs[0].set.mock.calls[0] as [{ greenPoints: () => string }];
+      expect(setPayload[0].greenPoints()).toBe('"green_points" + :points');
+      expect(userUpdateQbs[0].where).toHaveBeenCalledWith('id = :userId', { userId: USER_ID });
+      expect(userUpdateQbs[0].setParameter).toHaveBeenCalledWith('points', 25);
+      expect(userUpdateQbs[0].execute.mock.invocationCallOrder[0]).toBeLessThan(
+        productUpdateQbs[0].execute.mock.invocationCallOrder[0],
+      );
+      expect(result.orderStatus).toBe(OrderStatus.CANCELLED);
     });
   });
 

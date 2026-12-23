@@ -34,7 +34,9 @@ export async function bootstrap(): Promise<void> {
   // Cấu hình Swagger UI
   const documentConfig = new DocumentBuilder()
     .setTitle('Plant Shop API')
-    .setDescription('Plant Shop API documentation')
+    .setDescription(
+      'RESTful API cho nền tảng thương mại điện tử cây cảnh PlantShop (Auth JWT/Google OAuth/Email Verification, Categories, Products & Plant Match/Accessory Recommendations, Uploads, Orders COD/VNPay & Green Points, Reviews, Wishlists & Back-in-Stock Notifications).',
+    )
     .setVersion('1.0.0')
     .addBearerAuth()
     .build();

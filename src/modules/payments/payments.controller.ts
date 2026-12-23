@@ -4,6 +4,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { BypassEnvelope } from '../../common/decorators/bypass-envelope.decorator';
@@ -29,6 +30,27 @@ export class PaymentsController {
   @ApiOperation({
     summary: 'VNPay Return URL (chỉ verify chữ ký và đọc trạng thái đơn, không sửa DB)',
   })
+  @ApiQuery({ name: 'vnp_TxnRef', required: false, description: 'Mã giao dịch đơn hàng VNPay' })
+  @ApiQuery({
+    name: 'vnp_Amount',
+    required: false,
+    description: 'Số tiền thanh toán nhân 100 (VND * 100)',
+  })
+  @ApiQuery({
+    name: 'vnp_ResponseCode',
+    required: false,
+    description: 'Mã phản hồi từ VNPay ("00" = thành công)',
+  })
+  @ApiQuery({
+    name: 'vnp_TransactionStatus',
+    required: false,
+    description: 'Trạng thái giao dịch từ VNPay ("00" = thành công)',
+  })
+  @ApiQuery({
+    name: 'vnp_SecureHash',
+    required: false,
+    description: 'Chữ ký HMAC-SHA512 của toàn bộ tham số vnp_*',
+  })
   @ApiOkResponse({ type: VnpayReturnResponseDto })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR (sai chữ ký HMAC-SHA512)' })
   @ApiNotFoundResponse({ description: 'NOT_FOUND (không tìm thấy đơn theo vnp_TxnRef)' })
@@ -41,6 +63,27 @@ export class PaymentsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'VNPay IPN Webhook (bypass envelope & filter, luôn trả HTTP 200 { RspCode, Message })',
+  })
+  @ApiQuery({ name: 'vnp_TxnRef', required: false, description: 'Mã giao dịch đơn hàng VNPay' })
+  @ApiQuery({
+    name: 'vnp_Amount',
+    required: false,
+    description: 'Số tiền thanh toán nhân 100 (VND * 100)',
+  })
+  @ApiQuery({
+    name: 'vnp_ResponseCode',
+    required: false,
+    description: 'Mã phản hồi từ VNPay ("00" = thành công)',
+  })
+  @ApiQuery({
+    name: 'vnp_TransactionStatus',
+    required: false,
+    description: 'Trạng thái giao dịch từ VNPay ("00" = thành công)',
+  })
+  @ApiQuery({
+    name: 'vnp_SecureHash',
+    required: false,
+    description: 'Chữ ký HMAC-SHA512 của toàn bộ tham số vnp_*',
   })
   @ApiOkResponse({ type: VnpayIpnResponseDto })
   vnpayIpn(@Query() query: VnpayRawQuery): Promise<VnpayIpnResponseDto> {
