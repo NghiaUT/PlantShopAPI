@@ -43,11 +43,11 @@ export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Tạo đơn hàng mới (hỗ trợ COD và VNPAY)' })
+  @ApiOperation({ summary: 'Tạo đơn hàng mới (hỗ trợ COD, VNPAY và đổi điểm Green Points)' })
   @ApiCreatedResponse({ type: CreateOrderResponseDto })
   @ApiBadRequestResponse({
     description:
-      'Dữ liệu không hợp lệ (VALIDATION_ERROR), trùng sản phẩm (DUPLICATE_ORDER_ITEM) hoặc sản phẩm không khả dụng (PRODUCT_NOT_AVAILABLE)',
+      'Dữ liệu không hợp lệ (VALIDATION_ERROR), trùng sản phẩm (DUPLICATE_ORDER_ITEM), sản phẩm không khả dụng (PRODUCT_NOT_AVAILABLE), vượt giới hạn đổi điểm (POINTS_EXCEED_LIMIT) hoặc không đủ điểm (POINTS_NOT_ENOUGH)',
   })
   @ApiConflictResponse({
     description:

@@ -41,12 +41,11 @@ import { RegisterDto } from './dto/register.dto';
 import { VerifyEmailQueryDto } from './dto/verify-email-query.dto';
 
 /**
- * Controller xác thực (`T-106`: `register`, `login`).
+ * Controller xác thực (`register`, `login`, `refresh`, `logout`, `google`, `verify-email`).
  *
  * Lưu ý (`NFR-002`, `ADR-003`):
  * - Gắn `@UseGuards(ThrottlerGuard)` CỤC BỘ trên `register` và `login` (10 req/phút/IP),
  *   không bật global rate limit để tránh ảnh hưởng test concurrency.
- * - `google` (`T-302`) & `verify-email` (`T-303`) ở Phase 3.
  */
 @ApiTags('Auth')
 @Controller('auth')
@@ -58,6 +57,7 @@ export class AuthController {
   @Post('register')
   @ApiOperation({ summary: 'Đăng ký tài khoản mới bằng Email & Mật khẩu' })
   @ApiCreatedResponse({ type: RegisterResponseDto })
+  @ApiBadRequestResponse({ description: 'Dữ liệu đầu vào không hợp lệ (VALIDATION_ERROR)' })
   @ApiConflictResponse({ description: 'Email đã tồn tại (EMAIL_ALREADY_EXISTS)' })
   @ApiTooManyRequestsResponse({ description: 'Vượt quá 10 request/phút/IP (TOO_MANY_REQUESTS)' })
   register(@Body() dto: RegisterDto): Promise<RegisterResponseDto> {
@@ -70,6 +70,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đăng nhập bằng Email & Mật khẩu' })
   @ApiOkResponse({ type: LoginResponseDto })
+  @ApiBadRequestResponse({ description: 'Dữ liệu đầu vào không hợp lệ (VALIDATION_ERROR)' })
   @ApiUnauthorizedResponse({ description: 'Sai thông tin đăng nhập (INVALID_CREDENTIALS)' })
   @ApiTooManyRequestsResponse({ description: 'Vượt quá 10 request/phút/IP (TOO_MANY_REQUESTS)' })
   login(@Body() dto: LoginDto): Promise<LoginResponseDto> {
@@ -81,6 +82,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Làm mới cặp token bằng Refresh Token (Atomic Rotation)' })
   @ApiOkResponse({ type: RefreshResponseDto })
+  @ApiBadRequestResponse({ description: 'Dữ liệu đầu vào không hợp lệ (VALIDATION_ERROR)' })
   @ApiUnauthorizedResponse({
     description:
       'Token không hợp lệ hoặc phát hiện reuse (INVALID_REFRESH_TOKEN / TOKEN_REUSE_DETECTED)',
@@ -94,6 +96,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đăng xuất và xóa cứng Refresh Token (Idempotent)' })
   @ApiOkResponse({ type: LogoutResponseDto })
+  @ApiBadRequestResponse({ description: 'Dữ liệu đầu vào không hợp lệ (VALIDATION_ERROR)' })
   logout(@Body() dto: RefreshTokenDto): Promise<LogoutResponseDto> {
     return this.authService.logout(dto);
   }
