@@ -676,6 +676,7 @@ export class ProductsService {
       .createQueryBuilder('product')
       .innerJoin('product.category', 'category')
       .select(PUBLIC_PRODUCT_LIST_SELECT)
+      .addSelect(['product.isActive', 'product.wateringIntervalDays', 'product.toxicityNote'])
       .where('product.isActive = :isActive', { isActive: true })
       .andWhere('category.isActive = :categoryActive', { categoryActive: true })
       .andWhere('product.productType = :productType', {
