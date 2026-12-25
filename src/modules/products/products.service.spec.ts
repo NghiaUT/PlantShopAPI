@@ -1340,6 +1340,7 @@ interface PublicProductQueryBuilderMock {
   getOne: jest.Mock;
   getMany: jest.Mock;
   select: jest.Mock;
+  addSelect: jest.Mock;
 }
 
 function createPublicProductQueryBuilderMock(
@@ -1360,6 +1361,7 @@ function createPublicProductQueryBuilderMock(
     take: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     select: jest.fn().mockReturnThis(),
+    addSelect: jest.fn().mockReturnThis(),
     getManyAndCount: jest.fn().mockResolvedValue(overrides.getManyAndCountResult ?? [[], 0]),
     getOne: jest.fn().mockResolvedValue(overrides.getOneResult ?? null),
     getMany: jest.fn().mockResolvedValue(overrides.getManyResult ?? []),
