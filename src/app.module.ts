@@ -6,8 +6,11 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor';
+import { AgentAuditInterceptor } from './common/interceptors/agent-audit.interceptor';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
-import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { DualAuthGuard } from './common/guards/dual-auth.guard';
+import { AgentScopeGuard } from './common/guards/agent-scope.guard';
+import { AgentRateLimitGuard } from './common/guards/agent-rate-limit.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildTypeOrmOptions } from './config/typeorm.config';
@@ -21,6 +24,8 @@ import { ReviewsModule } from './modules/reviews/reviews.module';
 import { WishlistsModule } from './modules/wishlists/wishlists.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { AgentAuditModule } from './modules/agent-audit/agent-audit.module';
+import { AgentTokensModule } from './modules/agent-tokens/agent-tokens.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 
 /**
@@ -51,6 +56,8 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     WishlistsModule,
     NotificationsModule,
     PaymentsModule,
+    AgentAuditModule,
+    AgentTokensModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -62,7 +69,15 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: JwtAuthGuard,
+      useClass: DualAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AgentRateLimitGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AgentScopeGuard,
     },
     {
       provide: APP_GUARD,
@@ -71,6 +86,10 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     {
       provide: APP_INTERCEPTOR,
       useClass: TransformResponseInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: AgentAuditInterceptor,
     },
     {
       provide: APP_FILTER,

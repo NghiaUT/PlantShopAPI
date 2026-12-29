@@ -15,9 +15,9 @@ import { UserRole } from '../enums/database.enums';
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
-    private readonly reflector: Reflector,
-    private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
+    protected readonly reflector: Reflector,
+    protected readonly jwtService: JwtService,
+    protected readonly configService: ConfigService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -38,6 +38,10 @@ export class JwtAuthGuard implements CanActivate {
         message: 'Access token không hợp lệ hoặc đã hết hạn',
       });
 
+    return this.verifyJwtToken(request, token);
+  }
+
+  protected async verifyJwtToken(request: AuthenticatedRequest, token: string): Promise<boolean> {
     let payload: JwtUserPayload;
     const secret = this.configService.getOrThrow<string>('JWT_ACCESS_SECRET');
     try {
@@ -66,7 +70,7 @@ export class JwtAuthGuard implements CanActivate {
     return true;
   }
 
-  private extractBearerToken(authHeader?: string): string | null {
+  protected extractBearerToken(authHeader?: string): string | null {
     if (!authHeader) return null;
     const parts = authHeader.trim().split(' ');
     if (parts.length !== 2 || parts[0] !== 'Bearer' || !parts[1]) {

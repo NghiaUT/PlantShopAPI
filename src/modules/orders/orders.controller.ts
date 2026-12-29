@@ -12,9 +12,10 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AgentScope } from '../../common/decorators/agent-scope.decorator';
 import { CurrentUser, type JwtUserPayload } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
-import { UserRole } from '../../common/enums/database.enums';
+import { AgentScope as AgentScopeEnum, UserRole } from '../../common/enums/database.enums';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { CancelOrderDto } from './dto/cancel-order.dto';
@@ -42,6 +43,7 @@ import { OrdersService } from './orders.service';
 export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
+  @AgentScope(AgentScopeEnum.ORDER)
   @Post()
   @ApiOperation({ summary: 'Tạo đơn hàng mới (hỗ trợ COD, VNPAY và đổi điểm Green Points)' })
   @ApiCreatedResponse({ type: CreateOrderResponseDto })
@@ -65,6 +67,7 @@ export class OrdersController {
       : this.ordersService.createCustomerOrder(currentUser.sub, dto);
   }
 
+  @AgentScope(AgentScopeEnum.READ)
   @Get()
   @ApiOperation({ summary: 'Xem lịch sử đơn hàng cá nhân (phân trang)' })
   @ApiOkResponse({ type: OrderListItemResponseDto, isArray: true })
@@ -78,6 +81,7 @@ export class OrdersController {
     return this.ordersService.findAllByCustomer(currentUser.sub, query);
   }
 
+  @AgentScope(AgentScopeEnum.READ)
   @Get(':id')
   @ApiOperation({ summary: 'Xem chi tiết đơn hàng cá nhân' })
   @ApiParam({ name: 'id', format: 'uuid', description: 'UUID đơn hàng' })
@@ -95,6 +99,7 @@ export class OrdersController {
     return this.ordersService.findOneByCustomer(currentUser.sub, id);
   }
 
+  @AgentScope(AgentScopeEnum.ORDER)
   @Patch(':id/cancel')
   @ApiOperation({ summary: 'Khách hàng hủy đơn chưa xác nhận (PENDING & UNPAID)' })
   @ApiParam({ name: 'id', format: 'uuid', description: 'UUID đơn hàng' })

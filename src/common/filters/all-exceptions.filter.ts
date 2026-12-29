@@ -5,8 +5,13 @@ import {
   HttpException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import {
+  type AgentAuditRequestLike,
+  AgentAuditService,
+} from '../../modules/agent-audit/agent-audit.service';
 import { AppException } from '../exceptions/app.exception';
 import { ERROR_CODES, type ErrorCode } from '../constants/error-codes';
 import { isVnpayIpnPath } from '../decorators/bypass-envelope.decorator';
@@ -64,6 +69,8 @@ const HTTP_STATUS_MAP: Record<number, HttpStatusMapping> = {
 @Injectable()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
+
+  constructor(@Optional() private readonly agentAuditService?: AgentAuditService) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
@@ -126,7 +133,55 @@ export class AllExceptionsFilter implements ExceptionFilter {
       errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
     }
 
-    res.status(statusCode).json({ statusCode, errorCode, message, details });
+    const responseBody: ApiErrorResponse = { statusCode, errorCode, message, details };
+
+    if (this.agentAuditService) {
+      const auditRequest = req as unknown as AgentAuditRequestLike;
+      let shouldAudit = false;
+
+      try {
+        shouldAudit = this.agentAuditService.shouldAuditException(
+          auditRequest,
+          statusCode,
+          exception,
+        );
+      } catch (auditError: unknown) {
+        this.logger.error(
+          'Lỗi kiểm tra điều kiện ghi audit cho Agent PAT trong AllExceptionsFilter',
+          auditError instanceof Error ? auditError.stack : String(auditError),
+        );
+      }
+
+      if (shouldAudit) {
+        try {
+          void Promise.resolve(
+            this.agentAuditService.recordExceptionFromRequest(auditRequest, {
+              statusCode,
+              errorCode,
+              message,
+              exception,
+            }),
+          )
+            .catch((auditError: unknown) => {
+              this.logger.error(
+                'Lỗi ghi audit cho Agent PAT trong AllExceptionsFilter',
+                auditError instanceof Error ? auditError.stack : String(auditError),
+              );
+            })
+            .then(() => {
+              res.status(statusCode).json(responseBody);
+            });
+          return;
+        } catch (auditError: unknown) {
+          this.logger.error(
+            'Lỗi đồng bộ khi ghi audit cho Agent PAT trong AllExceptionsFilter',
+            auditError instanceof Error ? auditError.stack : String(auditError),
+          );
+        }
+      }
+    }
+
+    res.status(statusCode).json(responseBody);
   }
 
   private extractHttpExceptionMessage(exception: HttpException): string | undefined {
