@@ -367,5 +367,54 @@ describe('Common Foundation', () => {
       });
       expect(errorSpy).toHaveBeenCalledTimes(2);
     });
+
+    it('correlates requestId in error logs and records errorCode in res.locals when present', () => {
+      const locals: { requestId?: string; errorCode?: string } = { requestId: 'req-corr-001' };
+      const statusFn = jest.fn();
+      const jsonFn = jest.fn();
+      const response = {
+        statusCode: 200,
+        locals,
+        status: (code: number) => {
+          statusFn(code);
+          return { json: jsonFn };
+        },
+      };
+      const host = {
+        switchToHttp: () => ({
+          getRequest: () => ({ path: '/api/v1/orders' }),
+          getResponse: () => response,
+        }),
+      } as unknown as ArgumentsHost;
+
+      filter.catch(new Error('unexpected db failure'), host);
+      expect(locals.errorCode).toBe(ERROR_CODES.INTERNAL_SERVER_ERROR);
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[req-corr-001] unexpected db failure',
+        expect.any(String),
+      );
+
+      const ipnLocals: { requestId?: string; errorCode?: string } = { requestId: 'req-ipn-001' };
+      const ipnHost = {
+        switchToHttp: () => ({
+          getRequest: () => ({ path: '/api/v1/payments/vnpay-ipn' }),
+          getResponse: () => ({
+            statusCode: 200,
+            locals: ipnLocals,
+            status: (code: number) => {
+              statusFn(code);
+              return { json: jsonFn };
+            },
+          }),
+        }),
+      } as unknown as ArgumentsHost;
+
+      filter.catch(new Error('ipn boom'), ipnHost);
+      expect(ipnLocals.errorCode).toBe(ERROR_CODES.INTERNAL_SERVER_ERROR);
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[req-ipn-001] Lỗi thanh toán VNPay IPN',
+        expect.any(String),
+      );
+    });
   });
 });
