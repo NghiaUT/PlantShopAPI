@@ -24,6 +24,7 @@ import { AgentTokensController } from '../../modules/agent-tokens/agent-tokens.c
 import { AgentTokensService } from '../../modules/agent-tokens/agent-tokens.service';
 import { AgentToken } from '../../modules/agent-tokens/entities/agent-token.entity';
 import { AuthController } from '../../modules/auth/auth.controller';
+import { CarePlansController } from '../../modules/care-plans/care-plans.controller';
 import { AdminCategoriesController } from '../../modules/categories/admin-categories.controller';
 import { CategoriesController } from '../../modules/categories/categories.controller';
 import { HealthController } from '../../modules/health/health.controller';
@@ -36,6 +37,7 @@ import { ProductsController } from '../../modules/products/products.controller';
 import { AdminReviewsController } from '../../modules/reviews/admin-reviews.controller';
 import { ProductReviewsController } from '../../modules/reviews/product-reviews.controller';
 import { ReviewsController } from '../../modules/reviews/reviews.controller';
+import { ShoppingPlansController } from '../../modules/shopping-plans/shopping-plans.controller';
 import { UploadsController } from '../../modules/uploads/uploads.controller';
 import { User } from '../../modules/users/entities/user.entity';
 import { UsersController } from '../../modules/users/users.controller';
@@ -1066,10 +1068,27 @@ describe('AgentAuditInterceptor, Filter Guard-Error Coordination & V1 @AgentScop
       'GET /orders/:id': AgentScope.READ,
       'GET /wishlists': AgentScope.READ,
       'GET /notifications': AgentScope.READ,
+      // 3 Shopping Plans read endpoints (T-405)
+      'GET /shopping-plans': AgentScope.READ,
+      'GET /shopping-plans/:id': AgentScope.READ,
+      'GET /shopping-plans/:id/checkout-preview': AgentScope.READ,
+      // 3 Care Plans read endpoints (T-410)
+      'GET /care-plans': AgentScope.READ,
+      'GET /care-plans/due': AgentScope.READ,
+      'GET /care-plans/:id': AgentScope.READ,
       // 3 V1 plan endpoints
       'POST /wishlists/:productId': AgentScope.PLAN,
       'DELETE /wishlists/:productId': AgentScope.PLAN,
       'PATCH /notifications/:id/read': AgentScope.PLAN,
+      // 3 Shopping Plans plan endpoints (T-405)
+      'POST /shopping-plans': AgentScope.PLAN,
+      'PATCH /shopping-plans/:id': AgentScope.PLAN,
+      'PATCH /shopping-plans/:id/archive': AgentScope.PLAN,
+      // 4 Care Plans plan endpoints (T-410)
+      'POST /care-plans': AgentScope.PLAN,
+      'PATCH /care-plans/:id': AgentScope.PLAN,
+      'DELETE /care-plans/:id': AgentScope.PLAN,
+      'POST /care-plans/:id/logs': AgentScope.PLAN,
       // 2 V1 order endpoints
       'POST /orders': AgentScope.ORDER,
       'PATCH /orders/:id/cancel': AgentScope.ORDER,
@@ -1094,6 +1113,8 @@ describe('AgentAuditInterceptor, Filter Guard-Error Coordination & V1 @AgentScop
       PaymentsController,
       AgentAuditController,
       AgentTokensController,
+      ShoppingPlansController,
+      CarePlansController,
     ];
 
     it.each([
