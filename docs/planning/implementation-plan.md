@@ -3,20 +3,21 @@
 > **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
 > **Thiết kế kỹ thuật:** [architecture.md](../architecture/architecture.md) | [data-model.md](../architecture/data-model.md) | [api-specification.md](../architecture/api-specification.md) | [technical-decisions.md](../architecture/technical-decisions.md)
 > **Kế hoạch liên quan:** [task.md](./task.md) | [test-plan.md](./test-plan.md)
-> **Mục đích:** Định nghĩa lộ trình triển khai, thứ tự thực hiện theo từng giai đoạn (`P1`–`P3`) và tiêu chí nghiệm thu tại mỗi mốc bàn giao (`M1`–`M3`).
+> **Mục đích:** Định nghĩa lộ trình triển khai, thứ tự thực hiện theo từng giai đoạn (`P1`–`P4`) và tiêu chí nghiệm thu tại mỗi mốc bàn giao (`M1`–`M4`).
 
 ---
 
-## 1. Timeline & Mốc bàn giao (04/12/2026 – 31/12/2026)
+## 1. Timeline & Mốc bàn giao (V1: 04/12/2026 – 31/12/2026; Phase 4: Theo thứ tự chặng, chưa ấn định ngày)
 
-| Tuần       | Thời gian     | Phạm vi thực hiện chính                                                                                                                                                                | Mốc bàn giao                                                  |
-| :--------- | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------ |
-| **Tuần 1** | 04/12 – 10/12 | Setup NestJS, Docker Compose, Migration P1 (7 bảng), Swagger `/docs`, `/health`, Auth (`US-01`, `US-02` + rate limit + cron dọn token), Categories (`US-19`), Uploads (`US-15`).       | Khung hạ tầng + Auth + Catalog cơ bản                         |
-| **Tuần 2** | 11/12 – 17/12 | Products CRUD/Restock (`US-16`), Tìm kiếm/lọc (`US-03`, `US-04`), Gợi ý (`US-10`, `US-12`), Orders COD (`US-05`, `US-06`, `US-17`), Seed Data, Unit Test >= 70% + Integration Test P1. | **M1 (17/12): Hoàn thành 100% Phase 1 (Core MVP)**            |
-| **Tuần 3** | 18/12 – 24/12 | Migration P2 (3 bảng), Review (`US-13`, `US-18`) → Wishlist & Notification (`US-11`) → VNPay Sandbox + IPN + Cron + CLI `vnpay:mock-ipn` (`US-07`) + Integration Test IPN.             | **M2 (24/12): Hoàn thành Phase 2 (Trải nghiệm & Thanh toán)** |
-| **Tuần 4** | 25/12 – 31/12 | Green Points (`US-14`) → Google OAuth (`US-08`) → Email Verification + Mailpit (`US-09`), regression test, rà coverage >= 70%, `README.md`, fresh Docker build.                        | **M3 (31/12): Hoàn thành Phase 3 & Đóng gói bàn giao**        |
+| Giai đoạn / Tuần | Thời gian     | Phạm vi thực hiện chính                                                                                                                                                                | Mốc bàn giao                                                  |
+| :--------------- | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------ |
+| **Tuần 1**       | 04/12 – 10/12 | Setup NestJS, Docker Compose, Migration P1 (7 bảng), Swagger `/docs`, `/health`, Auth (`US-01`, `US-02` + rate limit + cron dọn token), Categories (`US-19`), Uploads (`US-15`).       | Khung hạ tầng + Auth + Catalog cơ bản                         |
+| **Tuần 2**       | 11/12 – 17/12 | Products CRUD/Restock (`US-16`), Tìm kiếm/lọc (`US-03`, `US-04`), Gợi ý (`US-10`, `US-12`), Orders COD (`US-05`, `US-06`, `US-17`), Seed Data, Unit Test >= 70% + Integration Test P1. | **M1 (17/12): Hoàn thành 100% Phase 1 (Core MVP)**            |
+| **Tuần 3**       | 18/12 – 24/12 | Migration P2 (3 bảng), Review (`US-13`, `US-18`) → Wishlist & Notification (`US-11`) → VNPay Sandbox + IPN + Cron + CLI `vnpay:mock-ipn` (`US-07`) + Integration Test IPN.             | **M2 (24/12): Hoàn thành Phase 2 (Trải nghiệm & Thanh toán)** |
+| **Tuần 4**       | 25/12 – 31/12 | Green Points (`US-14`) → Google OAuth (`US-08`) → Email Verification + Mailpit (`US-09`), regression test, rà coverage >= 70%, `README.md`, fresh Docker build.                        | **M3 (31/12): Hoàn thành Phase 3 & Đóng gói bàn giao V1**     |
+| **Phase 4**      | *Chưa ấn định ngày* | Chặng 4.1 (Frontend git, Agent PAT, Default-Deny, Rate Limit, Audit) → 4.2 (Shopping Plan & `shoppingPlanId`) → 4.3 (`mcp-server/` Catalog/Plan/Order Tracking) → 4.4 (Care Plan `GMT+7`) → 4.5 (Agent COD Order & `AGENT_ORDER_PLACED`) → 4.6 (Frontend P4, `GET /llms.txt`, Docker Compose, E2E/MCP Integration & Docs). | **M4: Hoàn thành Phase 4 (Agent-Native Web & Standalone MCP)** |
 
-> **Quy tắc ưu tiên khi thiếu thời gian:** Ưu tiên tuyệt đối hoàn thiện **100% Phase 1 + Review (`US-13`, `US-18`)** kèm đầy đủ Swagger, Unit Test >= 70% và Docker Compose; phần **VNPay (`US-07`)**, Wishlist (`US-11`) và Phase 3 được xếp làm phần mở rộng / điểm cộng.
+> **Quy tắc ưu tiên khi thiếu thời gian:** Với V1, ưu tiên tuyệt đối hoàn thiện **100% Phase 1 + Review (`US-13`, `US-18`)** kèm đầy đủ Swagger, Unit Test >= 70% và Docker Compose. Với **Phase 4**, ưu tiên hoàn thiện theo thứ tự: **Token + Shopping Plan + `mcp-server/` (bắt buộc) → Care Plan → Agent đặt đơn COD trực tiếp** (xếp gần cuối vì rủi ro cao nhất và là tính năng opt-in).
 
 ---
 
@@ -42,9 +43,17 @@ flowchart TD
     S33["Stage 3.3: Email Verification & Mailpit (US-09)"]
     S34["Stage 3.4: M3 Gate (Regression, README, Fresh Docker)"]
 
+    S41["Stage 4.1: Frontend Git, Migrations P4, Agent PAT, Default-Deny & Audit"]
+    S42["Stage 4.2: Shopping Plans, Checkout Preview & Order shoppingPlanId"]
+    S43["Stage 4.3: Standalone mcp-server/ (Catalog, Plan & Tracking)"]
+    S44["Stage 4.4: Care Plan (Pull-based GMT+7) & MCP Care Tools"]
+    S45["Stage 4.5: Agent Direct COD Order, Cancel & AGENT_ORDER_PLACED"]
+    S46["Stage 4.6: Frontend P4, /llms.txt, Docker Compose, E2E/MCP & M4 Gate"]
+
     S11 --> S12 --> S13 --> S14 --> S15 --> S16 --> S17
     S17 --> S21 --> S22 --> S23 --> S24
     S24 --> S31 --> S32 --> S33 --> S34
+    S34 --> S41 --> S42 --> S43 --> S44 --> S45 --> S46
 ```
 
 ---
@@ -117,12 +126,47 @@ flowchart TD
 
 ---
 
-## 4. Ranh giới Out-of-Scope V1 (Guardrails cho mọi phiên làm việc)
+### 3.4. Phase 4 — Agent-Native Web & Standalone MCP Server (Mốc M4 — 6 chặng tuần tự, chưa ấn định ngày)
+
+1. **Stage 4.1 — Nền tảng Git Frontend, Migrations P4, Agent PAT, Default-Deny, Rate Limit & Audit (`T-401`..`T-404`):**
+   - Đưa `frontend/` vào git (`T-401`), cập nhật `.env.example` & `env.validation.ts` cho biến Phase 4 (`FRONTEND_BASE_URL`, `MCP_PUBLIC_URL`, `AGENT_*`).
+   - Tạo và chạy 2 migrations theo đúng thứ tự: `AddAgentOrderPlacedNotificationEnum` (`transaction = false`) → `AddPhase4AgentNativeTables` (6 bảng P4 + `orders.created_by_agent_token_id` + indexes).
+   - Implement `AgentTokensModule` (JWT-only, `CUSTOMER`-only, SHA-256, max 5 active, hạn `7`/`30`/`90` ngày, bất biến, check `isEmailVerified` + địa chỉ cố định + hạn mức khi bật `order`), `DualAuthGuard`, `AgentScopeGuard` (mặc định chặn route không có `@AgentScope`), `AgentRateLimitGuard` (`60 req/phút/token`).
+   - Implement `AgentAuditModule` + `AgentAuditInterceptor` (fail-safe, chỉ ghi `POST`/`PATCH`/`DELETE` và lỗi `401`/`403`/`429`, đọc `X-MCP-Tool`), gắn `@AgentScope(...)` cho toàn bộ endpoint V1 hợp lệ.
+2. **Stage 4.2 — Shopping Plans, Xem trước báo giá & Liên kết `shoppingPlanId` (`T-405`..`T-406`):**
+   - Implement `ShoppingPlansModule` (`POST/GET/PATCH /shopping-plans`, `PATCH .../archive`, `GET .../checkout-preview` tái sử dụng `OrderPricingService` không khóa kho, trả `handoffUrl`).
+   - Mở rộng `POST /api/v1/orders` hỗ trợ trường tùy chọn `shoppingPlanId` (chuyển `DRAFT -> CONVERTED` nguyên tử trong cùng transaction cho luồng Web JWT, user được sửa giỏ hàng tự do).
+3. **Stage 4.3 — Standalone `mcp-server/` (Catalog, Kế hoạch & Theo dõi đơn) (`T-407`..`T-409`):**
+   - Khởi tạo `mcp-server/` độc lập (`package.json`, `tsconfig.json`, ESLint, Jest, `Dockerfile`, job CI riêng trong `.github/workflows/ci.yml`), pipeline `openapi-typescript` sinh types từ `/docs-json`, Streamable HTTP `/mcp`, `GET /health`, Guest IP rate limit (`30 req/phút/IP`), REST client chuyển tiếp `Authorization` + `X-MCP-Tool` và LLM Error Mapper.
+   - Implement nhóm MCP Tools cho Catalog (Guest), Profile/Orders/Wishlist/Notifications và Shopping Plans + Resources (`categories`, `me/summary`, `plans/{planId}`) + Prompts (`plan-green-space`, `track-orders-and-restock`) + Unit Tests `mcp-server/` (`>= 70%`).
+4. **Stage 4.4 — Care Plan Pull-based (`GMT+7`) & MCP Care Tools (`T-410`..`T-411`):**
+   - Tách pure service thứ 4 `CareScheduleService` (tính `nextWateringDate`, `isDue`, `overdueDays` từ `last_watered_at` theo ngày lịch `Asia/Ho_Chi_Minh`) + implement `CarePlansModule` (`POST/GET/PATCH/DELETE /care-plans`, `GET /care-plans/due`, `POST /care-plans/:id/logs`).
+   - Bổ sung 5 MCP Care Tools (`list_care_plans`, `get_due_care_tasks`, `create_care_plan`, `update_care_plan`, `log_care_action`), Resource `plantshop://care/due` và Prompt `daily-plant-care-briefing` trong `mcp-server/`, regen OpenAPI types + Unit Tests.
+5. **Stage 4.5 — Agent Đặt & Hủy đơn COD trực tiếp + Thông báo `AGENT_ORDER_PLACED` (`T-412`..`T-413`):**
+   - Mở rộng `OrdersModule` cho PAT scope `order`: khóa `agent_tokens -> users -> shopping_plans -> products`, chỉ COD từ `DRAFT` plan (items từ plan, địa chỉ từ token), kiểm tra `subtotal <= maxOrderSubtotal`, đếm số đơn/ngày `GMT+7`, check `allowUsePoints`, hủy chỉ đơn do chính token đó tạo; phát sự kiện `order.placed_by_agent` (post-commit, fail-safe) tạo thông báo `AGENT_ORDER_PLACED`.
+   - Bổ sung 2 MCP Direct Order Tools (`place_cod_order_from_plan`, `cancel_agent_order`), regen OpenAPI types + Unit Tests.
+6. **Stage 4.6 — Giao diện Frontend Phase 4, `GET /llms.txt`, Docker Compose, E2E/MCP & Nghiệm thu M4 (`T-414`..`T-417`):**
+   - Implement `GET /llms.txt` trên `plantshop-api`, thêm service `mcp-server` vào `docker-compose.yml`, rà soát Swagger `/docs` & regen OpenAPI types cuối.
+   - Implement các trang Phase 4 trên `frontend/`: Agent Hub (`/agent-hub`), Shopping Plans & Handoff (`/plans`, `/agent/checkout/:planId` nạp vào `CartContext` chuyển sang `CheckoutPage`), Care Plans (`/care-plans` đầy đủ CRUD + check-in) và hiển thị thông báo `AGENT_ORDER_PLACED`.
+   - Viết E2E Tests `IT-05`..`IT-07` trên PostgreSQL thật + Integration Test `IT-08` (`@modelcontextprotocol/sdk` Client → `mcp-server` → `plantshop-api`).
+   - Cập nhật `README.md` (ghi rõ hướng dẫn kết nối MCP & hạn chế PAT với OAuth connectors), xác nhận coverage `>= 70%` ở cả 2 service và fresh `docker compose down -v && docker compose up --build` (4 services healthy).
+
+---
+
+## 4. Ranh giới Out-of-Scope V1 & Phase 4 (Guardrails cho mọi phiên làm việc)
 
 Tuyệt đối **không** thiết kế hoặc code thêm các tính năng sau:
 
-- Chat trực tiếp trong hệ thống; Admin dashboard / báo cáo thống kê.
-- Khách tự hủy đơn sau khi Admin xác nhận; đổi/trả hàng sau `DELIVERED`.
-- Hoàn tiền tự động qua API VNPay; lấy lại `paymentUrl` / thanh toán lại đơn VNPay.
-- Danh mục đa cấp; sửa/xóa review của khách; job dọn file ảnh mồ côi trên volume.
-- Quên mật khẩu / đổi mật khẩu; chỉnh sửa thông tin `PATCH /users/me`; endpoint mock IPN trong API.
+- **V1:**
+  - Chat trực tiếp trong hệ thống; Admin dashboard / báo cáo thống kê.
+  - Khách tự hủy đơn sau khi Admin xác nhận; đổi/trả hàng sau `DELIVERED`.
+  - Hoàn tiền tự động qua API VNPay; lấy lại `paymentUrl` / thanh toán lại đơn VNPay.
+  - Danh mục đa cấp; sửa/xóa review của khách; job dọn file ảnh mồ côi trên volume.
+  - Quên mật khẩu / đổi mật khẩu; chỉnh sửa thông tin `PATCH /users/me`; endpoint mock IPN trong API.
+- **Phase 4:**
+  - WebMCP (`navigator.modelContext`) và `/.well-known/mcp.json`.
+  - OAuth 2.1 / Dynamic Client Registration cho MCP (chỉ dùng Scoped PAT Bearer).
+  - Agent đặt trực tiếp đơn `VNPAY` (đơn VNPay luôn phải qua web).
+  - Khung chat AI / LLM nhúng trên web; bộ MCP Tools cho `ADMIN`.
+  - Cron tự nhắc chăm sóc cây, tự tạo Care Plan khi `DELIVERED` hoặc email nhắc tưới.
+  - API sửa Agent Token (`PATCH /agent-tokens/:id`), ghi audit cho lệnh `GET` thành công, endpoint `POST /shopping-plans/:id/convert-order` và trang checkout riêng.

@@ -2,7 +2,7 @@
 
 > **Source of Truth:** [PRD.md](../PRD.md)
 > **Tài liệu liên quan:** [functional-requirements.md](./functional-requirements.md) | [non-functional-requirements.md](./non-functional-requirements.md)
-> **Mục đích:** Tập trung toàn bộ quy tắc nghiệp vụ bất biến (`BR-001`..`BR-028`), công thức tài chính, ma trận thuộc tính sản phẩm, thuật toán gợi ý, state machine đơn hàng/thanh toán và bảng mã lỗi để đảm bảo logic nghiệp vụ nhất quán tuyệt đối xuyên suốt các phiên phát triển.
+> **Mục đích:** Tập trung toàn bộ quy tắc nghiệp vụ bất biến (`BR-001`..`BR-036`), công thức tài chính, ma trận thuộc tính sản phẩm, thuật toán gợi ý, state machine đơn hàng/thanh toán, quy tắc Agent-Native/Shopping Plan/Care Plan và bảng mã lỗi để đảm bảo logic nghiệp vụ nhất quán tuyệt đối xuyên suốt các phiên phát triển.
 
 ---
 
@@ -321,3 +321,77 @@
 | **Review** | `ORDER_ITEM_NOT_FOUND` | `404` | P2 | `orderItemId` không tồn tại hoặc không thuộc đơn của user |
 | **Review** | `ORDER_NOT_DELIVERED` | `409` | P2 | Đơn hàng chưa ở trạng thái `DELIVERED` |
 | **Review** | `REVIEW_ALREADY_EXISTS` | `409` | P2 | `orderItemId` đã có đánh giá |
+| **Agent** | `INVALID_AGENT_TOKEN` | `401` | P4 | Agent PAT không tồn tại, đã bị thu hồi hoặc đã hết hạn |
+| **Agent** | `AGENT_SCOPE_DENIED` | `403` | P4 | Route không gắn `@AgentScope` (mặc định chặn) hoặc PAT thiếu scope yêu cầu |
+| **Agent** | `AGENT_TOKEN_LIMIT_REACHED` | `409` | P4 | User đã có tối đa `5` Agent PAT đang hoạt động |
+| **Agent** | `EMAIL_NOT_VERIFIED_FOR_AGENT_ORDER` | `403` | P4 | Tạo PAT bật scope `order` khi `isEmailVerified = false` |
+| **Agent** | `AGENT_PAYMENT_METHOD_NOT_ALLOWED` | `403` | P4 | Agent đặt đơn trực tiếp với `paymentMethod !== 'COD'` |
+| **Agent** | `AGENT_POINTS_NOT_ALLOWED` | `403` | P4 | Agent gửi `usedPoints > 0` khi `token.allowUsePoints = false` |
+| **Agent** | `AGENT_ORDER_AMOUNT_EXCEEDED` | `403` | P4 | `subtotal` vượt quá `token.maxOrderSubtotal` |
+| **Agent** | `AGENT_DAILY_ORDER_LIMIT_EXCEEDED` | `429` | P4 | Token đã đạt `maxOrdersPerDay` trong ngày lịch `GMT+7` |
+| **Agent** | `AGENT_ORDER_CANCEL_FORBIDDEN` | `403` | P4 | Agent cố hủy đơn của cùng user nhưng không do chính token này tạo |
+| **Plan** | `DUPLICATE_PLAN_ITEM` | `400` | P4 | Trùng `productId` trong cùng một `shopping_plans` |
+| **Plan** | `SHOPPING_PLAN_NOT_DRAFT` | `409` | P4 | Sửa, lưu trữ (khi đã `CONVERTED`) hoặc tạo đơn từ plan không ở trạng thái `DRAFT` |
+| **Care** | `CARE_PLAN_PLANT_ONLY` | `400` | P4 | Tạo Care Plan từ sản phẩm có `productType !== 'PLANT'` |
+
+---
+
+## 9. Quy tắc Agent-Native, Shopping Plan & Care Plan (Phase 4)
+
+### `BR-029` — Vòng đời, Số lượng & Tính bất biến của Agent Token (PAT)
+- Chỉ tài khoản có `role === 'CUSTOMER'` được tạo và sử dụng Agent PAT (`ADMIN` → `403 FORBIDDEN`).
+- Mỗi user có tối đa **`5`** PAT đang hoạt động (`revoked_at IS NULL AND expires_at > NOW()`); tạo token thứ 6 → `409 AGENT_TOKEN_LIMIT_REACHED`.
+- Thời hạn token chọn từ tập cố định: **`7`**, **`30`**, hoặc **`90` ngày** tính từ lúc tạo (không hỗ trợ token không hết hạn).
+- **Bất biến:** Không có API sửa scope, hạn mức hay địa chỉ của token sau khi tạo; muốn thay đổi phải thu hồi (`DELETE /agent-tokens/:id`) và tạo token mới.
+- 3 scope hợp lệ: `read`, `plan`, `order` (bắt buộc chọn tối thiểu 1 scope, không trùng lặp). Raw token (`ps_pat_...`) chỉ trả **1 lần duy nhất** lúc tạo.
+
+### `BR-030` — Điều kiện kích hoạt Scope `order` & Trần hạn mức hệ thống
+- Khi PAT có chứa scope `order`, bắt buộc thỏa đồng thời:
+  1. `user.isEmailVerified === true` (chưa xác thực → `403 EMAIL_NOT_VERIFIED_FOR_AGENT_ORDER`).
+  2. Khai báo đủ thông tin địa chỉ nhận hàng cố định gắn với token: `shippingReceiverName` (2–100 ký tự), `shippingPhone` (regex VN `^(0|\+84)(3|5|7|8|9)\d{8}$`), `shippingAddress` (5–500 ký tự).
+  3. `maxOrdersPerDay`: mặc định `AGENT_DEFAULT_MAX_ORDERS_PER_DAY` (`3`), hợp lệ trong `[1 .. AGENT_HARD_MAX_ORDERS_PER_DAY]` (trần cứng mặc định `10`, cấu hình env).
+  4. `maxOrderSubtotal`: mặc định `AGENT_DEFAULT_MAX_ORDER_SUBTOTAL` (`2.000.000` VND), hợp lệ trong `[1.000 .. AGENT_HARD_MAX_ORDER_SUBTOTAL]` (trần cứng mặc định `5.000.000` VND, cấu hình env).
+  5. `allowUsePoints`: boolean, mặc định `false`.
+- Nếu PAT **không** chứa scope `order`: không được gửi `allowUsePoints = true`, `maxOrdersPerDay`, `maxOrderSubtotal` hoặc các trường `shipping*` (`400 VALIDATION_ERROR`).
+
+### `BR-031` — Nguyên tắc Mặc định chặn (Default-Deny) & Bảng phân bổ 3 Scopes
+- Mọi endpoint không gắn `@AgentScope(...)` đều từ chối Agent PAT với `403 AGENT_SCOPE_DENIED`.
+- **Ánh xạ chính xác 3 Scopes:**
+  - `read`: `GET /users/me`, `GET /orders`, `GET /orders/:id`, `GET /wishlists`, `GET /notifications`, `GET /shopping-plans`, `GET /shopping-plans/:id`, `GET /shopping-plans/:id/checkout-preview`, `GET /care-plans`, `GET /care-plans/due`, `GET /care-plans/:id`.
+  - `plan`: `POST /shopping-plans`, `PATCH /shopping-plans/:id`, `PATCH /shopping-plans/:id/archive`, `POST /wishlists/:productId`, `DELETE /wishlists/:productId`, `PATCH /notifications/:id/read`, `POST /care-plans`, `PATCH /care-plans/:id`, `DELETE /care-plans/:id`, `POST /care-plans/:id/logs`.
+  - `order`: `POST /orders` (chỉ COD từ `DRAFT` plan), `PATCH /orders/:id/cancel` (chỉ đơn do chính token đó tạo).
+- **Nhóm cấm PAT tuyệt đối (không gắn `@AgentScope`):** `/auth/*`, `/agent-tokens*`, `POST /reviews`, `/admin/*`, `/uploads/*`, `/payments/*`.
+
+### `BR-032` — Quy tắc Shopping Plan, Báo giá Handoff & Chuyển đổi `CONVERTED`
+- Enum `ShoppingPlanStatus`: `DRAFT`, `CONVERTED`, `ARCHIVED`.
+- `items`: `1–20` dòng, `quantity` `1–99`, không trùng `productId` (`400 DUPLICATE_PLAN_ITEM`), mọi `productId` lúc tạo/sửa phải là sản phẩm khả dụng (`400 PRODUCT_NOT_AVAILABLE`).
+- Chỉ plan `DRAFT` được sửa (`PATCH`) hoặc chuyển thành đơn hàng; thao tác trên plan khác `DRAFT` trả `409 SHOPPING_PLAN_NOT_DRAFT`.
+- `PATCH /shopping-plans/:id/archive`: `DRAFT -> ARCHIVED`; gọi lặp khi đã `ARCHIVED` trả `200` (idempotent); đang `CONVERTED` → `409 SHOPPING_PLAN_NOT_DRAFT`.
+- `GET /shopping-plans/:id/checkout-preview`: **không trừ kho**, đọc giá & tồn kho mới nhất, gọi `OrderPricingService` tính giá, gắn `availabilityStatus` (`OK` | `INSUFFICIENT_STOCK` | `NOT_AVAILABLE`) cho từng dòng và trả `handoffUrl = "${FRONTEND_BASE_URL}/agent/checkout/${id}"`.
+- Khi `POST /orders` mang `shoppingPlanId`: chuyển `DRAFT -> CONVERTED` và gán `converted_order_id = order.id` **trong cùng transaction đặt hàng** (`affected === 1`, sai → rollback & `409 SHOPPING_PLAN_NOT_DRAFT`). Với Web (JWT), khách được sửa giỏ hàng tự do trước khi đặt nên `items` đơn không bắt buộc khớp `shopping_plan_items`.
+
+### `BR-033` — Quy tắc Đặt & Hủy đơn COD trực tiếp qua Agent
+- **Phương thức thanh toán:** Chỉ chấp nhận `COD` (`VNPAY` → `403 AGENT_PAYMENT_METHOD_NOT_ALLOWED`).
+- **Nguồn dữ liệu đơn hàng:** Bắt buộc gửi `shoppingPlanId` đang `DRAFT`; cấm gửi `items`, `receiverName`, `phone`, `address` (`400 VALIDATION_ERROR`). Server nạp nguyên `items` từ `shopping_plan_items` và thông tin nhận hàng cố định từ `agent_tokens`.
+- **Kiểm tra hạn mức giá trị:** So sánh **`subtotal`** (tổng tiền hàng trước trừ điểm, chưa phí vận chuyển) với `token.maxOrderSubtotal`; nếu `subtotal > token.maxOrderSubtotal` → `403 AGENT_ORDER_AMOUNT_EXCEEDED`. Tiêu điểm không giúp agent vượt hạn mức giá trị hàng hóa.
+- **Kiểm tra hạn mức số đơn/ngày:** Đếm toàn bộ bản ghi `orders` có `created_by_agent_token_id = token.id` với `created_at` nằm trong ngày lịch `Asia/Ho_Chi_Minh` (`GMT+7`) hiện tại (bao gồm cả đơn đã hủy để ngăn lách hạn mức); nếu `count >= token.maxOrdersPerDay` → `429 AGENT_DAILY_ORDER_LIMIT_EXCEEDED`.
+- **Tiêu Green Points:** Nếu `usedPoints > 0` mà `token.allowUsePoints === false` → `403 AGENT_POINTS_NOT_ALLOWED`. Khi `allowUsePoints === true`, áp dụng đầy đủ `BR-004`..`BR-007`.
+- **Hủy đơn qua PAT:** Chỉ được hủy khi `order.created_by_agent_token_id === currentToken.id` và thỏa `BR-021`/`BR-022` (`PENDING & UNPAID`). Đơn thuộc user nhưng tạo từ Web hoặc từ token khác → `403 AGENT_ORDER_CANCEL_FORBIDDEN`; đơn thuộc user khác → `404 NOT_FOUND`.
+
+### `BR-034` — Sự kiện Thông báo Đơn đặt bởi Agent (`order.placed_by_agent`)
+- Chỉ phát từ `POST /api/v1/orders` **sau khi transaction đặt đơn bởi Agent PAT commit**.
+- Listener trong `NotificationsModule` (fail-safe, lỗi chỉ log `ERROR`) tạo thông báo `type = 'AGENT_ORDER_PLACED'` với `metadata = { orderId, tokenId, tokenName, totalAmount }`.
+
+### `BR-035` — Quy tắc Care Plan & Công thức Tính hạn tưới `GMT+7` (Pull-based)
+- **Nguồn tạo:** Truyền đúng **1 trong 2**: `orderItemId` (thuộc đơn `DELIVERED` của user) **HOẶC** `productId` (bất kỳ sản phẩm tồn tại trong `products`, kể cả `is_active = false`). Sản phẩm gốc bắt buộc có `productType === 'PLANT'` (khác → `400 CARE_PLAN_PLANT_ONLY`).
+- **Mỗi bản ghi = 1 cây/chậu:** Cho phép tạo nhiều Care Plan cho cùng `productId` hoặc cùng `orderItemId`. Copy snapshot lúc tạo (`wateringIntervalDays` 1–30, `careTips`, `lightNote`, `nickname`).
+- **Hành động & Hạn tưới:** Enum `CareActionType`: `WATER`, `FERTILIZE`, `PRUNE`, `MIST`, `NOTE`. **Chỉ `WATER` có hạn**; 4 loại còn lại chỉ lưu nhật ký `care_logs`.
+- **Công thức `CareScheduleService` (Pure Service):**
+  - Lưu `last_watered_at` (`timestamptz`, UTC). Không lưu cột `next_watering_at` cố định để khi user đổi `wateringIntervalDays` thì hạn tưới tự tính lại ngay.
+  - Quy đổi `last_watered_at` sang ngày lịch `lastWateredDate` theo `Asia/Ho_Chi_Minh` (`GMT+7`); nếu `last_watered_at` là `null` thì dùng ngày tạo `created_at` quy đổi `GMT+7` (hoặc coi là đến hạn ngay nếu chưa từng tưới — quy ước chuẩn: khi tạo mới mặc định `lastWateredAt = NOW()`, nếu user truyền `null` tường minh thì `isDue = true`, `overdueDays = 0`, `nextWateringDate = todayGmt7`).
+  - Khi `lastWateredAt != null`: `nextWateringDate = addDays(lastWateredDateGmt7, wateringIntervalDays)`.
+  - So với `todayGmt7`: `isDue = (nextWateringDate <= todayGmt7)`, `overdueDays = Math.max(0, diffCalendarDays(todayGmt7, nextWateringDate))`.
+  - Khi ghi `POST /care-plans/:id/logs` với `actionType = 'WATER'`: nếu `lastWateredAt === null || performedAt > lastWateredAt`, cập nhật `care_plans.last_watered_at = performedAt` trong cùng transaction.
+
+### `BR-036` — Cô lập sở hữu tài nguyên Phase 4
+- Theo `ADR-013`, mọi thao tác truy cập `agent_tokens/:id`, `shopping_plans/:id` (và sub-routes), `care_plans/:id` (và sub-routes) thuộc về user khác đều trả **`404 NOT_FOUND`**, không trả `403`.

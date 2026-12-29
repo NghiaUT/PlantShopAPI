@@ -2,7 +2,7 @@
 
 > **Source of Truth:** [PRD.md](../PRD.md)
 > **Tài liệu liên quan:** [functional-requirements.md](./functional-requirements.md) | [business-rules.md](./business-rules.md)
-> **Mục đích:** Đặc tả toàn bộ yêu cầu phi chức năng (`NFR-001`..`NFR-015`) về bảo mật, concurrency, tính toàn vẹn dữ liệu, hiệu năng tìm kiếm, độ tin cậy, kiểm thử và vận hành để mọi phiên làm việc tuân thủ đúng chuẩn kỹ thuật đã chốt trong PRD.
+> **Mục đích:** Đặc tả toàn bộ yêu cầu phi chức năng (`NFR-001`..`NFR-021`) về bảo mật, concurrency, tính toàn vẹn dữ liệu, hiệu năng tìm kiếm, độ tin cậy, kiểm thử và vận hành (bao gồm Phase 4 Agent-Native & Standalone MCP Server) để mọi phiên làm việc tuân thủ đúng chuẩn kỹ thuật đã chốt trong PRD.
 
 ---
 
@@ -15,7 +15,7 @@
   - Cấu hình CORS theo biến môi trường `CORS_ORIGINS` (mặc định `*` trên môi trường local).
   - Global Exception Filter chuẩn hóa mọi ngoại lệ chưa bắt thành HTTP `500` với `errorCode: "INTERNAL_SERVER_ERROR"`.
   - **Tuyệt đối ẩn stack trace** và chi tiết lỗi DB/nội bộ khỏi HTTP response; chỉ ghi log ở phía server.
-  - **Ngoại lệ:** `GET /api/v1/payments/vnpay-ipn` bypass cả Global Transform Interceptor lẫn Global Exception Filter (trả JSON thô `{ "RspCode", "Message" }` với HTTP `200`).
+  - **Ngoại lệ:** `GET /api/v1/payments/vnpay-ipn` bypass cả Global Transform Interceptor lẫn Global Exception Filter (trả JSON thô `{ "RspCode", "Message" }` với HTTP `200`). *(Phase 4: `GET /llms.txt` bypass prefix `/api/v1` và `TransformResponseInterceptor` để trả `text/plain`.)*
 
 ### `NFR-002` — Rate Limiting có chọn lọc
 - **Phase:** `P1` | **Phạm vi:** Auth endpoints
@@ -197,3 +197,52 @@
     - P3: `SMTP_HOST`, `SMTP_PORT`, `GOOGLE_CLIENT_ID`.
   - **Công cụ test VNPay local:** Cung cấp CLI script `npm run vnpay:mock-ipn -- <orderId> [success|fail]` ký HMAC-SHA512 thật và gọi vào `/api/v1/payments/vnpay-ipn` (không tạo endpoint mock trong API).
   - **Tài liệu & Git:** Swagger UI đầy đủ tại `/docs` cho toàn bộ endpoint; `README.md` đầy đủ hướng dẫn chạy & tài khoản mẫu; mọi commit tuân thủ **Conventional Commits**.
+
+---
+
+## 7. Yêu cầu phi chức năng mở rộng cho Phase 4 (Agent-Native & Standalone MCP)
+
+### `NFR-016` — Bảo mật Agent Token (PAT), Default-Deny & Rate Limiting theo Token / IP
+- **Phase:** `P4` | **Phạm vi:** Core API (`DualAuthGuard`, `AgentScopeGuard`, `AgentRateLimitGuard`) & `mcp-server/`
+- **Yêu cầu bắt buộc:**
+  - Agent PAT sinh ngẫu nhiên tối thiểu 32 bytes entropy với tiền tố cố định `ps_pat_`, chỉ trả raw token **1 lần duy nhất** lúc tạo. DB chỉ lưu `token_prefix` (tối đa 16 ký tự) và `token_hash = SHA-256(rawToken)` (`UNIQUE`, `select: false`).
+  - **Mặc định chặn (Default-Deny):** Mọi route không khai báo `@AgentScope(...)` tự động trả `403 AGENT_SCOPE_DENIED` khi gọi bằng PAT. Cấm tuyệt đối `ADMIN` tạo hoặc dùng PAT; cấm PAT gọi `/agent-tokens*` và `/auth/*`.
+  - **Giới hạn tần suất theo Token tại Core API:** `AGENT_TOKEN_RATE_LIMIT_PER_MINUTE` (env, mặc định **`60 request / phút / tokenId`**, vượt trả `429 TOO_MANY_REQUESTS`) — áp dụng cho mọi request mang PAT kể cả gọi REST trực tiếp, nhằm chống vòng lặp retry của LLM khi mọi kết nối từ container `mcp-server` chia sẻ chung IP nguồn.
+  - **Giới hạn tần suất Guest tại `mcp-server/`:** `MCP_GUEST_RATE_LIMIT_PER_MINUTE` (env, mặc định **`30 request / phút / IP`**) áp riêng cho kết nối `/mcp` không mang `Authorization` header.
+
+### `NFR-017` — Concurrency Hạn mức Đơn hàng Agent & Trật tự Khóa chống Deadlock
+- **Phase:** `P4` | **Phạm vi:** `POST /api/v1/orders` (`FR-032`)
+- **Yêu cầu bắt buộc:**
+  - Khi đặt đơn COD bằng Agent PAT, transaction bắt buộc khóa hàng theo đúng thứ tự cố định:
+    1. `SELECT ... FOR UPDATE` trên dòng `agent_tokens` (xác nhận token chưa thu hồi/hết hạn và đếm số đơn của token trong ngày `GMT+7`),
+    2. `SELECT ... FOR UPDATE` trên dòng `users` (kiểm tra/trừ `green_points`),
+    3. `SELECT ... FOR UPDATE` trên dòng `shopping_plans` (xác nhận `status = 'DRAFT'` và chỉ cho 1 request chuyển sang `CONVERTED`),
+    4. Sắp xếp `items` theo `productId` tăng dần → atomic `UPDATE products ... RETURNING`.
+  - Thứ tự `agent_tokens -> users -> shopping_plans -> products` bảo đảm tuyệt đối không xảy ra AB-BA deadlock với luồng hủy đơn (`users -> products`) hay 2 request song song đặt cùng 1 plan / chạm ngưỡng `maxOrdersPerDay`.
+
+### `NFR-018` — Audit Trail tinh gọn & Fail-Safe cho Agent
+- **Phase:** `P4` | **Phạm vi:** `AgentAuditInterceptor` (`FR-030`)
+- **Yêu cầu bắt buộc:**
+  - Chỉ ghi bản ghi vào `agent_audit_logs` cho: (a) các request mang PAT có HTTP method thay đổi dữ liệu (`POST`, `PATCH`, `DELETE`), và (b) các lỗi xác thực/phân quyền/hạn mức (`401`, `403`, `429`) xác định được chủ sở hữu token (`user_id`). **Không** ghi log cho các lệnh `GET` thành công để tránh phình DB và nhiễu nhật ký.
+  - Đọc header tùy chọn `X-MCP-Tool` do `mcp-server/` truyền sang (làm sạch & cắt tối đa 100 ký tự) để lưu cột `mcp_tool`.
+  - Quá trình ghi audit phải bọc `try/catch` **fail-safe**: lỗi ghi audit chỉ log mức `ERROR` phía server, không làm fail request nghiệp vụ chính.
+
+### `NFR-019` — Nhất quán Ngày lịch `Asia/Ho_Chi_Minh` (`GMT+7`) cho Nghiệp vụ Phase 4
+- **Phase:** `P4` | **Phạm vi:** `CareScheduleService`, `OrdersService` (`ADR-016`)
+- **Yêu cầu bắt buộc:**
+  - Toàn bộ cột thời gian trong DB giữ nguyên kiểu `timestamptz` (UTC).
+  - Mọi phép tính theo "ngày lịch" ở Phase 4 — gồm xác định cây đến hạn tưới (`nextWateringDate <= today`) và xác định khung `[00:00:00, 23:59:59.999]` của "hôm nay" để đếm `maxOrdersPerDay` của Agent PAT — bắt buộc thực hiện tại server theo múi giờ **`Asia/Ho_Chi_Minh` (`GMT+7`)** thông qua pure helper dùng chung.
+
+### `NFR-020` — Độc lập `mcp-server/`, Sinh Type từ OpenAPI & CI riêng
+- **Phase:** `P4` | **Phạm vi:** `mcp-server/`, `.github/workflows/ci.yml`
+- **Yêu cầu bắt buộc:**
+  - `mcp-server/` nằm trong cùng repository nhưng có `package.json`, `tsconfig.json`, ESLint, Jest và `Dockerfile` độc lập (không chuyển root sang npm workspaces), tránh ảnh hưởng pipeline của `plantshop-api`.
+  - Bổ sung job CI riêng cho `mcp-server/` (`format:check`, `lint`, `build`, `test:cov`) trong `.github/workflows/ci.yml`.
+  - Kiểu dữ liệu REST của `mcp-server/` sinh tự động từ OpenAPI spec (`/docs-json`) bằng `openapi-typescript` và commit vào `mcp-server/src/generated/` để tránh lệch DTO giữa hai service.
+
+### `NFR-021` — Cổng Kiểm thử & Đóng gói Phase 4
+- **Phase:** `P4` | **Phạm vi:** Core API, `mcp-server/`, `frontend/`, Docker Compose
+- **Tiêu chí nghiệm thu:**
+  - **Core API (`plantshop-api`):** Duy trì `lines >= 70%` và `statements >= 70%` (không loại trừ file nghiệp vụ); tách thêm pure service `CareScheduleService` viết table-driven unit tests; bổ sung E2E Tests trên PostgreSQL (`IT-05`..`IT-07`) kiểm chứng Default-Deny, Scope, Concurrency hạn mức đơn/ngày + `shoppingPlanId` convert, quyền hủy đơn theo token và `AGENT_ORDER_PLACED`.
+  - **Standalone MCP (`mcp-server/`):** Đạt `lines >= 70%` và `statements >= 70%` unit tests + bộ Integration Test `IT-08` sử dụng `@modelcontextprotocol/sdk` Client kết nối Streamable HTTP tới `mcp-server` gọi `plantshop-api` thật.
+  - **Docker Compose & Frontend:** `docker-compose.yml` chạy sạch 4 services (`postgres`, `mailpit`, `api`, `mcp-server`) kèm healthcheck; `frontend/` được theo dõi trong git từ đầu Phase 4 (`T-401`) và chạy local cổng `5173` (`npm run dev`), kết nối với `api` qua `FRONTEND_BASE_URL` / `CORS_ORIGINS`.
