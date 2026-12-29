@@ -9,17 +9,65 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 4 — Hoàn tất Stage 4.1 (Hoàn tất V1 M1–M3 `33/33` tasks; mở rộng Phase 4 Agent-Native & MCP `4/17` tasks)         |
+| **Phase hiện tại**                  | Phase 4 — Hoàn tất Wave 1 (Stage 4.2 & `T-410` xong; `7/17` tasks Phase 4; sẵn sàng Wave 2: `T-407..T-409` // `T-412`) |
 | **Milestone mục tiêu**              | **M4 — Agent-Native Web & Standalone MCP** *(chưa ấn định ngày; đã đạt M1, M2, M3)*                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất đồng bộ Phase 1–4 trên `PRD.md`, `requirements/`, `architecture/`, `planning/`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `37 / 50` (`T-101`..`T-306`, `T-401`..`T-404` hoàn thành; `T-405`..`T-417` sẵn sàng thực hiện)                          |
-| **Task tiếp theo (Next Unblocked)** | **`T-405`** — Implement `ShoppingPlansModule` (`POST/GET/PATCH`, `archive` & `checkout-preview` dùng `OrderPricingService`) *(cũng đã mở khóa `T-410`; thực hiện theo thứ tự Stage 4.2 → `T-405`)* |
-| **Blockers / Open Decisions**       | Không có (lưu ý stage & commit thư mục `frontend/` cùng thay đổi `T-401`..`T-404` khi chốt commit)                      |
+| **Tiến độ Implementation Tasks**    | `40 / 50` (`T-101`..`T-306`, `T-401`..`T-406`, `T-410` hoàn thành)                                                      |
+| **Task tiếp theo (Next Unblocked)** | **`T-407`** — Khởi tạo Standalone `mcp-server/` *(cũng mở khóa song song **`T-412`** cho Wave 2)*                     |
+| **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-29`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-29] — Hoàn thành Task T-406 (Mở rộng `POST /api/v1/orders` nhận `shoppingPlanId?` chuyển `DRAFT -> CONVERTED` nguyên tử & Unit Tests Stage 4.2)
+
+- **Task đã xử lý:** `T-406` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **DTO & Swagger (`src/modules/orders/dto/create-order.dto.ts`, `src/modules/orders/orders.controller.ts`):** bổ sung trường tùy chọn `shoppingPlanId?: string` (`@ValidateIf((_obj, value: unknown) => value !== undefined)` + `@IsUUID('4')` + `@ApiPropertyOptional`, từ chối `null` và UUID không hợp lệ bằng `400 VALIDATION_ERROR`) và cập nhật Swagger decorators (`@ApiOperation`, `@ApiNotFoundResponse`, `@ApiConflictResponse`) trên `POST /api/v1/orders`.
+  - **Atomic Plan Conversion (`src/modules/orders/orders.service.ts`):** mở rộng `OrdersService.createCustomerOrder` trong cùng transaction đặt hàng theo đúng thứ tự khóa chống deadlock `users (FOR UPDATE) -> shopping_plans (FOR UPDATE) -> products (sort productId ASC)` (`FR-032`, `BR-032`, `BR-036`, `ADR-018`, `ADR-019`); kiểm tra sở hữu `404 NOT_FOUND` và trạng thái `DRAFT` (`409 SHOPPING_PLAN_NOT_DRAFT`), giữ nguyên `items` giỏ hàng tự do cho Web JWT, và cập nhật nguyên tử `status = 'CONVERTED', converted_order_id = order.id` (`WHERE id = :planId AND user_id = :userId AND status = 'DRAFT'`, `affected === 1`, rollback nếu khác `1`); giữ sạch ranh giới với luồng Agent PAT Direct COD của `T-412`.
+  - **Unit Tests Stage 4.2 (`src/modules/orders/orders.service.spec.ts`):** bổ sung `14` test cases phủ validation `shoppingPlanId` (UUIDv4, omit, invalid/rỗng/non-v4/`null`), thứ tự khóa `users -> shopping_plans -> products ASC`, tự do giỏ hàng Web JWT (COD & VNPAY), `404 NOT_FOUND`, `409 SHOPPING_PLAN_NOT_DRAFT` (`CONVERTED`, `ARCHIVED`, `affected !== 1`) và rollback khi `INSUFFICIENT_STOCK` / `POINTS_NOT_ENOUGH`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `36 passed, 36 total` suites; `1367 passed, 1367 total` tests; `99.12%` Stmts, `94.72%` Branch, `96.13%` Funcs, `99.18%` Lines; `modules/orders` đạt `98.87%` Stmts / `98.83%` Lines; `modules/shopping-plans` đạt `98.95%` Stmts / `98.91%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-406`; `IT-06` chạy ở `T-416`)
+- **Bước kế tiếp:** Triển khai Wave 2 — **`T-407`** (Khởi tạo Standalone `mcp-server/`) song song **`T-412`** (Mở rộng `OrdersModule` cho Agent Direct COD & `order.placed_by_agent`).
+
+### [2026-12-29] — Hoàn thành Task T-410 (Implement pure service `CareScheduleService` `GMT+7` & `CarePlansModule` Pull-based + Unit Tests)
+
+- **Task đã xử lý:** `T-410` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Pure GMT+7 Helper & Domain Service (`src/common/utils/gmt7-calendar.util.ts`, `src/modules/care-plans/services/care-schedule.service.ts`):** triển khai helper ngày lịch thuần `Asia/Ho_Chi_Minh` (`GMT+7`) bất biến trước timezone OS/container (`toGmt7CalendarDate`, `addCalendarDays`, `diffCalendarDays`, `getGmt7DayBoundsUtc`) và pure service `CareScheduleService` (0 dependency DB, export từ `CarePlansModule`) tính động `nextWateringDate`, `isDue`, `overdueDays`, `todayGmt7` theo `BR-035`, `NFR-019`, `ADR-016`.
+  - **`CarePlansModule` Pull-based (`src/modules/care-plans/`, `src/app.module.ts`):** ánh xạ 1-1 entities `CarePlan` & `CareLog` với `care_plans`/`care_logs` (`AddPhase4AgentNativeTables`), hoàn thiện DTOs + Swagger decorators (`@TransformBoolean()` trên `CarePlansQueryDto.isActive`, `@ValidateIf((_obj, value) => value !== undefined)` chặn `null` trên trường non-nullable ở `CreateCarePlanDto`/`UpdateCarePlanDto`/`CreateCareLogDto`, giữ nullable cho `lightNote`/`lastWateredAt`/`note`), expose đủ 7 endpoints `CUSTOMER`-only với `@AgentScope('read' | 'plan')` ở mức method theo `BR-031`, khai báo route tĩnh `GET /care-plans/due` trước `GET /care-plans/:id`, cô lập sở hữu `404 NOT_FOUND` (`BR-036`), khóa `pessimistic_write` trong 1 transaction trên `POST /care-plans/:id/logs` (chỉ cập nhật `last_watered_at` khi `actionType === 'WATER'` và mới hơn giá trị cũ), không chứa Cron/auto-create/email Out-of-Scope.
+  - **Unit Tests (`care-schedule.service.spec.ts`, `care-plans.service.spec.ts`, `agent-audit.interceptor.spec.ts`):** bổ sung table-driven tests biên ngày `GMT+7` phủ đủ 6 nhóm `test-plan.md` §2.4, unit tests toàn bộ 7 endpoints, `ValidationPipe` chặn `null` và cập nhật ma trận reflection `@AgentScope` toàn `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `36 passed, 36 total` suites; `1353 passed, 1353 total` tests; `99.12%` Stmts, `94.68%` Branch, `96.12%` Funcs, `99.17%` Lines; `modules/care-plans*` & `gmt7-calendar.util.ts` đạt `100%` Stmts / `100%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-410`)
+- **Bước kế tiếp:** Triển khai **`T-406`** — Mở rộng `POST /api/v1/orders` nhận `shoppingPlanId?` (chuyển `DRAFT -> CONVERTED` nguyên tử) & Unit Tests Stage 4.2.
+
+### [2026-12-29] — Hoàn thành Task T-405 (Implement `ShoppingPlansModule`: `POST/GET/PATCH`, `archive` & `checkout-preview` dùng `OrderPricingService`)
+
+- **Task đã xử lý:** `T-405` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **`ShoppingPlansModule` (`src/modules/shopping-plans/`):** triển khai `shopping-plans.constants.ts`, entities `ShoppingPlan` & `ShoppingPlanItem` ánh xạ 1-1 bảng `shopping_plans`/`shopping_plan_items` (`bigintTransformer` trên `budgetVnd`, `shopping_plan_status_enum`, `uq_shopping_plan_items_plan_product`), đầy đủ DTOs + Swagger decorators (`CreateShoppingPlanDto`, `UpdateShoppingPlanDto` chặn `null` trên `title`/`items` & cho phép xóa `spaceProfile`/`budgetVnd`/`notes`, `ShoppingPlansQueryDto`, `CheckoutPreviewQueryDto`, các Response DTOs).
+  - **Nghiệp vụ & Controller (`shopping-plans.service.ts`, `shopping-plans.controller.ts`, `src/app.module.ts`):** expose đủ 6 endpoints (`POST/GET /shopping-plans`, `GET/PATCH /shopping-plans/:id`, `PATCH /shopping-plans/:id/archive`, `GET /shopping-plans/:id/checkout-preview`) giới hạn `@Roles(UserRole.CUSTOMER)`, gắn `@AgentScope('read' | 'plan')` ở mức method theo `BR-031`, không tạo endpoint Out-of-Scope `convert-order` (`ADR-018`), cô lập sở hữu `404 NOT_FOUND` (`BR-036`); khóa `pessimistic_write` khi sửa/lưu trữ (`409 SHOPPING_PLAN_NOT_DRAFT`), `archive` idempotent (chặn `CONVERTED`), `checkout-preview` không khóa kho gọi `OrderPricingService` tính giá live, gắn `availabilityStatus` từng dòng & trả `handoffUrl`.
+  - **Unit Tests (`shopping-plans.service.spec.ts`, `agent-audit.interceptor.spec.ts`):** bổ sung `35` test cases cho `ShoppingPlansModule` và cập nhật ma trận reflection `@AgentScope` toàn `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `34 passed, 34 total` suites; `1304 passed, 1304 total` tests; `99.03%` Stmts, `94.8%` Branch, `95.61%` Funcs, `99.09%` Lines; `modules/shopping-plans` đạt `98.95%` Stmts / `98.91%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-405`)
+- **Bước kế tiếp:** Hợp nhất & kiểm định **`T-410`**, sau đó triển khai **`T-406`**.
 
 ### [2026-12-29] — Hoàn thành Task T-404 (Implement `AgentAuditModule`, `AgentAuditInterceptor`, `GET /agent-tokens/audit-logs`, gắn `@AgentScope` lên API V1 & Unit Tests Stage 4.1)
 
