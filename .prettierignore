@@ -5,4 +5,5 @@ uploads
 package-lock.json
 *.tsbuildinfo
 report
+frontend
 !src/modules/uploads/

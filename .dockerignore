@@ -4,6 +4,7 @@ coverage
 uploads
 report
 docs
+frontend
 .git
 .gitignore
 .env
