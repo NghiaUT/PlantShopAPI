@@ -45,15 +45,21 @@ export class OrdersController {
 
   @AgentScope(AgentScopeEnum.ORDER)
   @Post()
-  @ApiOperation({ summary: 'Tạo đơn hàng mới (hỗ trợ COD, VNPAY và đổi điểm Green Points)' })
+  @ApiOperation({
+    summary:
+      'Tạo đơn hàng mới (hỗ trợ COD, VNPAY, đổi điểm Green Points và liên kết shoppingPlanId)',
+  })
   @ApiCreatedResponse({ type: CreateOrderResponseDto })
   @ApiBadRequestResponse({
     description:
       'Dữ liệu không hợp lệ (VALIDATION_ERROR), trùng sản phẩm (DUPLICATE_ORDER_ITEM), sản phẩm không khả dụng (PRODUCT_NOT_AVAILABLE), vượt giới hạn đổi điểm (POINTS_EXCEED_LIMIT) hoặc không đủ điểm (POINTS_NOT_ENOUGH)',
   })
+  @ApiNotFoundResponse({
+    description: 'Không tìm thấy kế hoạch mua sắm hoặc kế hoạch thuộc user khác (NOT_FOUND)',
+  })
   @ApiConflictResponse({
     description:
-      'Không đủ tồn kho (INSUFFICIENT_STOCK) hoặc vượt quá 2 đơn VNPAY đang chờ thanh toán (TOO_MANY_PENDING_PAYMENTS)',
+      'Không đủ tồn kho (INSUFFICIENT_STOCK), vượt quá 2 đơn VNPAY đang chờ thanh toán (TOO_MANY_PENDING_PAYMENTS) hoặc kế hoạch mua sắm không ở trạng thái DRAFT (SHOPPING_PLAN_NOT_DRAFT)',
   })
   @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
   @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })

@@ -38,11 +38,13 @@ import {
   PaymentStatus,
   ProductSize,
   ProductType,
+  ShoppingPlanStatus,
 } from '../../common/enums/database.enums';
 import { VNPAY_EXPIRE_MINUTES, VNPAY_MAX_PENDING_ORDERS } from './orders.constants';
 import { User } from '../users/entities/user.entity';
 import { Product } from '../products/entities/product.entity';
 import { Review } from '../reviews/entities/review.entity';
+import { ShoppingPlan } from '../shopping-plans/entities/shopping-plan.entity';
 
 interface ClaimedProductRow {
   id: string;
@@ -124,6 +126,31 @@ export class OrdersService {
           errorCode: ERROR_CODES.UNAUTHORIZED,
           message: 'Chưa xác thực người dùng',
         });
+      }
+
+      // 5.a.1 Khóa dòng shopping_plans (nếu gửi shoppingPlanId) đúng thứ tự users -> shopping_plans -> products (`FR-032`, `BR-032`, `BR-036`, `ADR-018`, `ADR-019`)
+      if (dto.shoppingPlanId !== undefined) {
+        const shoppingPlanRepositoryTransaction = manager.getRepository(ShoppingPlan);
+        const shoppingPlan = await shoppingPlanRepositoryTransaction.findOne({
+          where: { id: dto.shoppingPlanId, userId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!shoppingPlan) {
+          throw new AppException({
+            statusCode: HttpStatus.NOT_FOUND,
+            errorCode: ERROR_CODES.NOT_FOUND,
+            message: `Không tìm thấy kế hoạch mua sắm #${dto.shoppingPlanId}`,
+          });
+        }
+
+        if (shoppingPlan.status !== ShoppingPlanStatus.DRAFT) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            errorCode: ERROR_CODES.SHOPPING_PLAN_NOT_DRAFT,
+            message: 'Chỉ có thể tạo đơn hàng từ kế hoạch mua sắm ở trạng thái DRAFT',
+          });
+        }
       }
 
       if (paymentMethod === PaymentMethod.VNPAY) {
@@ -261,6 +288,30 @@ export class OrdersService {
         });
         order.vnpTxnRef = vnpTxnRef;
         order.paymentExpiresAt = paymentExpiresAt;
+      }
+
+      // 5.f Chuyển trạng thái shopping_plans DRAFT -> CONVERTED nguyên tử trong cùng transaction (`FR-032`, `BR-032`, `ADR-018`)
+      if (dto.shoppingPlanId !== undefined) {
+        const planUpdateResult = await manager
+          .getRepository(ShoppingPlan)
+          .createQueryBuilder()
+          .update(ShoppingPlan)
+          .set({
+            status: ShoppingPlanStatus.CONVERTED,
+            convertedOrderId: order.id,
+          })
+          .where('id = :planId', { planId: dto.shoppingPlanId })
+          .andWhere('user_id = :userId', { userId })
+          .andWhere('status = :draftStatus', { draftStatus: ShoppingPlanStatus.DRAFT })
+          .execute();
+
+        if (planUpdateResult.affected !== 1) {
+          throw new AppException({
+            statusCode: HttpStatus.CONFLICT,
+            errorCode: ERROR_CODES.SHOPPING_PLAN_NOT_DRAFT,
+            message: 'Chỉ có thể tạo đơn hàng từ kế hoạch mua sắm ở trạng thái DRAFT',
+          });
+        }
       }
 
       return { savedOrder: { ...order, items: saveOrderItems } };

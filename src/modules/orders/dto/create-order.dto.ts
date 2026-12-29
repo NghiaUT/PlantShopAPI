@@ -14,6 +14,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { TransformString } from '../../../common/decorators/transform-string.decorator';
@@ -134,4 +135,14 @@ export class CreateOrderDto {
   @IsInt()
   @Min(0)
   usedPoints?: number = 0;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    example: '70000000-0000-4000-8000-000000000001',
+    description:
+      'UUID kế hoạch mua sắm (Shopping Plan ở trạng thái DRAFT) cần liên kết và chuyển sang CONVERTED trong cùng transaction đặt đơn',
+  })
+  @ValidateIf((_obj, value: unknown) => value !== undefined)
+  @IsUUID('4')
+  shoppingPlanId?: string;
 }
