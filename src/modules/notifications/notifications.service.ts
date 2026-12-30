@@ -3,6 +3,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import {
+  ORDER_PLACED_BY_AGENT_EVENT,
+  type OrderPlacedByAgentEvent,
+} from '../../common/events/order-placed-by-agent.event';
+import {
   PRODUCT_RESTOCKED_EVENT,
   type ProductRestockedEvent,
 } from '../../common/events/product-restocked.event';
@@ -14,6 +18,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
+  AGENT_ORDER_PLACED_NOTIFICATION_TITLE,
   BACK_IN_STOCK_NOTIFICATION_TITLE,
   NOTIFICATION_MESSAGE_MAX_LENGTH,
 } from './notifications.constants';
@@ -93,7 +98,7 @@ export class NotificationsService {
   // (khuyên dùng `{ async: true }` để chạy bất đồng bộ in-process, không chặn response nhập kho của Admin):
   @OnEvent(PRODUCT_RESTOCKED_EVENT, { async: true })
   async handleProductRestocked(event: ProductRestockedEvent): Promise<void> {
-    const message = `Sản phẩm ${event.productName} đã có hàng, hãy trở lại mua sắm ngay tại ... (thêm đường link frontend vào sau)!`;
+    const message = `Sản phẩm ${event.productName} đã có hàng, hãy trở lại mua sắm ngay!`;
     try {
       // Cập nhật trong 1 round-trip, tránh được việc phải load toàn bộ userId lên RAM
       await this.notificationRepository.query(
@@ -117,6 +122,43 @@ export class NotificationsService {
     } catch (error) {
       this.logger.error(
         `Gặp lỗi khi tạo thông báo có hàng trở lại cho sản phẩm ${event.productId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  /**
+   * Listener bất đồng bộ in-process xử lý sự kiện `order.placed_by_agent`
+   * (`T-412`, `FR-033`, `BR-034`, `NFR-013`, `ADR-019`).
+   */
+  @OnEvent(ORDER_PLACED_BY_AGENT_EVENT, { async: true })
+  async handleOrderPlacedByAgent(event: OrderPlacedByAgentEvent): Promise<void> {
+    const rawMessage = `Token "${event.tokenName}" vừa đặt đơn hàng COD #${event.orderId} với tổng tiền ${event.totalAmount.toLocaleString('vi-VN')}đ.`;
+    const message =
+      rawMessage.length > NOTIFICATION_MESSAGE_MAX_LENGTH
+        ? `${rawMessage.slice(0, NOTIFICATION_MESSAGE_MAX_LENGTH - 3)}...`
+        : rawMessage;
+
+    try {
+      await this.notificationRepository.save({
+        userId: event.userId,
+        type: NotificationType.AGENT_ORDER_PLACED,
+        title: AGENT_ORDER_PLACED_NOTIFICATION_TITLE,
+        message,
+        metadata: {
+          orderId: event.orderId,
+          tokenId: event.tokenId,
+          tokenName: event.tokenName,
+          totalAmount: event.totalAmount,
+        },
+        isRead: false,
+      });
+      this.logger.log(
+        `Đã tạo thông báo AGENT_ORDER_PLACED cho đơn hàng ${event.orderId} (token ${event.tokenId})`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Gặp lỗi khi tạo thông báo AGENT_ORDER_PLACED cho đơn hàng ${event.orderId}`,
         error instanceof Error ? error.stack : String(error),
       );
     }

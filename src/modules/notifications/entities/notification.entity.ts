@@ -20,6 +20,10 @@ import {
  */
 export interface NotificationMetadata {
   productId?: string;
+  orderId?: string;
+  tokenId?: string;
+  tokenName?: string;
+  totalAmount?: number;
 }
 
 /**

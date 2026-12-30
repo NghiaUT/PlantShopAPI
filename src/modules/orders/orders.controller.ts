@@ -10,10 +10,16 @@ import {
   ApiOperation,
   ApiParam,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AgentScope } from '../../common/decorators/agent-scope.decorator';
-import { CurrentUser, type JwtUserPayload } from '../../common/decorators/current-user.decorator';
+import {
+  type AuthContext,
+  CurrentAuthContext,
+  CurrentUser,
+  type JwtUserPayload,
+} from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { AgentScope as AgentScopeEnum, UserRole } from '../../common/enums/database.enums';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
@@ -62,12 +68,29 @@ export class OrdersController {
       'Không đủ tồn kho (INSUFFICIENT_STOCK), vượt quá 2 đơn VNPAY đang chờ thanh toán (TOO_MANY_PENDING_PAYMENTS) hoặc kế hoạch mua sắm không ở trạng thái DRAFT (SHOPPING_PLAN_NOT_DRAFT)',
   })
   @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
-  @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })
+  @ApiForbiddenResponse({
+    description:
+      'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN), hoặc vi phạm ràng buộc Agent PAT (AGENT_SCOPE_DENIED, AGENT_PAYMENT_METHOD_NOT_ALLOWED, AGENT_POINTS_NOT_ALLOWED, AGENT_ORDER_AMOUNT_EXCEEDED)',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      'Vượt giới hạn tốc độ token (TOO_MANY_REQUESTS) hoặc vượt số đơn tối đa trong ngày GMT+7 (AGENT_DAILY_ORDER_LIMIT_EXCEEDED)',
+  })
   create(
     @CurrentUser() currentUser: JwtUserPayload,
     @Body() dto: CreateOrderDto,
     @Ip() clientIp?: string,
+    @CurrentAuthContext() authContext?: AuthContext,
   ): Promise<CreateOrderResponseDto> {
+    if (authContext !== undefined) {
+      return this.ordersService.createCustomerOrder(
+        currentUser.sub,
+        dto,
+        clientIp ?? '127.0.0.1',
+        authContext,
+      );
+    }
+
     return clientIp !== undefined
       ? this.ordersService.createCustomerOrder(currentUser.sub, dto, clientIp)
       : this.ordersService.createCustomerOrder(currentUser.sub, dto);
@@ -118,12 +141,18 @@ export class OrdersController {
     description: 'Trạng thái đơn không cho phép hủy (INVALID_ORDER_TRANSITION)',
   })
   @ApiUnauthorizedResponse({ description: 'Thiếu hoặc sai access token (UNAUTHORIZED)' })
-  @ApiForbiddenResponse({ description: 'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN)' })
+  @ApiForbiddenResponse({
+    description:
+      'Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN), thiếu scope order (AGENT_SCOPE_DENIED), hoặc PAT không phải token đã tạo đơn (AGENT_ORDER_CANCEL_FORBIDDEN)',
+  })
   cancel(
     @CurrentUser() currentUser: JwtUserPayload,
     @Param('id', AppParseUUIDPipe) id: string,
     @Body() dto: CancelOrderDto,
+    @CurrentAuthContext() authContext?: AuthContext,
   ): Promise<OrderDetailResponseDto> {
-    return this.ordersService.cancelByCustomer(currentUser.sub, id, dto);
+    return authContext !== undefined
+      ? this.ordersService.cancelByCustomer(currentUser.sub, id, dto, authContext)
+      : this.ordersService.cancelByCustomer(currentUser.sub, id, dto);
   }
 }

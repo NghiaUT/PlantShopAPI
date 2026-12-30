@@ -16,6 +16,10 @@ import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { NotificationType, PG_ENUM_NAMES, UserRole } from '../../common/enums/database.enums';
 import {
+  ORDER_PLACED_BY_AGENT_EVENT,
+  type OrderPlacedByAgentEvent,
+} from '../../common/events/order-placed-by-agent.event';
+import {
   PRODUCT_RESTOCKED_EVENT,
   type ProductRestockedEvent,
 } from '../../common/events/product-restocked.event';
@@ -24,6 +28,7 @@ import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { User } from '../users/entities/user.entity';
 import { Notification } from './entities/notification.entity';
 import {
+  AGENT_ORDER_PLACED_NOTIFICATION_TITLE,
   BACK_IN_STOCK_NOTIFICATION_TITLE,
   NOTIFICATION_MESSAGE_MAX_LENGTH,
   NOTIFICATION_TITLE_MAX_LENGTH,
@@ -527,6 +532,93 @@ describe('NotificationsModule (T-205)', () => {
         readResponse,
       );
       expect(mockService.markAsRead).toHaveBeenCalledWith(USER_ID_1, NOTIFICATION_ID_1);
+    });
+  });
+
+  describe('NotificationsService.handleOrderPlacedByAgent (T-412)', () => {
+    const TOKEN_ID = '80000000-0000-4000-8000-000000000001';
+    const ORDER_ID = '50000000-0000-4000-8000-000000000001';
+
+    it('nên gắn @OnEvent(ORDER_PLACED_BY_AGENT_EVENT, { async: true }) trên handleOrderPlacedByAgent (ADR-019)', () => {
+      expect(ORDER_PLACED_BY_AGENT_EVENT).toBe('order.placed_by_agent');
+
+      const handler = Object.getOwnPropertyDescriptor(
+        NotificationsService.prototype,
+        'handleOrderPlacedByAgent',
+      )?.value as object;
+      const listenerMeta = Reflect.getMetadata(EVENT_LISTENER_METADATA, handler) as
+        Array<{ event: unknown; options?: { async?: boolean } }> | undefined;
+
+      expect(listenerMeta).toEqual([
+        { event: ORDER_PLACED_BY_AGENT_EVENT, options: { async: true } },
+      ]);
+    });
+
+    it('nên tạo thông báo AGENT_ORDER_PLACED với metadata { orderId, tokenId, tokenName, totalAmount } (FR-033, BR-034)', async () => {
+      const { service, save } = createServiceHarness();
+      const event: OrderPlacedByAgentEvent = {
+        orderId: ORDER_ID,
+        userId: USER_ID_1,
+        tokenId: TOKEN_ID,
+        tokenName: 'Claude Desktop Assistant',
+        totalAmount: 470_000,
+      };
+
+      await service.handleOrderPlacedByAgent(event);
+
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: USER_ID_1,
+          type: NotificationType.AGENT_ORDER_PLACED,
+          title: AGENT_ORDER_PLACED_NOTIFICATION_TITLE,
+          metadata: {
+            orderId: ORDER_ID,
+            tokenId: TOKEN_ID,
+            tokenName: 'Claude Desktop Assistant',
+            totalAmount: 470_000,
+          },
+          isRead: false,
+        }),
+      );
+      const [[savedArg]] = save.mock.calls as [[{ message: string }]];
+      expect(savedArg.message).toContain('Claude Desktop Assistant');
+      expect(savedArg.message).toContain(ORDER_ID);
+    });
+
+    it('nên cắt hoặc fallback message khi vượt quá NOTIFICATION_MESSAGE_MAX_LENGTH', async () => {
+      const { service, save } = createServiceHarness();
+      const event: OrderPlacedByAgentEvent = {
+        orderId: ORDER_ID,
+        userId: USER_ID_1,
+        tokenId: TOKEN_ID,
+        tokenName: 'A'.repeat(NOTIFICATION_MESSAGE_MAX_LENGTH + 50),
+        totalAmount: 250_000,
+      };
+
+      await service.handleOrderPlacedByAgent(event);
+
+      expect(save).toHaveBeenCalledTimes(1);
+      const [[savedArg]] = save.mock.calls as [[{ message: string }]];
+      expect(savedArg.message).toHaveLength(NOTIFICATION_MESSAGE_MAX_LENGTH);
+      expect(savedArg.message.endsWith('...')).toBe(true);
+    });
+
+    it('nên bắt lỗi fail-safe và log ERROR khi insert DB thất bại (NFR-013)', async () => {
+      const { service, save } = createServiceHarness();
+      save.mockRejectedValueOnce(new Error('DB connection lost'));
+      const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      const event: OrderPlacedByAgentEvent = {
+        orderId: ORDER_ID,
+        userId: USER_ID_1,
+        tokenId: TOKEN_ID,
+        tokenName: 'Claude Desktop Assistant',
+        totalAmount: 250_000,
+      };
+
+      await expect(service.handleOrderPlacedByAgent(event)).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
