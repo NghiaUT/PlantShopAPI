@@ -1,5 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { PlantShopApiClient } from '../client/plantshop-api.client';
+import { registerAgentOrderTools } from './agent-orders.tools';
+import { registerCarePlanTools } from './care-plans.tools';
 import { registerCatalogTools } from './catalog.tools';
 import { registerProfileOrderTools } from './profile-orders.tools';
 import { registerShoppingPlanTools } from './shopping-plans.tools';
@@ -15,5 +17,9 @@ export function registerTools(server: McpServer, client: PlantShopApiClient): vo
   registerWishlistNotifyTools(server, client);
   registerShoppingPlanTools(server, client);
 
-  // Stage 4.4 (T-411) Care Tools & Stage 4.5 (T-413) Direct Order Tools will be registered later.
+  // Stage 4.4 (T-411): 5 Care Plan tools
+  registerCarePlanTools(server, client);
+
+  // Stage 4.5 (T-413): 2 Direct Order tools
+  registerAgentOrderTools(server, client);
 }

@@ -21,23 +21,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/v1/users/me': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Xem hồ sơ người dùng hiện tại */
-    get: operations['UsersController_getMe'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/api/v1/auth/register': {
     parameters: {
       query?: never;
@@ -157,6 +140,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/users/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Xem hồ sơ người dùng hiện tại */
+    get: operations['UsersController_getMe'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/categories': {
     parameters: {
       query?: never;
@@ -208,23 +208,6 @@ export interface paths {
     head?: never;
     /** Cập nhật tên (tự sinh lại slug) hoặc trạng thái ẩn/hiện danh mục */
     patch: operations['AdminCategoriesController_update'];
-    trace?: never;
-  };
-  '/api/v1/uploads/products': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Upload 1 ảnh sản phẩm (JPEG/PNG/WebP, tối đa 5MB) */
-    post: operations['UploadsController_uploadProductImage'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
     trace?: never;
   };
   '/api/v1/products': {
@@ -329,6 +312,23 @@ export interface paths {
     head?: never;
     /** Điều chỉnh tồn kho nguyên tử theo delta (stock + delta >= 0) */
     patch: operations['AdminProductsController_adjustStock'];
+    trace?: never;
+  };
+  '/api/v1/uploads/products': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Upload 1 ảnh sản phẩm (JPEG/PNG/WebP, tối đa 5MB) */
+    post: operations['UploadsController_uploadProductImage'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/v1/orders': {
@@ -449,23 +449,6 @@ export interface paths {
     head?: never;
     /** Xác nhận đã hoàn tiền thủ công cho đơn VNPAY (CANCELLED & REFUND_PENDING -> REFUNDED) */
     patch: operations['AdminOrdersController_confirmRefund'];
-    trace?: never;
-  };
-  '/api/v1/products/{id}/reviews': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Xem danh sách đánh giá công khai (VISIBLE) của sản phẩm khả dụng */
-    get: operations['ProductReviewsController_findProductReviews'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
     trace?: never;
   };
   '/api/v1/reviews': {
@@ -614,23 +597,6 @@ export interface paths {
     };
     /** VNPay IPN Webhook (bypass envelope & filter, luôn trả HTTP 200 { RspCode, Message }) */
     get: operations['PaymentsController_vnpayIpn'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/agent-tokens/audit-logs': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Xem nhật ký thao tác đột biến & lỗi 401/403/429 của Agent PAT thuộc khách hàng hiện tại (JWT-only, phân trang) */
-    get: operations['AgentAuditController_findAuditLogs'];
     put?: never;
     post?: never;
     delete?: never;
@@ -819,40 +785,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
-    UserProfileResponseDto: {
-      /**
-       * Format: uuid
-       * @example 10000000-0000-4000-8000-000000000002
-       */
-      id: string;
-      /**
-       * Format: email
-       * @example customer@plantshop.vn
-       */
-      email: string;
-      /** @example Nguyen Van An */
-      fullName: string;
-      /**
-       * @example CUSTOMER
-       * @enum {string}
-       */
-      role: 'CUSTOMER' | 'ADMIN';
-      /**
-       * @description Điểm xanh hiện có của người dùng (khả dụng từ Phase 3)
-       * @example 0
-       */
-      greenPoints: number;
-      /**
-       * @description Trạng thái đã xác thực email hay chưa (khả dụng từ Phase 3)
-       * @example false
-       */
-      isEmailVerified: boolean;
-      /**
-       * Format: date-time
-       * @example 2026-12-08T02:00:00.000Z
-       */
-      createdAt: string;
-    };
     RegisterDto: {
       /**
        * Format: email
@@ -951,6 +883,40 @@ export interface components {
       /** @example true */
       verified: boolean;
     };
+    UserProfileResponseDto: {
+      /**
+       * Format: uuid
+       * @example 10000000-0000-4000-8000-000000000002
+       */
+      id: string;
+      /**
+       * Format: email
+       * @example customer@plantshop.vn
+       */
+      email: string;
+      /** @example Nguyen Van An */
+      fullName: string;
+      /**
+       * @example CUSTOMER
+       * @enum {string}
+       */
+      role: 'CUSTOMER' | 'ADMIN';
+      /**
+       * @description Điểm xanh hiện có của người dùng (khả dụng từ Phase 3)
+       * @example 0
+       */
+      greenPoints: number;
+      /**
+       * @description Trạng thái đã xác thực email hay chưa (khả dụng từ Phase 3)
+       * @example false
+       */
+      isEmailVerified: boolean;
+      /**
+       * Format: date-time
+       * @example 2026-12-08T02:00:00.000Z
+       */
+      createdAt: string;
+    };
     CategoryResponseDto: {
       /**
        * Format: uuid
@@ -1015,18 +981,6 @@ export interface components {
     DeleteCategoryResponseDto: {
       /** @example true */
       deleted: boolean;
-    };
-    UploadProductImageResponseDto: {
-      /**
-       * @description Key tương đối lưu trong DB (khớp ^products/<uuid>.(jpg|png|webp)$)
-       * @example products/550e8400-e29b-41d4-a716-446655440000.jpg
-       */
-      key: string;
-      /**
-       * @description URL công khai đầy đủ ghép từ PUBLIC_BASE_URL + /uploads/ + key
-       * @example http://localhost:3000/uploads/products/550e8400-e29b-41d4-a716-446655440000.jpg
-       */
-      url: string;
     };
     PublicProductListItemResponseDto: {
       /** Format: uuid */
@@ -1482,6 +1436,18 @@ export interface components {
       /** @example 10 */
       stock: number;
     };
+    UploadProductImageResponseDto: {
+      /**
+       * @description Key tương đối lưu trong DB (khớp ^products/<uuid>.(jpg|png|webp)$)
+       * @example products/550e8400-e29b-41d4-a716-446655440000.jpg
+       */
+      key: string;
+      /**
+       * @description URL công khai đầy đủ ghép từ PUBLIC_BASE_URL + /uploads/ + key
+       * @example http://localhost:3000/uploads/products/550e8400-e29b-41d4-a716-446655440000.jpg
+       */
+      url: string;
+    };
     CreateOrderItemDto: {
       /**
        * Format: uuid
@@ -1496,23 +1462,23 @@ export interface components {
       quantity: number;
     };
     CreateOrderDto: {
-      /** @description Danh sách 1-20 dòng sản phẩm (không được trùng productId) */
-      items: components['schemas']['CreateOrderItemDto'][];
+      /** @description Danh sách 1-20 dòng sản phẩm (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT) */
+      items?: components['schemas']['CreateOrderItemDto'][];
       /**
-       * @description Tên người nhận hàng
+       * @description Tên người nhận hàng (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT)
        * @example Nguyễn Văn A
        */
-      receiverName: string;
+      receiverName?: string;
       /**
-       * @description Số điện thoại di động Việt Nam hợp lệ
+       * @description Số điện thoại di động Việt Nam hợp lệ (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT)
        * @example 0912345678
        */
-      phone: string;
+      phone?: string;
       /**
-       * @description Địa chỉ giao hàng đầy đủ
+       * @description Địa chỉ giao hàng đầy đủ (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT)
        * @example 123 Đường Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh
        */
-      address: string;
+      address?: string;
       /**
        * @description Phương thức thanh toán (COD hoặc VNPAY)
        * @default COD
@@ -1629,6 +1595,12 @@ export interface components {
        * @example null
        */
       paymentExpiresAt: string | null;
+      /**
+       * Format: uuid
+       * @description UUID Agent PAT đã tạo đơn (null nếu khách đặt trực tiếp qua Web JWT)
+       * @example null
+       */
+      createdByAgentTokenId: string | null;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -1708,6 +1680,12 @@ export interface components {
        * @example null
        */
       paymentExpiresAt: string | null;
+      /**
+       * Format: uuid
+       * @description UUID Agent PAT đã tạo đơn (null nếu khách đặt trực tiếp qua Web JWT)
+       * @example null
+       */
+      createdByAgentTokenId: string | null;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -1781,6 +1759,12 @@ export interface components {
        * @example null
        */
       paymentExpiresAt: string | null;
+      /**
+       * Format: uuid
+       * @description UUID Agent PAT đã tạo đơn (null nếu khách đặt trực tiếp qua Web JWT)
+       * @example null
+       */
+      createdByAgentTokenId: string | null;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -1806,30 +1790,6 @@ export interface components {
        * @example Khách hẹn giao nhiều lần không nhận hàng
        */
       cancelReason?: string;
-    };
-    PublicReviewAuthorResponseDto: {
-      /** @example Nguyễn Văn A */
-      fullName: string;
-    };
-    PublicReviewItemResponseDto: {
-      /** Format: uuid */
-      id: string;
-      /** Format: uuid */
-      productId: string;
-      /** @example 5 */
-      rating: number;
-      /** @example Cây khỏe, đóng gói rất cẩn thận. */
-      comment: string | null;
-      /**
-       * @example [
-       *       "PACKAGING_SAFE",
-       *       "HEALTHY_ROOTS"
-       *     ]
-       */
-      tags: ('PACKAGING_SAFE' | 'HEALTHY_ROOTS' | 'MATCHES_PHOTO' | 'FAST_DELIVERY')[];
-      author: components['schemas']['PublicReviewAuthorResponseDto'];
-      /** Format: date-time */
-      createdAt: string;
     };
     CreateReviewDto: {
       /**
@@ -1885,6 +1845,10 @@ export interface components {
       createdAt: string;
       /** Format: date-time */
       updatedAt: string;
+    };
+    PublicReviewAuthorResponseDto: {
+      /** @example Nguyễn Văn A */
+      fullName: string;
     };
     AdminReviewListItemResponseDto: {
       /** Format: uuid */
@@ -2038,58 +2002,6 @@ export interface components {
        * @example Confirm Success
        */
       Message: string;
-    };
-    AgentAuditLogItemResponseDto: {
-      /**
-       * Format: uuid
-       * @example 70000000-0000-4000-8000-000000000001
-       */
-      id: string;
-      /**
-       * Format: uuid
-       * @description UUID của Agent PAT thực hiện request (null nếu token đã bị xóa khỏi DB)
-       * @example 60000000-0000-4000-8000-000000000001
-       */
-      tokenId: string | null;
-      /** @example ps_pat_9a1b2c3d */
-      tokenPrefix: string;
-      /**
-       * @description Tên MCP tool đã chuẩn hóa từ header X-MCP-Tool (null nếu gọi REST trực tiếp)
-       * @example create_shopping_plan
-       */
-      mcpTool: string | null;
-      /** @example POST */
-      method: string;
-      /** @example /api/v1/shopping-plans */
-      path: string;
-      /** @example 201 */
-      statusCode: number;
-      /**
-       * @description Mã lỗi chuẩn trong ERROR_CODES khi request thất bại (null nếu thành công)
-       * @example null
-       */
-      errorCode: string | null;
-      /**
-       * @description Loại tài nguyên liên quan (vd: order, shopping_plan, care_plan, wishlist)
-       * @example shopping_plan
-       */
-      resourceType: string | null;
-      /**
-       * Format: uuid
-       * @description UUID tài nguyên liên quan (nếu trích xuất được UUID hợp lệ)
-       * @example 80000000-0000-4000-8000-000000000001
-       */
-      resourceId: string | null;
-      /**
-       * @description Tóm tắt ngắn hiển thị trên Agent Hub
-       * @example POST /api/v1/shopping-plans -> 201
-       */
-      summary: string | null;
-      /**
-       * Format: date-time
-       * @example 2026-12-29T04:20:00.000Z
-       */
-      createdAt: string;
     };
     CreateAgentTokenDto: {
       /**
@@ -2381,7 +2293,7 @@ export interface components {
        */
       quantity: number;
       /** @example Cây chịu bóng tốt, phù hợp ban công ít nắng */
-      rationale?: string | null;
+      rationale?: Record<string, never> | null;
       /**
        * @example [
        *       "Tránh đặt sát luồng gió điều hòa"
@@ -2409,9 +2321,9 @@ export interface components {
        * Format: uuid
        * @example null
        */
-      convertedOrderId?: string | null;
+      convertedOrderId?: Record<string, never> | null;
       /** @example Ưu tiên cây dễ chăm */
-      notes?: string | null;
+      notes?: Record<string, never> | null;
       items: components['schemas']['ShoppingPlanItemResponseDto'][];
       /**
        * Format: date-time
@@ -2444,9 +2356,9 @@ export interface components {
        * Format: uuid
        * @example null
        */
-      convertedOrderId?: string | null;
+      convertedOrderId?: Record<string, never> | null;
       /** @example Ưu tiên cây dễ chăm */
-      notes?: string | null;
+      notes?: Record<string, never> | null;
       /**
        * @description Tổng số dòng sản phẩm trong kế hoạch
        * @example 3
@@ -2475,12 +2387,12 @@ export interface components {
        * @description Ngân sách dự kiến mới (VND, số nguyên dương; truyền null để xóa)
        * @example 1200000
        */
-      budgetVnd?: number | null;
+      budgetVnd?: Record<string, never> | null;
       /**
        * @description Ghi chú tổng quan mới (truyền null để xóa)
        * @example Đã đổi sang chậu cỡ vừa
        */
-      notes?: string | null;
+      notes?: Record<string, never> | null;
       /** @description Danh sách 1–20 dòng sản phẩm thay thế toàn bộ danh sách hiện tại */
       items?: components['schemas']['ShoppingPlanItemInputDto'][];
     };
@@ -2523,7 +2435,7 @@ export interface components {
        */
       availabilityStatus: 'OK' | 'INSUFFICIENT_STOCK' | 'NOT_AVAILABLE';
       /** @example Cây chịu bóng tốt */
-      rationale?: string | null;
+      rationale?: Record<string, never> | null;
       /** @example [] */
       warnings: string[];
     };
@@ -2578,7 +2490,7 @@ export interface components {
        * @description Ghi chú ánh sáng / vị trí đặt cây (mặc định từ lightRequirement của sản phẩm)
        * @example Cạnh cửa sổ hướng Đông, ánh sáng tán xạ
        */
-      lightNote?: string | null;
+      lightNote?: Record<string, never> | null;
       /**
        * @description Chu kỳ tưới nước theo ngày lịch GMT+7 (1-30 ngày; mặc định copy từ sản phẩm)
        * @example 3
@@ -2597,7 +2509,7 @@ export interface components {
        * @description Mốc tưới nước gần nhất (ISO 8601). Bỏ trống mặc định NOW(); truyền null tường minh để đánh dấu chưa tưới (đến hạn ngay hôm nay).
        * @example 2026-12-28T09:00:00.000Z
        */
-      lastWateredAt?: string | null;
+      lastWateredAt?: Record<string, never> | null;
     };
     CarePlanResponseDto: {
       /** Format: uuid */
@@ -2607,7 +2519,7 @@ export interface components {
       /** Format: uuid */
       productId: string;
       /** Format: uuid */
-      orderItemId: string | null;
+      orderItemId: Record<string, never> | null;
       nickname: string;
       lightNote: string | null;
       wateringIntervalDays: number;
@@ -2637,7 +2549,7 @@ export interface components {
       /** Format: uuid */
       productId: string;
       /** Format: uuid */
-      orderItemId: string | null;
+      orderItemId: Record<string, never> | null;
       nickname: string;
       lightNote: string | null;
       wateringIntervalDays: number;
@@ -2687,7 +2599,7 @@ export interface components {
       /** Format: uuid */
       productId: string;
       /** Format: uuid */
-      orderItemId: string | null;
+      orderItemId: Record<string, never> | null;
       nickname: string;
       lightNote: string | null;
       wateringIntervalDays: number;
@@ -2725,7 +2637,7 @@ export interface components {
        * @description Ghi chú vị trí / ánh sáng mới (truyền null để xóa)
        * @example Gần ban công có rèm che
        */
-      lightNote?: string | null;
+      lightNote?: Record<string, never> | null;
       /**
        * @description Danh sách hướng dẫn chăm sóc mới
        * @example [
@@ -2754,7 +2666,7 @@ export interface components {
        * @description Ghi chú tùy chọn cho lần chăm sóc
        * @example Tưới 300ml nước sạch, đất thoát nước tốt
        */
-      note?: string | null;
+      note?: Record<string, never> | null;
       /**
        * Format: date-time
        * @description Thời điểm thực hiện (ISO 8601 timestamptz). Mặc định NOW(), không được vượt quá hiện tại +5 phút.
@@ -2805,32 +2717,6 @@ export interface operations {
       };
       /** @description Kết nối PostgreSQL chưa sẵn sàng hoặc bị lỗi (503 Service Unavailable) */
       503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  UsersController_getMe: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['UserProfileResponseDto'];
-        };
-      };
-      /** @description Thiếu hoặc không hợp lệ access token (UNAUTHORIZED) */
-      401: {
         headers: {
           [name: string]: unknown;
         };
@@ -3106,6 +2992,32 @@ export interface operations {
       };
     };
   };
+  UsersController_getMe: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UserProfileResponseDto'];
+        };
+      };
+      /** @description Thiếu hoặc không hợp lệ access token (UNAUTHORIZED) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   CategoriesController_findAllActive: {
     parameters: {
       query?: never;
@@ -3320,56 +3232,6 @@ export interface operations {
       };
       /** @description Trùng slug danh mục (CATEGORY_SLUG_EXISTS) */
       409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  UploadsController_uploadProductImage: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'multipart/form-data': {
-          /**
-           * Format: binary
-           * @description Ảnh sản phẩm (JPEG/PNG/WebP, tối đa 5MB)
-           */
-          file: string;
-        };
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['UploadProductImageResponseDto'];
-        };
-      };
-      /** @description Thiếu file, vượt quá 5MB (FILE_TOO_LARGE) hoặc sai magic bytes (INVALID_FILE_TYPE) */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Thiếu hoặc sai access token (UNAUTHORIZED) */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Chỉ ADMIN mới được phép truy cập (FORBIDDEN) */
-      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -3757,6 +3619,56 @@ export interface operations {
       };
     };
   };
+  UploadsController_uploadProductImage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': {
+          /**
+           * Format: binary
+           * @description Ảnh sản phẩm (JPEG/PNG/WebP, tối đa 5MB)
+           */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UploadProductImageResponseDto'];
+        };
+      };
+      /** @description Thiếu file, vượt quá 5MB (FILE_TOO_LARGE) hoặc sai magic bytes (INVALID_FILE_TYPE) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Thiếu hoặc sai access token (UNAUTHORIZED) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chỉ ADMIN mới được phép truy cập (FORBIDDEN) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   OrdersController_findAll: {
     parameters: {
       query?: {
@@ -3837,7 +3749,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN) */
+      /** @description Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN), hoặc vi phạm ràng buộc Agent PAT (AGENT_SCOPE_DENIED, AGENT_PAYMENT_METHOD_NOT_ALLOWED, AGENT_POINTS_NOT_ALLOWED, AGENT_ORDER_AMOUNT_EXCEEDED) */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3853,6 +3765,13 @@ export interface operations {
       };
       /** @description Không đủ tồn kho (INSUFFICIENT_STOCK), vượt quá 2 đơn VNPAY đang chờ thanh toán (TOO_MANY_PENDING_PAYMENTS) hoặc kế hoạch mua sắm không ở trạng thái DRAFT (SHOPPING_PLAN_NOT_DRAFT) */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Vượt giới hạn tốc độ token (TOO_MANY_REQUESTS) hoặc vượt số đơn tối đa trong ngày GMT+7 (AGENT_DAILY_ORDER_LIMIT_EXCEEDED) */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -3948,7 +3867,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN) */
+      /** @description Chỉ CUSTOMER mới được phép truy cập (FORBIDDEN), thiếu scope order (AGENT_SCOPE_DENIED), hoặc PAT không phải token đã tạo đơn (AGENT_ORDER_CANCEL_FORBIDDEN) */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4181,45 +4100,6 @@ export interface operations {
       };
       /** @description Đơn không ở trạng thái CANCELLED & REFUND_PENDING hoặc không phải VNPAY (INVALID_ORDER_TRANSITION) */
       409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  ProductReviewsController_findProductReviews: {
-    parameters: {
-      query?: {
-        page?: number;
-        limit?: number;
-      };
-      header?: never;
-      path: {
-        /** @description UUID sản phẩm */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['PublicReviewItemResponseDto'][];
-        };
-      };
-      /** @description UUID hoặc query phân trang không hợp lệ (VALIDATION_ERROR) */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Sản phẩm không tồn tại hoặc không khả dụng (NOT_FOUND) */
-      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -4679,51 +4559,6 @@ export interface operations {
         content: {
           'application/json': components['schemas']['VnpayIpnResponseDto'];
         };
-      };
-    };
-  };
-  AgentAuditController_findAuditLogs: {
-    parameters: {
-      query?: {
-        page?: number;
-        limit?: number;
-        /** @description Lọc nhật ký theo UUID của một Agent PAT thuộc người dùng hiện tại */
-        tokenId?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['AgentAuditLogItemResponseDto'][];
-        };
-      };
-      /** @description Query phân trang hoặc tokenId UUID không hợp lệ (VALIDATION_ERROR) */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Thiếu hoặc sai access token (UNAUTHORIZED) */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Chỉ CUSTOMER (JWT) được truy cập (FORBIDDEN / AGENT_SCOPE_DENIED) */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
     };
   };

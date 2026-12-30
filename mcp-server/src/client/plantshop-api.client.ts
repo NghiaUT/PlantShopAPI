@@ -52,13 +52,29 @@ export class PlantShopApiError extends Error {
   }
 }
 
-const GUARDRAIL_ERROR_CODES = new Set([
-  'AGENT_PAYMENT_METHOD_NOT_ALLOWED',
-  'AGENT_POINTS_NOT_ALLOWED',
-  'AGENT_ORDER_AMOUNT_EXCEEDED',
-  'AGENT_DAILY_ORDER_LIMIT_EXCEEDED',
-  'AGENT_ORDER_CANCEL_FORBIDDEN',
-]);
+function mapGuardrailErrorToMcpMessage(
+  errorCode: string,
+  message: string,
+  normalizedFrontendBaseUrl: string,
+): string | undefined {
+  const agentHubUrl = `${normalizedFrontendBaseUrl}/agent-hub`;
+  const ordersUrl = `${normalizedFrontendBaseUrl}/orders`;
+
+  switch (errorCode) {
+    case 'AGENT_PAYMENT_METHOD_NOT_ALLOWED':
+      return `Agent PAT only supports Cash-on-Delivery (COD) orders [${errorCode}]: ${message}. For VNPay or other payment methods, use preview_plan_checkout to provide a handoffUrl so the user can complete checkout on the Web.`;
+    case 'AGENT_ORDER_AMOUNT_EXCEEDED':
+      return `Order subtotal exceeds the PAT maxOrderSubtotal limit [${errorCode}]: ${message}. Use preview_plan_checkout to provide a handoffUrl for manual Web checkout, or adjust the token limit at ${agentHubUrl}.`;
+    case 'AGENT_DAILY_ORDER_LIMIT_EXCEEDED':
+      return `Daily order limit (GMT+7) reached for this PAT [${errorCode}]: ${message}. Use preview_plan_checkout to provide a handoffUrl for manual Web checkout, or update limits at ${agentHubUrl}.`;
+    case 'AGENT_POINTS_NOT_ALLOWED':
+      return `This PAT does not allow redeeming Green Points [${errorCode}]: ${message}. Retry place_cod_order_from_plan without usedPoints (or usedPoints: 0), or use preview_plan_checkout to provide a handoffUrl for manual Web checkout.`;
+    case 'AGENT_ORDER_CANCEL_FORBIDDEN':
+      return `Agent PAT cannot cancel this order because it was not created by the current token [${errorCode}]: ${message}. Direct the user to cancel the order on the Web at ${ordersUrl} (or use preview_plan_checkout with handoffUrl for user-managed Web orders).`;
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Maps REST `AppException` codes and HTTP statuses to actionable LLM instructions (`FR-036`).
@@ -70,7 +86,8 @@ export function mapApiErrorToMcpMessage(
   frontendBaseUrl: string,
   details?: Record<string, unknown>,
 ): string {
-  const agentHubUrl = `${frontendBaseUrl.replace(/\/+$/, '')}/agent-hub`;
+  const normalizedFrontendBaseUrl = frontendBaseUrl.replace(/\/+$/, '');
+  const agentHubUrl = `${normalizedFrontendBaseUrl}/agent-hub`;
 
   if (statusCode === 401 || errorCode === 'UNAUTHORIZED' || errorCode === 'INVALID_AGENT_TOKEN') {
     return `Authentication required or invalid Agent Token (${errorCode ?? 'UNAUTHORIZED'}). Direct the user to ${agentHubUrl} to create or copy a Personal Access Token (ps_pat_...) and pass it in the Authorization Bearer header.`;
@@ -88,8 +105,15 @@ export function mapApiErrorToMcpMessage(
     return `Verified email is required before placing orders via an Agent PAT [${errorCode}]. Direct the user to verify their email and manage tokens at ${agentHubUrl}.`;
   }
 
-  if (errorCode && GUARDRAIL_ERROR_CODES.has(errorCode)) {
-    return `Agent token guardrail blocked this action [${errorCode}]: ${message}. Use preview_plan_checkout to provide a handoffUrl so the user can complete checkout manually on the Web.`;
+  if (errorCode) {
+    const guardrailMessage = mapGuardrailErrorToMcpMessage(
+      errorCode,
+      message,
+      normalizedFrontendBaseUrl,
+    );
+    if (guardrailMessage) {
+      return guardrailMessage;
+    }
   }
 
   if (statusCode === 429 || errorCode === 'TOO_MANY_REQUESTS') {

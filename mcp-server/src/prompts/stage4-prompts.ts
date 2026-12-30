@@ -44,9 +44,10 @@ function registerMcpPrompt<TArgs extends PromptArgsShape = Record<string, never>
 }
 
 /**
- * Registers Stage 4.3 MCP Prompts (`T-408`, `FR-036`):
+ * Registers Stage 4.3 & 4.4 MCP Prompts (`T-408`, `T-411`, `FR-036`):
  * - `plan-green-space`
  * - `track-orders-and-restock`
+ * - `daily-plant-care-briefing`
  */
 export function registerStage4Prompts(server: McpServer, _client: PlantShopApiClient): void {
   registerMcpPrompt(
@@ -100,6 +101,32 @@ export function registerStage4Prompts(server: McpServer, _client: PlantShopApiCl
               '1. Call list_my_orders to check active and recent orders.',
               '2. Call list_wishlist to check saved items and their current stock availability.',
               '3. Call list_notifications to highlight unread restock alerts and any AGENT_ORDER_PLACED alerts.',
+            ].join('\n'),
+          },
+        },
+      ],
+    }),
+  );
+
+  registerMcpPrompt(
+    server,
+    'daily-plant-care-briefing',
+    {
+      title: 'Daily Plant Care Briefing',
+      description:
+        'Check due or overdue plants, explain careTips, and propose log_care_action when the user confirms care.',
+    },
+    () => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: [
+              'Please give me my daily plant care briefing in PlantShop:',
+              '1. Call get_due_care_tasks to fetch active plants that are due or overdue for watering today (GMT+7).',
+              '2. Summarize each due/overdue plant with its nickname, overdueDays, lightNote, and explain its careTips clearly.',
+              '3. Ask me which plants I have cared for today, and propose calling log_care_action (e.g. WATER, FERTILIZE, PRUNE, MIST, or NOTE) once I confirm.',
             ].join('\n'),
           },
         },

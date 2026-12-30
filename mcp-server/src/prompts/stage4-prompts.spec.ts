@@ -30,7 +30,7 @@ function createMockServer() {
   return { server, prompts };
 }
 
-describe('Stage 4.3 MCP Prompts (T-408)', () => {
+describe('Stage 4.3 & 4.4 MCP Prompts (T-408, T-411)', () => {
   let prompts: Map<string, RegisteredPromptEntry>;
 
   beforeEach(() => {
@@ -39,8 +39,12 @@ describe('Stage 4.3 MCP Prompts (T-408)', () => {
     registerStage4Prompts(mock.server, {} as PlantShopApiClient);
   });
 
-  it('should register plan-green-space and track-orders-and-restock prompts', () => {
-    expect(Array.from(prompts.keys())).toEqual(['plan-green-space', 'track-orders-and-restock']);
+  it('should register plan-green-space, track-orders-and-restock, and daily-plant-care-briefing prompts', () => {
+    expect(Array.from(prompts.keys())).toEqual([
+      'plan-green-space',
+      'track-orders-and-restock',
+      'daily-plant-care-briefing',
+    ]);
   });
 
   it('plan-green-space prompt should validate optional args and return structured workflow instructions', async () => {
@@ -81,5 +85,19 @@ describe('Stage 4.3 MCP Prompts (T-408)', () => {
     expect(text).toContain('list_wishlist');
     expect(text).toContain('list_notifications');
     expect(text).toContain('AGENT_ORDER_PLACED');
+  });
+
+  it('daily-plant-care-briefing prompt should guide get_due_care_tasks, careTips, and log_care_action (T-411)', async () => {
+    const entry = prompts.get('daily-plant-care-briefing')!;
+    expect(entry.config.argsSchema).toBeUndefined();
+
+    const result = await entry.handler();
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0].role).toBe('user');
+    const text = (result.messages[0].content as { text: string }).text;
+    expect(text).toContain('get_due_care_tasks');
+    expect(text).toContain('careTips');
+    expect(text).toContain('log_care_action');
+    expect(text).toContain('GMT+7');
   });
 });

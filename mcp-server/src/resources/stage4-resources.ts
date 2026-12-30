@@ -3,10 +3,11 @@ import { PlantShopApiClient } from '../client/plantshop-api.client';
 import { buildApiContext } from '../tools/tool-helpers';
 
 /**
- * Registers Stage 4.3 MCP Resources (`T-408`, `FR-036`):
+ * Registers Stage 4.3 & 4.4 MCP Resources (`T-408`, `T-411`, `FR-036`):
  * - `plantshop://categories` (Guest)
  * - `plantshop://me/summary` (`read`)
  * - `plantshop://plans/{planId}` (`read`)
+ * - `plantshop://care/due` (`read`)
  */
 export function registerStage4Resources(server: McpServer, client: PlantShopApiClient): void {
   server.registerResource(
@@ -78,6 +79,33 @@ export function registerStage4Resources(server: McpServer, client: PlantShopApiC
         'GET',
         `/shopping-plans/${encodeURIComponent(rawPlanId)}`,
         buildApiContext('resource:shopping-plan-detail', extra),
+      );
+
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'application/json',
+            text: JSON.stringify(data, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerResource(
+    'care-due',
+    'plantshop://care/due',
+    {
+      title: 'Due Plant Care Tasks',
+      description: 'Active plant care plans due or overdue for watering today (GMT+7).',
+      mimeType: 'application/json',
+    },
+    async (uri, extra) => {
+      const data = await client.request(
+        'GET',
+        '/care-plans/due',
+        buildApiContext('resource:care-due', extra),
       );
 
       return {

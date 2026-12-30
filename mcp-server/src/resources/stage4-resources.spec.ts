@@ -32,7 +32,7 @@ function createMockServer() {
   return { server, resources };
 }
 
-describe('Stage 4.3 MCP Resources (T-408)', () => {
+describe('Stage 4.3 & 4.4 MCP Resources (T-408, T-411)', () => {
   let mockClient: jest.Mocked<Pick<PlantShopApiClient, 'request'>>;
   let resources: Map<string, RegisteredResourceEntry>;
 
@@ -45,15 +45,18 @@ describe('Stage 4.3 MCP Resources (T-408)', () => {
     registerStage4Resources(mock.server, mockClient as unknown as PlantShopApiClient);
   });
 
-  it('should register all 3 Stage 4.3 resources with application/json mimeType', () => {
+  it('should register all 4 Stage 4 resources with application/json mimeType', () => {
     expect(Array.from(resources.keys())).toEqual([
       'categories',
       'me-summary',
       'shopping-plan-detail',
+      'care-due',
     ]);
     expect(resources.get('categories')?.uriOrTemplate).toBe('plantshop://categories');
     expect(resources.get('me-summary')?.uriOrTemplate).toBe('plantshop://me/summary');
     expect(resources.get('shopping-plan-detail')?.config.mimeType).toBe('application/json');
+    expect(resources.get('care-due')?.uriOrTemplate).toBe('plantshop://care/due');
+    expect(resources.get('care-due')?.config.mimeType).toBe('application/json');
   });
 
   it('plantshop://categories should fetch GET /categories and return JSON', async () => {
@@ -152,5 +155,27 @@ describe('Stage 4.3 MCP Resources (T-408)', () => {
     await expect(entry.handler(new URL('plantshop://me/summary'), {})).rejects.toThrow(
       'http://localhost:5173/agent-hub',
     );
+  });
+
+  it('plantshop://care/due should fetch GET /care-plans/due with Bearer token (T-411)', async () => {
+    const dueTasks = { items: [{ id: 'cp-1', nickname: 'Peace Lily', overdueDays: 1 }], total: 1 };
+    mockClient.request.mockResolvedValue(dueTasks);
+
+    const entry = resources.get('care-due')!;
+    const extra: McpRequestExtra = {
+      authInfo: { token: 'Bearer ps_pat_read', clientId: 'c1', scopes: ['read'] },
+    };
+    const result = await entry.handler(new URL('plantshop://care/due'), extra);
+
+    expect(mockClient.request).toHaveBeenCalledWith('GET', '/care-plans/due', {
+      authorization: 'Bearer ps_pat_read',
+      mcpTool: 'resource:care-due',
+    });
+    expect(result.contents).toHaveLength(1);
+    expect(result.contents[0]).toMatchObject({
+      uri: 'plantshop://care/due',
+      mimeType: 'application/json',
+    });
+    expect(JSON.parse((result.contents[0] as { text: string }).text)).toEqual(dueTasks);
   });
 });
