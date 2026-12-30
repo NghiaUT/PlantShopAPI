@@ -77,10 +77,13 @@ function loadInitialCartState(): StoredCartState {
 
     if (typeof parsed === 'object' && parsed !== null) {
       const obj = parsed as { items?: unknown; shoppingPlanId?: unknown };
+      const validItems = Array.isArray(obj.items) ? obj.items.filter(isValidCartItem) : [];
       return {
-        items: Array.isArray(obj.items) ? obj.items.filter(isValidCartItem) : [],
+        items: validItems,
         shoppingPlanId:
-          typeof obj.shoppingPlanId === 'string' && obj.shoppingPlanId.length > 0
+          validItems.length > 0 &&
+          typeof obj.shoppingPlanId === 'string' &&
+          obj.shoppingPlanId.length > 0
             ? obj.shoppingPlanId
             : null,
       };
@@ -196,6 +199,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const next = itemsRef.current.filter((item) => item.productId !== productId);
     itemsRef.current = next;
     setItems(next);
+    if (next.length === 0) {
+      setShoppingPlanId(null);
+    }
   }, []);
 
   const clearCart = useCallback(() => {

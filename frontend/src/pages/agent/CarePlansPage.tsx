@@ -65,6 +65,7 @@ export function CarePlansPage() {
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<CareTab>('due');
+  const [gardenStatusFilter, setGardenStatusFilter] = useState<'active' | 'paused'>('active');
   const [duePlans, setDuePlans] = useState<DueCarePlanItem[]>([]);
   const [allPlans, setAllPlans] = useState<CarePlan[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
@@ -112,7 +113,11 @@ export function CarePlansPage() {
         setDuePlans(res.items);
         setMeta(res.meta);
       } else {
-        const res = await getCarePlans({ page, limit: 12 });
+        const res = await getCarePlans({
+          isActive: gardenStatusFilter === 'active',
+          page,
+          limit: 12,
+        });
         setAllPlans(res.items);
         setMeta(res.meta);
       }
@@ -125,7 +130,7 @@ export function CarePlansPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, page, showToast]);
+  }, [activeTab, gardenStatusFilter, page, showToast]);
 
   useEffect(() => {
     void loadCarePlans();
@@ -311,8 +316,13 @@ export function CarePlansPage() {
         isActive: editIsActive,
       });
       showToast({ type: 'success', title: 'Đã cập nhật lịch chăm sóc' });
+      const editedId = editTarget.id;
       setEditTarget(null);
       await loadCarePlans();
+      if (selectedDetail?.id === editedId) {
+        const refreshed = await getCarePlanDetail(editedId);
+        setSelectedDetail(refreshed);
+      }
     } catch (err) {
       showToast({
         type: 'error',
@@ -387,27 +397,54 @@ export function CarePlansPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant={activeTab === 'due' ? 'primary' : 'outline'}
-          size="sm"
-          onClick={() => {
-            setActiveTab('due');
-            setPage(1);
-          }}
-        >
-          Cần tưới hôm nay
-        </Button>
-        <Button
-          variant={activeTab === 'all' ? 'primary' : 'outline'}
-          size="sm"
-          onClick={() => {
-            setActiveTab('all');
-            setPage(1);
-          }}
-        >
-          Vườn cây của tôi
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={activeTab === 'due' ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => {
+              setActiveTab('due');
+              setPage(1);
+            }}
+          >
+            Cần tưới hôm nay
+          </Button>
+          <Button
+            variant={activeTab === 'all' ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => {
+              setActiveTab('all');
+              setPage(1);
+            }}
+          >
+            Vườn cây của tôi
+          </Button>
+        </div>
+
+        {activeTab === 'all' && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant={gardenStatusFilter === 'active' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => {
+                setGardenStatusFilter('active');
+                setPage(1);
+              }}
+            >
+              Đang theo dõi
+            </Button>
+            <Button
+              variant={gardenStatusFilter === 'paused' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => {
+                setGardenStatusFilter('paused');
+                setPage(1);
+              }}
+            >
+              Đã tạm dừng
+            </Button>
+          </div>
+        )}
       </div>
 
       {displayedPlans.length === 0 ? (
@@ -416,18 +453,34 @@ export function CarePlansPage() {
           title={
             activeTab === 'due'
               ? 'Hôm nay không có cây nào cần tưới!'
-              : 'Vườn cây của bạn đang trống'
+              : gardenStatusFilter === 'paused'
+                ? 'Không có cây nào đang tạm dừng'
+                : 'Vườn cây của bạn đang trống'
           }
           description={
             activeTab === 'due'
               ? 'Tất cả cây trong vườn đều đã được tưới đúng hạn.'
-              : 'Hãy thêm cây từ đơn hàng đã giao hoặc từ danh mục PlantShop để bắt đầu theo dõi.'
+              : gardenStatusFilter === 'paused'
+                ? 'Các cây bạn tạm dừng theo dõi lịch tưới sẽ xuất hiện tại đây để bạn bật lại bất cứ lúc nào.'
+                : 'Hãy thêm cây từ đơn hàng đã giao hoặc từ danh mục PlantShop để bắt đầu theo dõi.'
           }
           action={
-            <Button variant="primary" onClick={handleOpenCreateModal}>
-              <Plus className="h-4 w-4" />
-              Thêm cây mới
-            </Button>
+            activeTab === 'all' && gardenStatusFilter === 'paused' ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setGardenStatusFilter('active');
+                  setPage(1);
+                }}
+              >
+                Xem cây đang theo dõi
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={handleOpenCreateModal}>
+                <Plus className="h-4 w-4" />
+                Thêm cây mới
+              </Button>
+            )
           }
         />
       ) : (
