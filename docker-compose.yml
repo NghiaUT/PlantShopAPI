@@ -54,6 +54,30 @@ services:
       retries: 5
       start_period: 20s
 
+  mcp-server:
+    build: ./mcp-server
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      - API_BASE_URL=http://api:${PORT:-3000}/api/v1
+      - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:5173}
+      - MCP_PORT=${MCP_PORT:-3001}
+      - MCP_GUEST_RATE_LIMIT_PER_MINUTE=${MCP_GUEST_RATE_LIMIT_PER_MINUTE:-30}
+    ports:
+      - '${MCP_PORT:-3001}:${MCP_PORT:-3001}'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://localhost:'' + (process.env.MCP_PORT || 3001) + ''/health'').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
 volumes:
   pg_data:
   uploads_data:
