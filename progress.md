@@ -9,17 +9,30 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 4 — Hoàn thành `T-413` (`13/17` tasks Phase 4; sẵn sàng `T-414`)                                                 |
+| **Phase hiện tại**                  | Phase 4 — Hoàn thành `T-414` (`14/17` tasks Phase 4; sẵn sàng `T-415` & `T-416`)                                      |
 | **Milestone mục tiêu**              | **M4 — Agent-Native Web & Standalone MCP** *(chưa ấn định ngày; đã đạt M1, M2, M3)*                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất đồng bộ Phase 1–4 trên `PRD.md`, `requirements/`, `architecture/`, `planning/`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `46 / 50` (`T-101`..`T-306`, `T-401`..`T-413` hoàn thành)                                                              |
-| **Task tiếp theo (Next Unblocked)** | **`T-414`** — Implement `GET /llms.txt`, cập nhật `docker-compose.yml` (service `mcp-server`) & rà soát Swagger `/docs` |
+| **Tiến độ Implementation Tasks**    | `47 / 50` (`T-101`..`T-306`, `T-401`..`T-414` hoàn thành)                                                              |
+| **Task tiếp theo (Next Unblocked)** | **`T-415`** — Implement các trang Phase 4 trên `frontend/` *(cũng mở khóa song song **`T-416`** E2E/MCP Integration)* |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-30`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-30] — Hoàn thành Task T-414 (`GET /llms.txt`, `docker-compose.yml` `mcp-server` & Swagger `/docs` Audit)
+
+- **Task đã xử lý:** `T-414` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Discovery `GET /llms.txt` (`src/modules/llms/`, `src/main.ts`, `src/app.module.ts`):** tạo `LlmsModule`, `LlmsController` (`@Public()`, `@BypassEnvelope()`, `@Header('Content-Type', 'text/plain; charset=utf-8')`) và `LlmsService` công bố tổng quan PlantShop, `MCP_PUBLIC_URL`, Guest Mode tools, `${FRONTEND_BASE_URL}/agent-hub`, 3 PAT scopes (`read`, `plan`, `order`), quy tắc an toàn Default-Deny / VNPay Web Handoff / COD opt-in và link `/docs`, `/docs-json`; loại trừ `GET /llms.txt` khỏi global prefix `/api/v1`.
+  - **Docker Compose (`docker-compose.yml`):** bổ sung service `mcp-server` (`build: ./mcp-server`, `depends_on: api: condition: service_healthy`, cổng `${MCP_PORT:-3001}`, healthcheck `/health`, truyền `API_BASE_URL`, `FRONTEND_BASE_URL`, `MCP_PORT`, `MCP_GUEST_RATE_LIMIT_PER_MINUTE`).
+  - **Swagger `/docs` & OpenAPI Types (`src/main.ts`, `mcp-server/src/generated/openapi.d.ts`):** cập nhật mô tả Swagger Phase 4, rà soát đồng bộ 21 controllers / 60 endpoints và sinh lại `openapi.d.ts` khớp 60 operations (bao gồm `/llms.txt`).
+  - **Unit Tests (`llms.service.spec.ts`, `llms.controller.spec.ts`, `agent-audit.interceptor.spec.ts`):** hoàn thiện 7 unit tests cho `LlmsService` & `LlmsController` (`0 it.todo`), cập nhật `LlmsController` vào `EXPECTED_APP_CONTROLLERS` của ma trận Default-Deny.
+- **Kiểm chứng đã chạy:**
+  - Root (`plantshop-api`): `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`38 passed, 38 total` suites; `1402 passed, 1402 total` tests; `99%` Stmts, `94.11%` Branch, `96.21%` Funcs, `99.05%` Lines).
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`12 passed, 12 total` suites; `104 passed, 104 total` tests; `100%` Stmts, `98.85%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-415`** (Frontend Phase 4) & **`T-416`** (E2E Tests `IT-05`..`IT-08`).
 
 ### [2026-12-30] — Hoàn thành Task T-413 (2 MCP Direct Order Tools & Unit Tests `mcp-server/`)
 
