@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['eslint.config.mjs', 'dist/**', 'frontend/**'],
+    ignores: ['eslint.config.mjs', 'dist/**', 'frontend/**', 'mcp-server/**'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
