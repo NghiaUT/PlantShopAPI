@@ -28,6 +28,7 @@ import { CarePlansController } from '../../modules/care-plans/care-plans.control
 import { AdminCategoriesController } from '../../modules/categories/admin-categories.controller';
 import { CategoriesController } from '../../modules/categories/categories.controller';
 import { HealthController } from '../../modules/health/health.controller';
+import { LlmsController } from '../../modules/llms/llms.controller';
 import { NotificationsController } from '../../modules/notifications/notifications.controller';
 import { AdminOrdersController } from '../../modules/orders/admin-orders.controller';
 import { OrdersController } from '../../modules/orders/orders.controller';
@@ -1115,6 +1116,7 @@ describe('AgentAuditInterceptor, Filter Guard-Error Coordination & V1 @AgentScop
       AgentTokensController,
       ShoppingPlansController,
       CarePlansController,
+      LlmsController,
     ];
 
     it.each([

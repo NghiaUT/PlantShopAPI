@@ -28,6 +28,7 @@ import { AgentAuditModule } from './modules/agent-audit/agent-audit.module';
 import { AgentTokensModule } from './modules/agent-tokens/agent-tokens.module';
 import { ShoppingPlansModule } from './modules/shopping-plans/shopping-plans.module';
 import { CarePlansModule } from './modules/care-plans/care-plans.module';
+import { LlmsModule } from './modules/llms/llms.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 
 /**
@@ -62,6 +63,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     AgentTokensModule,
     ShoppingPlansModule,
     CarePlansModule,
+    LlmsModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
