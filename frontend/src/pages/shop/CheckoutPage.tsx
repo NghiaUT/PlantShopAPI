@@ -31,7 +31,7 @@ import { Button, EmptyState } from '../../components/ui';
 export function CheckoutPage() {
   const navigate = useNavigate();
   const { user, refreshProfile } = useAuth();
-  const { items, clearCart } = useCart();
+  const { items, shoppingPlanId, clearShoppingPlanId, clearCart } = useCart();
   const { showToast } = useToast();
 
   const [receiverName, setReceiverName] = useState(user?.fullName ?? '');
@@ -309,6 +309,7 @@ export function CheckoutPage() {
         address: trimmedAddress,
         paymentMethod,
         usedPoints: preview.usedPoints,
+        ...(shoppingPlanId ? { shoppingPlanId } : {}),
       });
 
       clearCart();
@@ -353,6 +354,30 @@ export function CheckoutPage() {
           <ArrowLeft className="h-4 w-4" />
           Quay lại giỏ hàng
         </Link>
+
+        {shoppingPlanId && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest-600/30 bg-sage-100/60 px-4 py-3 text-sm text-forest-900">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-forest-700" />
+              <span>
+                Đơn hàng đang liên kết với kế hoạch mua sắm{' '}
+                <Link
+                  to={`/agent/checkout/${shoppingPlanId}`}
+                  className="font-mono text-xs font-semibold underline hover:text-forest-700"
+                >
+                  {shoppingPlanId}
+                </Link>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={clearShoppingPlanId}
+              className="text-xs font-medium text-stone-600 underline hover:text-stone-900"
+            >
+              Gỡ liên kết
+            </button>
+          </div>
+        )}
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-forest-900 sm:text-3xl">
           Thanh toán đơn hàng
         </h1>

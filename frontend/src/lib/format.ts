@@ -137,6 +137,18 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   [ERROR_CODES.ORDER_ITEM_NOT_FOUND]: 'Không tìm thấy sản phẩm trong đơn hàng của bạn.',
   [ERROR_CODES.ORDER_NOT_DELIVERED]: 'Chỉ có thể đánh giá sản phẩm sau khi đơn hàng đã giao thành công.',
   [ERROR_CODES.REVIEW_ALREADY_EXISTS]: 'Bạn đã đánh giá sản phẩm này trong đơn hàng rồi.',
+
+  [ERROR_CODES.AGENT_SCOPE_DENIED]: 'Agent Token không có quyền (scope) thực hiện thao tác này.',
+  [ERROR_CODES.AGENT_TOKEN_LIMIT_REACHED]: 'Bạn đã đạt giới hạn tối đa 5 Agent Token đang hoạt động.',
+  [ERROR_CODES.EMAIL_NOT_VERIFIED_FOR_AGENT_ORDER]: 'Vui lòng xác thực email trước khi tạo Agent Token có quyền đặt đơn (order).',
+  [ERROR_CODES.AGENT_PAYMENT_METHOD_NOT_ALLOWED]: 'Agent chỉ được phép đặt đơn COD, không hỗ trợ VNPay trực tiếp.',
+  [ERROR_CODES.AGENT_POINTS_NOT_ALLOWED]: 'Agent Token này không được phép sử dụng Green Points.',
+  [ERROR_CODES.AGENT_ORDER_AMOUNT_EXCEEDED]: 'Giá trị đơn hàng vượt quá hạn mức cho phép của Agent Token.',
+  [ERROR_CODES.AGENT_DAILY_ORDER_LIMIT_EXCEEDED]: 'Agent Token đã đạt giới hạn số đơn hàng trong ngày.',
+  [ERROR_CODES.AGENT_ORDER_CANCEL_FORBIDDEN]: 'Agent chỉ có thể hủy đơn hàng do chính token đó tạo.',
+  [ERROR_CODES.DUPLICATE_PLAN_ITEM]: 'Kế hoạch mua sắm có sản phẩm bị trùng lặp.',
+  [ERROR_CODES.SHOPPING_PLAN_NOT_DRAFT]: 'Chỉ có thể chỉnh sửa hoặc nạp kế hoạch đang ở trạng thái DRAFT.',
+  [ERROR_CODES.CARE_PLAN_PLANT_ONLY]: 'Chỉ có thể tạo lịch chăm sóc cho sản phẩm thuộc loại cây cảnh (PLANT).',
 };
 
 export function getApiErrorMessage(err: unknown, fallback = 'Đã có lỗi xảy ra'): string {

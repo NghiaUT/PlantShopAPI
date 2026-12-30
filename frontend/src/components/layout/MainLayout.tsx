@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  Bot,
+  ClipboardList,
   Heart,
   Leaf,
   LogOut,
@@ -10,6 +12,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Sprout,
   User,
   X,
 } from 'lucide-react';
@@ -29,10 +32,13 @@ export function MainLayout() {
   const { user, isAuthenticated, isAdmin, isCustomer, logout } = useAuth();
   const { totalItems } = useCart();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
   const loadUnreadCount = useCallback(async () => {
     if (!isCustomer) {
@@ -72,14 +78,48 @@ export function MainLayout() {
     };
   }, []);
 
+  useEffect(() => {
+    setUserMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!userMenuOpen) {
+      return;
+    }
+    const handleClickOutside = (event: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [userMenuOpen]);
+
   const handleLogout = async () => {
     await logout();
     setMobileOpen(false);
+    setUserMenuOpen(false);
     navigate('/');
   };
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+      isActive
+        ? 'bg-sage-200/80 text-forest-900'
+        : 'text-stone-700 hover:bg-stone-100 hover:text-forest-900'
+    }`;
+
+  const dropdownItemClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
       isActive
         ? 'bg-sage-200/80 text-forest-900'
         : 'text-stone-700 hover:bg-stone-100 hover:text-forest-900'
@@ -171,11 +211,16 @@ export function MainLayout() {
             )}
 
             {isAuthenticated && user ? (
-              <div className="hidden items-center gap-2 md:flex">
-                <Link
-                  to="/account"
-                  className="flex items-center gap-2 rounded-xl border border-border-warm bg-stone-50 px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-100"
+              <div ref={userMenuRef} className="relative hidden md:block">
+                <button
+                  type="button"
+                  onClick={() => setUserMenuOpen((prev) => !prev)}
+                  aria-expanded={userMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label="Menu tài khoản"
+                  className="flex items-center gap-2 rounded-xl border border-border-warm bg-stone-50 px-3 py-1.5 text-sm font-medium text-stone-800 transition-colors hover:bg-stone-100"
                 >
+                  <Menu className="h-4 w-4 text-stone-600" />
                   <User className="h-4 w-4 text-forest-800" />
                   <span className="max-w-32 truncate">{user.fullName}</span>
                   {isCustomer && (
@@ -183,16 +228,79 @@ export function MainLayout() {
                       {user.greenPoints} điểm
                     </span>
                   )}
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  title="Đăng xuất"
-                  aria-label="Đăng xuất"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100 hover:text-red-600"
-                >
-                  <LogOut className="h-4 w-4" />
                 </button>
+
+                {userMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-40 mt-2 w-60 rounded-2xl border border-border-warm bg-white p-1.5 shadow-lg"
+                  >
+                    <NavLink
+                      to="/account"
+                      role="menuitem"
+                      onClick={() => setUserMenuOpen(false)}
+                      className={dropdownItemClass}
+                    >
+                      <User className="h-4 w-4 text-forest-700" />
+                      Thông tin tài khoản
+                    </NavLink>
+
+                    {isCustomer && (
+                      <>
+                        <div className="my-1 border-t border-border-warm" />
+                        <NavLink
+                          to="/plans"
+                          role="menuitem"
+                          onClick={() => setUserMenuOpen(false)}
+                          className={dropdownItemClass}
+                        >
+                          <ClipboardList className="h-4 w-4 text-forest-700" />
+                          Kế hoạch
+                        </NavLink>
+                        <NavLink
+                          to="/care-plans"
+                          role="menuitem"
+                          onClick={() => setUserMenuOpen(false)}
+                          className={dropdownItemClass}
+                        >
+                          <Sprout className="h-4 w-4 text-forest-700" />
+                          Chăm sóc
+                        </NavLink>
+                        <NavLink
+                          to="/agent-hub"
+                          role="menuitem"
+                          onClick={() => setUserMenuOpen(false)}
+                          className={dropdownItemClass}
+                        >
+                          <Bot className="h-4 w-4 text-forest-700" />
+                          Agent Hub
+                        </NavLink>
+                        <NavLink
+                          to="/orders"
+                          role="menuitem"
+                          onClick={() => setUserMenuOpen(false)}
+                          className={({ isActive }) =>
+                            `${dropdownItemClass({ isActive })} lg:hidden`
+                          }
+                        >
+                          <Package className="h-4 w-4 text-forest-700" />
+                          Đơn hàng của tôi
+                        </NavLink>
+                      </>
+                    )}
+
+                    <div className="my-1 border-t border-border-warm" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleLogout}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Đăng xuất
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="hidden items-center gap-2 md:flex">
@@ -236,6 +344,23 @@ export function MainLayout() {
                 <>
                   <NavLink to="/orders" onClick={() => setMobileOpen(false)} className={navClass}>
                     Đơn hàng của tôi
+                  </NavLink>
+                  <NavLink to="/plans" onClick={() => setMobileOpen(false)} className={navClass}>
+                    Kế hoạch mua sắm
+                  </NavLink>
+                  <NavLink
+                    to="/care-plans"
+                    onClick={() => setMobileOpen(false)}
+                    className={navClass}
+                  >
+                    Lịch chăm sóc cây
+                  </NavLink>
+                  <NavLink
+                    to="/agent-hub"
+                    onClick={() => setMobileOpen(false)}
+                    className={navClass}
+                  >
+                    Agent Hub
                   </NavLink>
                   <NavLink to="/wishlist" onClick={() => setMobileOpen(false)} className={navClass}>
                     Danh sách yêu thích

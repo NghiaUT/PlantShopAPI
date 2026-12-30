@@ -89,8 +89,41 @@ export type ReviewStatus = (typeof ReviewStatus)[keyof typeof ReviewStatus];
 
 export const NotificationType = {
   BACK_IN_STOCK: 'BACK_IN_STOCK',
+  AGENT_ORDER_PLACED: 'AGENT_ORDER_PLACED',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
+
+export const AgentScope = {
+  READ: 'read',
+  PLAN: 'plan',
+  ORDER: 'order',
+} as const;
+export type AgentScope = (typeof AgentScope)[keyof typeof AgentScope];
+
+export const ShoppingPlanStatus = {
+  DRAFT: 'DRAFT',
+  CONVERTED: 'CONVERTED',
+  ARCHIVED: 'ARCHIVED',
+} as const;
+export type ShoppingPlanStatus =
+  (typeof ShoppingPlanStatus)[keyof typeof ShoppingPlanStatus];
+
+export const ShoppingPlanItemAvailabilityStatus = {
+  OK: 'OK',
+  INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
+  NOT_AVAILABLE: 'NOT_AVAILABLE',
+} as const;
+export type ShoppingPlanItemAvailabilityStatus =
+  (typeof ShoppingPlanItemAvailabilityStatus)[keyof typeof ShoppingPlanItemAvailabilityStatus];
+
+export const CareActionType = {
+  WATER: 'WATER',
+  FERTILIZE: 'FERTILIZE',
+  PRUNE: 'PRUNE',
+  MIST: 'MIST',
+  NOTE: 'NOTE',
+} as const;
+export type CareActionType = (typeof CareActionType)[keyof typeof CareActionType];
 
 // 29 mã lỗi chuẩn khớp src/common/constants/error-codes.ts
 export const ERROR_CODES = {
@@ -129,6 +162,19 @@ export const ERROR_CODES = {
   ORDER_ITEM_NOT_FOUND: 'ORDER_ITEM_NOT_FOUND',
   ORDER_NOT_DELIVERED: 'ORDER_NOT_DELIVERED',
   REVIEW_ALREADY_EXISTS: 'REVIEW_ALREADY_EXISTS',
+
+  // Phase 4: Agent PAT, Shopping Plans & Care Plans
+  AGENT_SCOPE_DENIED: 'AGENT_SCOPE_DENIED',
+  AGENT_TOKEN_LIMIT_REACHED: 'AGENT_TOKEN_LIMIT_REACHED',
+  EMAIL_NOT_VERIFIED_FOR_AGENT_ORDER: 'EMAIL_NOT_VERIFIED_FOR_AGENT_ORDER',
+  AGENT_PAYMENT_METHOD_NOT_ALLOWED: 'AGENT_PAYMENT_METHOD_NOT_ALLOWED',
+  AGENT_POINTS_NOT_ALLOWED: 'AGENT_POINTS_NOT_ALLOWED',
+  AGENT_ORDER_AMOUNT_EXCEEDED: 'AGENT_ORDER_AMOUNT_EXCEEDED',
+  AGENT_DAILY_ORDER_LIMIT_EXCEEDED: 'AGENT_DAILY_ORDER_LIMIT_EXCEEDED',
+  AGENT_ORDER_CANCEL_FORBIDDEN: 'AGENT_ORDER_CANCEL_FORBIDDEN',
+  DUPLICATE_PLAN_ITEM: 'DUPLICATE_PLAN_ITEM',
+  SHOPPING_PLAN_NOT_DRAFT: 'SHOPPING_PLAN_NOT_DRAFT',
+  CARE_PLAN_PLANT_ONLY: 'CARE_PLAN_PLANT_ONLY',
 } as const;
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
@@ -369,6 +415,7 @@ export interface OrderListItem {
   cancelReason: string | null;
   cancelledBy: CancelledBy | null;
   paymentExpiresAt: string | null;
+  createdByAgentTokenId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -384,6 +431,7 @@ export interface CreateOrderPayload {
   address: string;
   paymentMethod: PaymentMethod;
   usedPoints: number;
+  shoppingPlanId?: string;
 }
 
 export interface CreateOrderResponse extends OrderDetail {
@@ -445,15 +493,240 @@ export interface WishlistItem {
   createdAt: string;
 }
 
+export interface NotificationMetadata {
+  productId?: string;
+  orderId?: string;
+  tokenId?: string;
+  tokenName?: string;
+  totalAmount?: number;
+}
+
 export interface NotificationItem {
   id: string;
   type: NotificationType;
   title: string;
   message: string;
-  metadata: {
-    productId?: string;
-  };
+  metadata: NotificationMetadata;
   isRead: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+// Phase 4: Agent Tokens & Audit Logs
+export type AgentTokenExpiryDays = 7 | 30 | 90;
+
+export interface CreateAgentTokenPayload {
+  name: string;
+  scopes: AgentScope[];
+  expiresInDays: AgentTokenExpiryDays;
+  allowUsePoints?: boolean;
+  maxOrdersPerDay?: number;
+  maxOrderSubtotal?: number;
+  shippingReceiverName?: string;
+  shippingPhone?: string;
+  shippingAddress?: string;
+}
+
+export interface CreateAgentTokenResponse {
+  id: string;
+  name: string;
+  token: string;
+  tokenPrefix: string;
+  scopes: AgentScope[];
+  allowUsePoints: boolean;
+  maxOrdersPerDay: number | null;
+  maxOrderSubtotal: number | null;
+  shippingReceiverName: string | null;
+  shippingPhone: string | null;
+  shippingAddress: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface AgentToken {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: AgentScope[];
+  allowUsePoints: boolean;
+  maxOrdersPerDay: number | null;
+  maxOrderSubtotal: number | null;
+  shippingReceiverName: string | null;
+  shippingPhone: string | null;
+  shippingAddress: string | null;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface RevokeAgentTokenResponse {
+  id: string;
+  revokedAt: string;
+}
+
+export interface AgentAuditLog {
+  id: string;
+  tokenId: string | null;
+  tokenPrefix: string;
+  mcpTool: string | null;
+  method: string;
+  path: string;
+  statusCode: number;
+  errorCode: string | null;
+  resourceType: string | null;
+  resourceId: string | null;
+  summary: string | null;
+  createdAt: string;
+}
+
+// Phase 4: Shopping Plans & Checkout Preview
+export interface ShoppingPlanSpaceProfile {
+  lightRequirement?: LightRequirement;
+  hasPets?: boolean;
+  wateringIntervalDays?: number;
+  roomNote?: string;
+}
+
+export interface ShoppingPlanItem {
+  id: string;
+  productId: string;
+  productName: string;
+  productType: ProductType;
+  size: ProductSize | null;
+  price: number;
+  stock: number;
+  isAvailable: boolean;
+  quantity: number;
+  rationale: string | null;
+  warnings: string[];
+}
+
+export interface ShoppingPlanListItem {
+  id: string;
+  title: string;
+  spaceProfile: ShoppingPlanSpaceProfile | null;
+  budgetVnd: number | null;
+  status: ShoppingPlanStatus;
+  convertedOrderId: string | null;
+  notes: string | null;
+  itemCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShoppingPlan {
+  id: string;
+  title: string;
+  spaceProfile: ShoppingPlanSpaceProfile | null;
+  budgetVnd: number | null;
+  status: ShoppingPlanStatus;
+  convertedOrderId: string | null;
+  notes: string | null;
+  items: ShoppingPlanItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CheckoutPreviewPricing {
+  subtotal: number;
+  shippingFee: number;
+  maxUsedPoints: number;
+  usedPoints: number;
+  discountAmount: number;
+  totalAmount: number;
+  earnedPoints: number;
+}
+
+export interface CheckoutPreviewItem {
+  productId: string;
+  productName: string;
+  unitPrice: number;
+  quantity: number;
+  availableStock: number;
+  availabilityStatus: ShoppingPlanItemAvailabilityStatus;
+  rationale: string | null;
+  warnings: string[];
+}
+
+export interface ShoppingPlanCheckoutPreview {
+  planId: string;
+  status: ShoppingPlanStatus;
+  canCheckout: boolean;
+  handoffUrl: string;
+  pricing: CheckoutPreviewPricing;
+  budgetVnd: number | null;
+  isWithinBudget: boolean | null;
+  items: CheckoutPreviewItem[];
+}
+
+// Phase 4: Care Plans & Care Logs
+export interface CareLog {
+  id: string;
+  carePlanId: string;
+  actionType: CareActionType;
+  note: string | null;
+  performedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CarePlan {
+  id: string;
+  userId: string;
+  productId: string;
+  orderItemId: string | null;
+  nickname: string;
+  lightNote: string | null;
+  wateringIntervalDays: number;
+  careTips: string[];
+  lastWateredAt: string | null;
+  isActive: boolean;
+  nextWateringDate: string;
+  isDue: boolean;
+  overdueDays: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DueCarePlanItem extends CarePlan {
+  todayGmt7: string;
+}
+
+export interface CarePlanDetail extends CarePlan {
+  logs: CareLog[];
+}
+
+export interface CreateCarePlanPayload {
+  orderItemId?: string;
+  productId?: string;
+  nickname?: string;
+  lightNote?: string | null;
+  wateringIntervalDays?: number;
+  careTips?: string[];
+  lastWateredAt?: string | null;
+}
+
+export interface UpdateCarePlanPayload {
+  nickname?: string;
+  wateringIntervalDays?: number;
+  lightNote?: string | null;
+  careTips?: string[];
+  isActive?: boolean;
+}
+
+export interface CreateCareLogPayload {
+  actionType: CareActionType;
+  note?: string | null;
+  performedAt?: string;
+}
+
+export interface CreateCareLogResponse {
+  log: CareLog;
+  carePlan: CarePlan;
+}
+
+export interface DeleteCarePlanResponse {
+  deleted: boolean;
 }

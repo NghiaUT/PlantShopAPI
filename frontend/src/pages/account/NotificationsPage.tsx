@@ -3,8 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Bell, Check, Clock } from 'lucide-react';
 import { getNotifications, markNotificationRead } from '../../api/engagement';
 import { useToast } from '../../context/ToastContext';
-import { formatDateTime, getApiErrorMessage } from '../../lib/format';
-import type { NotificationItem, PaginationMeta } from '../../types/api';
+import { formatDateTime, formatVnd, getApiErrorMessage } from '../../lib/format';
+import { NotificationType, type NotificationItem, type PaginationMeta } from '../../types/api';
 import {
   Badge,
   Button,
@@ -78,6 +78,23 @@ export function NotificationsPage() {
     navigate(`/products/${productId}`);
   };
 
+  const handleViewOrder = async (notification: NotificationItem) => {
+    const orderId = notification.metadata?.orderId;
+    if (!orderId) return;
+
+    if (!notification.isRead) {
+      setProcessingId(notification.id);
+      try {
+        await markNotificationRead(notification.id);
+      } catch {
+        // Still allow navigating to the order even if mark-read fails.
+      } finally {
+        setProcessingId(null);
+      }
+    }
+    navigate(`/orders/${orderId}`);
+  };
+
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
       <div className="mb-6">
@@ -143,6 +160,18 @@ export function NotificationsPage() {
 
                     <p className="mt-1.5 text-sm leading-relaxed text-stone-700">{n.message}</p>
 
+                    {n.type === NotificationType.AGENT_ORDER_PLACED && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium text-forest-800">
+                        <Badge tone="blue">Agent đặt đơn</Badge>
+                        <span>
+                          {n.metadata?.tokenName ? `Token: ${n.metadata.tokenName}` : 'Đơn hàng từ Agent'}
+                        </span>
+                        {typeof n.metadata?.totalAmount === 'number' && (
+                          <span>• Tổng tiền: {formatVnd(n.metadata.totalAmount)}</span>
+                        )}
+                      </div>
+                    )}
+
                     <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-stone-500">
                       <Clock className="h-3.5 w-3.5" />
                       {formatDateTime(n.createdAt)}
@@ -170,6 +199,18 @@ export function NotificationsPage() {
                         onClick={() => void handleViewProduct(n)}
                       >
                         Xem sản phẩm
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+
+                    {n.type === NotificationType.AGENT_ORDER_PLACED && n.metadata?.orderId && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={isProcessing}
+                        onClick={() => void handleViewOrder(n)}
+                      >
+                        Xem đơn hàng
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Button>
                     )}

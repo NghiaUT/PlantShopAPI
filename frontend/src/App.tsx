@@ -26,6 +26,11 @@ import { NotificationsPage } from './pages/account/NotificationsPage';
 import { OrdersPage } from './pages/orders/OrdersPage';
 import { OrderDetailPage } from './pages/orders/OrderDetailPage';
 
+// Agent-Native Phase 4
+import { AgentHubPage } from './pages/agent/AgentHubPage';
+import { ShoppingPlansPage } from './pages/agent/ShoppingPlansPage';
+import { CarePlansPage } from './pages/agent/CarePlansPage';
+
 // Admin
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
@@ -77,6 +82,10 @@ export default function App() {
           <Route path="/orders/:id" element={<OrderDetailPage />} />
           <Route path="/wishlist" element={<WishlistPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/agent-hub" element={<AgentHubPage />} />
+          <Route path="/plans" element={<ShoppingPlansPage />} />
+          <Route path="/agent/checkout/:planId" element={<ShoppingPlansPage />} />
+          <Route path="/care-plans" element={<CarePlansPage />} />
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />

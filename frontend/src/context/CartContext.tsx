@@ -33,9 +33,12 @@ export type CartProductInput = Pick<
 
 interface CartContextValue {
   items: CartItem[];
+  shoppingPlanId: string | null;
   totalItems: number;
   subtotal: number;
   addItem: (product: CartProductInput, quantity?: number) => void;
+  loadPlanItems: (planId: string, planItems: CartItem[]) => void;
+  clearShoppingPlanId: () => void;
   updateQuantity: (productId: string, quantity: number) => void;
   removeItem: (productId: string) => void;
   clearCart: () => void;
@@ -43,38 +46,70 @@ interface CartContextValue {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-function loadInitialCart(): CartItem[] {
+interface StoredCartState {
+  items: CartItem[];
+  shoppingPlanId: string | null;
+}
+
+function isValidCartItem(item: unknown): item is CartItem {
+  return (
+    typeof item === 'object' &&
+    item !== null &&
+    typeof (item as CartItem).productId === 'string' &&
+    typeof (item as CartItem).quantity === 'number' &&
+    (item as CartItem).quantity > 0
+  );
+}
+
+function loadInitialCartState(): StoredCartState {
   try {
     const raw = localStorage.getItem(CART_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) return { items: [], shoppingPlanId: null };
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is CartItem =>
-        typeof item === 'object' &&
-        item !== null &&
-        typeof (item as CartItem).productId === 'string' &&
-        typeof (item as CartItem).quantity === 'number' &&
-        (item as CartItem).quantity > 0,
-    );
+
+    // Backward-compatible with V1 array format in localStorage (plantshop_cart_v1).
+    if (Array.isArray(parsed)) {
+      return {
+        items: parsed.filter(isValidCartItem),
+        shoppingPlanId: null,
+      };
+    }
+
+    if (typeof parsed === 'object' && parsed !== null) {
+      const obj = parsed as { items?: unknown; shoppingPlanId?: unknown };
+      return {
+        items: Array.isArray(obj.items) ? obj.items.filter(isValidCartItem) : [],
+        shoppingPlanId:
+          typeof obj.shoppingPlanId === 'string' && obj.shoppingPlanId.length > 0
+            ? obj.shoppingPlanId
+            : null,
+      };
+    }
+
+    return { items: [], shoppingPlanId: null };
   } catch {
-    return [];
+    return { items: [], shoppingPlanId: null };
   }
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>(loadInitialCart);
+  const [initialState] = useState<StoredCartState>(loadInitialCartState);
+  const [items, setItems] = useState<CartItem[]>(initialState.items);
+  const [shoppingPlanId, setShoppingPlanId] = useState<string | null>(
+    initialState.shoppingPlanId,
+  );
   const itemsRef = useRef<CartItem[]>(items);
   const { showToast } = useToast();
 
   useEffect(() => {
     itemsRef.current = items;
     try {
-      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+      const payload: StoredCartState = { items, shoppingPlanId };
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota errors.
     }
-  }, [items]);
+  }, [items, shoppingPlanId]);
 
   const addItem = useCallback(
     (product: CartProductInput, quantity = 1) => {
@@ -166,7 +201,43 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const clearCart = useCallback(() => {
     itemsRef.current = [];
     setItems([]);
+    setShoppingPlanId(null);
   }, []);
+
+  const clearShoppingPlanId = useCallback(() => {
+    setShoppingPlanId(null);
+  }, []);
+
+  const loadPlanItems = useCallback(
+    (planId: string, planItems: CartItem[]) => {
+      const validItems = planItems
+        .filter((item) => item.stock > 0 && item.quantity > 0)
+        .slice(0, MAX_CART_ITEMS)
+        .map((item) => ({
+          ...item,
+          quantity: Math.max(1, Math.min(MAX_ITEM_QUANTITY, Math.min(item.stock, item.quantity))),
+        }));
+
+      if (validItems.length === 0) {
+        showToast({
+          type: 'error',
+          title: 'Không có sản phẩm khả dụng để nạp vào giỏ',
+          description: 'Các sản phẩm trong kế hoạch hiện đã hết hàng hoặc ngừng kinh doanh.',
+        });
+        return;
+      }
+
+      itemsRef.current = validItems;
+      setItems(validItems);
+      setShoppingPlanId(planId);
+      showToast({
+        type: 'success',
+        title: 'Đã nạp kế hoạch mua sắm vào giỏ hàng',
+        description: `Đã thêm ${validItems.length} sản phẩm khả dụng.`,
+      });
+    },
+    [showToast],
+  );
 
   const totalItems = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
@@ -182,9 +253,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     <CartContext.Provider
       value={{
         items,
+        shoppingPlanId,
         totalItems,
         subtotal,
         addItem,
+        loadPlanItems,
+        clearShoppingPlanId,
         updateQuantity,
         removeItem,
         clearCart,
