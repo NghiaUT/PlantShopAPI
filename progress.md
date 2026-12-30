@@ -9,17 +9,53 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 4 — Hoàn thành Stage 4.3 (`T-409` xong; `10/17` tasks Phase 4; sẵn sàng `T-411` & `T-412`)                       |
+| **Phase hiện tại**                  | Phase 4 — Hoàn thành `T-413` (`13/17` tasks Phase 4; sẵn sàng `T-414`)                                                 |
 | **Milestone mục tiêu**              | **M4 — Agent-Native Web & Standalone MCP** *(chưa ấn định ngày; đã đạt M1, M2, M3)*                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất đồng bộ Phase 1–4 trên `PRD.md`, `requirements/`, `architecture/`, `planning/`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `43 / 50` (`T-101`..`T-306`, `T-401`..`T-410` hoàn thành)                                                              |
-| **Task tiếp theo (Next Unblocked)** | **`T-411`** — Bổ sung 5 MCP Care Tools, Resource & Prompt *(cũng mở khóa song song **`T-412`** Agent Direct COD)*     |
+| **Tiến độ Implementation Tasks**    | `46 / 50` (`T-101`..`T-306`, `T-401`..`T-413` hoàn thành)                                                              |
+| **Task tiếp theo (Next Unblocked)** | **`T-414`** — Implement `GET /llms.txt`, cập nhật `docker-compose.yml` (service `mcp-server`) & rà soát Swagger `/docs` |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
-| **Cập nhật lần cuối**               | `2026-12-29`                                                                                                            |
+| **Cập nhật lần cuối**               | `2026-12-30`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-30] — Hoàn thành Task T-413 (2 MCP Direct Order Tools & Unit Tests `mcp-server/`)
+
+- **Task đã xử lý:** `T-413` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **OpenAPI Types (`mcp-server/src/generated/openapi.d.ts`):** đồng bộ lại từ Swagger `/docs-json` sau `T-412` (bổ sung `shoppingPlanId`, optional `items`/`receiverName`/`phone`/`address` trên `CreateOrderDto` và `createdByAgentTokenId` trên response đơn hàng).
+  - **2 MCP Direct Order Tools (`mcp-server/src/tools/agent-orders.tools.ts`, `mcp-server/src/tools/index.ts`):** đăng ký `place_cod_order_from_plan` (`POST /orders`, chỉ gửi `shoppingPlanId`, `paymentMethod: 'COD'`, `usedPoints?`, gắn `destructiveHint: true`) và `cancel_agent_order` (`PATCH /orders/:id/cancel`, `cancelReason?`, gắn `destructiveHint: true`).
+  - **Guardrail Error Mapping (`mcp-server/src/client/plantshop-api.client.ts`):** bổ sung `mapGuardrailErrorToMcpMessage` dịch rõ các mã `AGENT_PAYMENT_METHOD_NOT_ALLOWED`, `AGENT_ORDER_AMOUNT_EXCEEDED`, `AGENT_DAILY_ORDER_LIMIT_EXCEEDED`, `AGENT_POINTS_NOT_ALLOWED` và `AGENT_ORDER_CANCEL_FORBIDDEN` sang hướng dẫn `preview_plan_checkout` / `handoffUrl` hoặc hủy đơn trên Web `/orders`.
+  - **Unit Tests (`mcp-server/src/tools/agent-orders.tools.spec.ts`):** phủ đăng ký tool, `destructiveHint: true`, validate schema `zod`, payload `POST /orders` & `PATCH /orders/:id/cancel`, forwarding `Authorization` + `X-MCP-Tool`, và ánh xạ lỗi guardrail/scope/cancel (`0 it.todo`).
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`12 passed, 12 total` suites; `104 passed, 104 total` tests; `100%` Stmts, `98.85%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-414`** (`GET /llms.txt`, cập nhật `docker-compose.yml` service `mcp-server` & rà soát Swagger `/docs`).
+
+### [2026-12-30] — Hoàn thành Task T-412 (Agent Direct COD Orders, Cancel theo Token & Event `order.placed_by_agent`)
+
+- **Task đã xử lý:** `T-412` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Event & Entities (`src/common/events/order-placed-by-agent.event.ts`, `order.entity.ts`, `notification.entity.ts`, `notifications.constants.ts`):** định nghĩa `ORDER_PLACED_BY_AGENT_EVENT` (`OrderPlacedByAgentEvent`), ánh xạ `Order.createdByAgentTokenId` (`ON DELETE SET NULL`), mở rộng `NotificationMetadata` và `AGENT_ORDER_PLACED_NOTIFICATION_TITLE`.
+  - **DTO & Controller (`create-order.dto.ts`, `order-response.dto.ts`, `orders.controller.ts`):** dùng `@ValidateIf((_obj, v) => v !== undefined)` cho `items`/`receiverName`/`phone`/`address`, thêm `createdByAgentTokenId` vào `OrderListItemResponseDto`, truyền `@CurrentAuthContext()` vào `create` và `cancel`.
+  - **Orders & Notifications Services (`orders.service.ts`, `notifications.service.ts`):** triển khai luồng Agent Direct COD (`COD` only, bắt buộc `DRAFT` `shoppingPlanId`, cấm `items`/`shipping*`, khóa `agent_tokens -> users -> shopping_plans -> products ASC`, kiểm tra `maxOrdersPerDay` theo `GMT+7`, `maxOrderSubtotal`, `allowUsePoints`), cô lập hủy đơn theo `created_by_agent_token_id` (`403 AGENT_ORDER_CANCEL_FORBIDDEN`), phát `order.placed_by_agent` sau commit và listener fail-safe tạo thông báo `AGENT_ORDER_PLACED`.
+  - **Unit Tests (`orders.service.spec.ts`, `notifications.service.spec.ts`):** hoàn thiện đầy đủ unit tests cho tất cả nhánh `T-412` (`0 it.todo`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build`: Pass (`0 errors, 0 warnings`).
+  - `npm.cmd run test:cov`: Pass (`36 passed, 36 total` suites; `1395 passed, 1395 total` tests; `98.99%` Stmts, `94.1%` Branch, `96.18%` Funcs, `99.04%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-413`** (2 MCP Direct Order Tools `place_cod_order_from_plan`, `cancel_agent_order` & Unit Tests `mcp-server/`).
+
+### [2026-12-30] — Hoàn thành Task T-411 (5 MCP Care Tools, Resource `plantshop://care/due` & Prompt `daily-plant-care-briefing` trong `mcp-server/`)
+
+- **Task đã xử lý:** `T-411` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **5 MCP Care Tools (`mcp-server/src/tools/care-plans.tools.ts`, `mcp-server/src/tools/index.ts`):** đăng ký `list_care_plans` (`GET /care-plans`, `readOnlyHint: true`), `get_due_care_tasks` (`GET /care-plans/due`, `readOnlyHint: true`), `create_care_plan` (`POST /care-plans`, `readOnlyHint: false`, kiểm tra XOR `orderItemId`/`productId`), `update_care_plan` (`PATCH /care-plans/:id`, `readOnlyHint: false`, tách `carePlanId` khỏi body) và `log_care_action` (`POST /care-plans/:id/logs`, `readOnlyHint: false`, tách `carePlanId` khỏi body), chuyển tiếp `Authorization` + `X-MCP-Tool`.
+  - **MCP Resource & Prompt (`mcp-server/src/resources/stage4-resources.ts`, `mcp-server/src/prompts/stage4-prompts.ts`):** bổ sung Resource `care-due` (`plantshop://care/due`, `GET /care-plans/due`, `application/json`) và Prompt `daily-plant-care-briefing` (gọi `get_due_care_tasks`, giải thích `careTips`, đề xuất `log_care_action` khi người dùng xác nhận).
+  - **Unit Tests (`mcp-server/src/tools/care-plans.tools.spec.ts`, `stage4-resources.spec.ts`, `stage4-prompts.spec.ts`):** phủ toàn bộ 5 tools, schema `zod`, XOR `orderItemId`/`productId`, `Authorization` + `X-MCP-Tool`, Resource `plantshop://care/due` và Prompt `daily-plant-care-briefing`.
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`11 passed, 11 total` suites; `99 passed, 99 total` tests; `100%` Stmts, `98.78%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-412`** (Agent Direct COD Orders, Cancel theo Token & `AGENT_ORDER_PLACED`).
 
 ### [2026-12-29] — Hoàn thành Task T-409 (Unit Tests `>= 70%` lines & statements trong `mcp-server/` cho Stage 4.3)
 
