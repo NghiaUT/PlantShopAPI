@@ -574,6 +574,75 @@ describe('AgentAuditInterceptor, Filter Guard-Error Coordination & V1 @AgentScop
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(6);
     });
+
+    it('calls touchLastUsedAtIfStale after handler completion for PAT GET 200, POST 201, and handler errors, but not for JWT or VNPay IPN', async () => {
+      const { agentAuditService } = createAuditServiceHarness();
+      const touchLastUsedAtIfStale = jest.fn();
+      const agentTokensService = {
+        touchLastUsedAtIfStale,
+      } as unknown as AgentTokensService;
+      const interceptor = new AgentAuditInterceptor(agentAuditService, agentTokensService);
+      const lastUsedAt = new Date('2026-12-29T09:00:00.000Z');
+      const patToken = createPatPayload({ lastUsedAt });
+
+      // 1. PAT GET 200 -> skips audit, still touches lastUsedAtIfStale
+      const getCtx = createHttpExecutionContext(
+        { method: 'GET', path: '/api/v1/orders', authContext: { type: 'PAT', token: patToken } },
+        200,
+      ).context;
+      await lastValueFrom(interceptor.intercept(getCtx, { handle: () => of({ data: [] }) }));
+      expect(touchLastUsedAtIfStale).toHaveBeenNthCalledWith(1, patToken.id, lastUsedAt);
+
+      // 2. PAT POST 201 -> audits and touches lastUsedAtIfStale
+      const postCtx = createHttpExecutionContext(
+        { method: 'POST', path: '/api/v1/orders', authContext: { type: 'PAT', token: patToken } },
+        201,
+      ).context;
+      await lastValueFrom(interceptor.intercept(postCtx, { handle: () => of({ id: ORDER_ID }) }));
+      expect(touchLastUsedAtIfStale).toHaveBeenNthCalledWith(2, patToken.id, lastUsedAt);
+
+      // 3. PAT handler error -> touches lastUsedAtIfStale
+      const errCtx = createHttpExecutionContext(
+        { method: 'POST', path: '/api/v1/orders', authContext: { type: 'PAT', token: patToken } },
+        201,
+      ).context;
+      await expect(
+        lastValueFrom(
+          interceptor.intercept(errCtx, {
+            handle: () =>
+              throwError(
+                () =>
+                  new AppException({
+                    statusCode: HttpStatus.CONFLICT,
+                    errorCode: ERROR_CODES.INSUFFICIENT_STOCK,
+                    message: 'Out of stock',
+                  }),
+              ),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(AppException);
+      expect(touchLastUsedAtIfStale).toHaveBeenNthCalledWith(3, patToken.id, lastUsedAt);
+
+      // 4. JWT & VNPay IPN -> never touch
+      const jwtCtx = createHttpExecutionContext(
+        { method: 'POST', path: '/api/v1/orders', authContext: { type: 'JWT' } },
+        201,
+      ).context;
+      await lastValueFrom(interceptor.intercept(jwtCtx, { handle: () => of({ id: ORDER_ID }) }));
+
+      const ipnCtx = createHttpExecutionContext(
+        {
+          method: 'GET',
+          path: '/api/v1/payments/vnpay-ipn',
+          authContext: { type: 'PAT', token: patToken },
+        },
+        200,
+      ).context;
+      await lastValueFrom(
+        interceptor.intercept(ipnCtx, { handle: () => of({ RspCode: '00', Message: 'OK' }) }),
+      );
+      expect(touchLastUsedAtIfStale).toHaveBeenCalledTimes(3);
+    });
   });
 
   describe('AllExceptionsFilter + Guard 401/403/429 Audit Coordination', () => {
@@ -1056,6 +1125,75 @@ describe('AgentAuditInterceptor, Filter Guard-Error Coordination & V1 @AgentScop
       });
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(6);
+    });
+
+    it('calls touchLastUsedAtIfStale after handler completion for PAT GET 200, POST 201, and handler errors, but not for JWT or VNPay IPN', async () => {
+      const { agentAuditService } = createAuditServiceHarness();
+      const touchLastUsedAtIfStale = jest.fn();
+      const agentTokensService = {
+        touchLastUsedAtIfStale,
+      } as unknown as AgentTokensService;
+      const interceptor = new AgentAuditInterceptor(agentAuditService, agentTokensService);
+      const lastUsedAt = new Date('2026-12-29T09:00:00.000Z');
+      const patToken = createPatPayload({ lastUsedAt });
+
+      // 1. PAT GET 200 -> skips audit, still touches lastUsedAtIfStale
+      const getCtx = createHttpExecutionContext(
+        { method: 'GET', path: '/api/v1/orders', authContext: { type: 'PAT', token: patToken } },
+        200,
+      ).context;
+      await lastValueFrom(interceptor.intercept(getCtx, { handle: () => of({ data: [] }) }));
+      expect(touchLastUsedAtIfStale).toHaveBeenNthCalledWith(1, patToken.id, lastUsedAt);
+
+      // 2. PAT POST 201 -> audits and touches lastUsedAtIfStale
+      const postCtx = createHttpExecutionContext(
+        { method: 'POST', path: '/api/v1/orders', authContext: { type: 'PAT', token: patToken } },
+        201,
+      ).context;
+      await lastValueFrom(interceptor.intercept(postCtx, { handle: () => of({ id: ORDER_ID }) }));
+      expect(touchLastUsedAtIfStale).toHaveBeenNthCalledWith(2, patToken.id, lastUsedAt);
+
+      // 3. PAT handler error -> touches lastUsedAtIfStale
+      const errCtx = createHttpExecutionContext(
+        { method: 'POST', path: '/api/v1/orders', authContext: { type: 'PAT', token: patToken } },
+        201,
+      ).context;
+      await expect(
+        lastValueFrom(
+          interceptor.intercept(errCtx, {
+            handle: () =>
+              throwError(
+                () =>
+                  new AppException({
+                    statusCode: HttpStatus.CONFLICT,
+                    errorCode: ERROR_CODES.INSUFFICIENT_STOCK,
+                    message: 'Out of stock',
+                  }),
+              ),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(AppException);
+      expect(touchLastUsedAtIfStale).toHaveBeenNthCalledWith(3, patToken.id, lastUsedAt);
+
+      // 4. JWT & VNPay IPN -> never touch
+      const jwtCtx = createHttpExecutionContext(
+        { method: 'POST', path: '/api/v1/orders', authContext: { type: 'JWT' } },
+        201,
+      ).context;
+      await lastValueFrom(interceptor.intercept(jwtCtx, { handle: () => of({ id: ORDER_ID }) }));
+
+      const ipnCtx = createHttpExecutionContext(
+        {
+          method: 'GET',
+          path: '/api/v1/payments/vnpay-ipn',
+          authContext: { type: 'PAT', token: patToken },
+        },
+        200,
+      ).context;
+      await lastValueFrom(
+        interceptor.intercept(ipnCtx, { handle: () => of({ RspCode: '00', Message: 'OK' }) }),
+      );
+      expect(touchLastUsedAtIfStale).toHaveBeenCalledTimes(3);
     });
   });
 

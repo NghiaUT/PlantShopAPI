@@ -137,10 +137,17 @@ function createServiceHarness(configValues: Record<string, unknown> = {}) {
   const repoFind = jest.fn();
   const repoFindOne = jest.fn();
   const repoUpdate = jest.fn();
+  const qbExecute = jest.fn().mockResolvedValue({ affected: 1 });
+  const qbAndWhere = jest.fn().mockReturnValue({ execute: qbExecute });
+  const qbWhere = jest.fn().mockReturnValue({ andWhere: qbAndWhere });
+  const qbSet = jest.fn().mockReturnValue({ where: qbWhere });
+  const qbUpdate = jest.fn().mockReturnValue({ set: qbSet });
+  const repoCreateQueryBuilder = jest.fn().mockReturnValue({ update: qbUpdate });
   const agentTokenRepository = {
     find: repoFind,
     findOne: repoFindOne,
     update: repoUpdate,
+    createQueryBuilder: repoCreateQueryBuilder,
   } as unknown as Repository<AgentToken>;
 
   const txUserFindOne = jest.fn();
@@ -189,6 +196,12 @@ function createServiceHarness(configValues: Record<string, unknown> = {}) {
     repoFind,
     repoFindOne,
     repoUpdate,
+    repoCreateQueryBuilder,
+    qbUpdate,
+    qbSet,
+    qbWhere,
+    qbAndWhere,
+    qbExecute,
     transaction,
     txUserFindOne,
     txTokenCount,
@@ -966,12 +979,13 @@ describe('AgentTokensService (T-403)', () => {
   });
 
   describe('authenticatePat', () => {
-    it('hashes raw token with SHA-256, resolves active CUSTOMER token, triggers non-blocking lastUsedAt update, and returns { user, token } without tokenHash (FR-030, NFR-016)', async () => {
+    it('hashes raw token with SHA-256, resolves active CUSTOMER token without writing lastUsedAt in guard path, and returns { user, token } without tokenHash (FR-030, NFR-016)', async () => {
       const fixedNow = new Date('2026-12-29T10:00:00.000Z');
       jest.useFakeTimers().setSystemTime(fixedNow);
 
       const rawToken = `${AGENT_TOKEN_RAW_PREFIX}${'ab'.repeat(32)}`;
       const expectedHash = sha256Hex(rawToken);
+      const lastUsedAt = new Date('2026-12-29T09:00:00.000Z');
       const tokenEntity = createMockAgentToken({
         tokenHash: expectedHash,
         scopes: [AgentScope.READ, AgentScope.ORDER],
@@ -982,11 +996,11 @@ describe('AgentTokensService (T-403)', () => {
         shippingPhone: '0912345678',
         shippingAddress: '123 Duong Lang, Ha Noi',
         expiresAt: new Date('2027-01-20T00:00:00.000Z'),
+        lastUsedAt,
       });
 
-      const { service, repoFindOne, repoUpdate } = createServiceHarness();
+      const { service, repoFindOne, repoUpdate, repoCreateQueryBuilder } = createServiceHarness();
       repoFindOne.mockResolvedValue(tokenEntity);
-      repoUpdate.mockResolvedValue({ affected: 1 });
 
       const result = await service.authenticatePat(rawToken);
 
@@ -994,7 +1008,8 @@ describe('AgentTokensService (T-403)', () => {
         where: { tokenHash: expectedHash },
         relations: { user: true },
       });
-      expect(repoUpdate).toHaveBeenCalledWith({ id: tokenEntity.id }, { lastUsedAt: fixedNow });
+      expect(repoUpdate).not.toHaveBeenCalled();
+      expect(repoCreateQueryBuilder).not.toHaveBeenCalled();
       expect(result).toEqual({
         user: {
           sub: CUSTOMER_ID,
@@ -1014,36 +1029,46 @@ describe('AgentTokensService (T-403)', () => {
           shippingPhone: '0912345678',
           shippingAddress: '123 Duong Lang, Ha Noi',
           expiresAt: tokenEntity.expiresAt,
+          lastUsedAt,
         },
       });
       expect(result.token).not.toHaveProperty('tokenHash');
       expect(result.token).not.toHaveProperty('token');
     });
 
-    it('keeps authenticatePat succeeding when non-blocking lastUsedAt update fails asynchronously or synchronously (FR-030)', async () => {
+    it('touchLastUsedAtIfStale skips DB write when lastUsedAt is < 60s old, updates conditionally when null or stale, and stays fail-safe', async () => {
+      const fixedNow = new Date('2026-12-29T10:00:00.000Z');
+      jest.useFakeTimers().setSystemTime(fixedNow);
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-      const rawToken = `${AGENT_TOKEN_RAW_PREFIX}${'cd'.repeat(32)}`;
-      const { service, repoFindOne, repoUpdate } = createServiceHarness();
-      repoFindOne.mockResolvedValue(
-        createMockAgentToken({
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
+      const { service, repoCreateQueryBuilder, qbSet, qbWhere, qbAndWhere, qbExecute } =
+        createServiceHarness();
+
+      // 1. Fresh (< 60s) -> skipped
+      service.touchLastUsedAtIfStale(TOKEN_ID_1, new Date(fixedNow.getTime() - 59_000));
+      expect(repoCreateQueryBuilder).not.toHaveBeenCalled();
+
+      // 2. Null -> conditional update
+      service.touchLastUsedAtIfStale(TOKEN_ID_1, null);
+      expect(repoCreateQueryBuilder).toHaveBeenCalledTimes(1);
+      expect(qbSet).toHaveBeenCalledWith({ lastUsedAt: fixedNow });
+      expect(qbWhere).toHaveBeenCalledWith('id = :tokenId', { tokenId: TOKEN_ID_1 });
+      expect(qbAndWhere).toHaveBeenCalledWith(
+        '(last_used_at IS NULL OR last_used_at < :staleThreshold)',
+        { staleThreshold: new Date(fixedNow.getTime() - 60_000) },
       );
 
-      // Async rejection in background update
-      repoUpdate.mockRejectedValueOnce(new Error('db write timeout'));
-      const res1 = await service.authenticatePat(rawToken);
-      expect(res1.user.sub).toBe(CUSTOMER_ID);
+      // 3. Stale (>= 60s) -> conditional update, async rejection logged fail-safe
+      qbExecute.mockRejectedValueOnce(new Error('db write timeout'));
+      service.touchLastUsedAtIfStale(TOKEN_ID_1, new Date(fixedNow.getTime() - 60_000));
       await Promise.resolve();
       await Promise.resolve();
       expect(errorSpy).toHaveBeenCalledTimes(1);
 
-      // Synchronous throw from repository.update
-      repoUpdate.mockImplementationOnce(() => {
+      // 4. Synchronous throw logged fail-safe
+      repoCreateQueryBuilder.mockImplementationOnce(() => {
         throw new Error('sync update error');
       });
-      const res2 = await service.authenticatePat(rawToken);
-      expect(res2.user.sub).toBe(CUSTOMER_ID);
+      service.touchLastUsedAtIfStale(TOKEN_ID_1, null);
       expect(errorSpy).toHaveBeenCalledTimes(2);
     });
 

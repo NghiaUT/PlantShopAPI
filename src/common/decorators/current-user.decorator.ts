@@ -28,6 +28,7 @@ export interface AgentTokenAuthPayload {
   shippingPhone: string | null;
   shippingAddress: string | null;
   expiresAt: Date;
+  lastUsedAt?: Date | null;
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   AGENT_TOKEN_DISPLAY_PREFIX_LENGTH,
   AGENT_TOKEN_HARD_MAX_ORDER_SUBTOTAL,
   AGENT_TOKEN_HARD_MAX_ORDERS_PER_DAY,
+  AGENT_TOKEN_LAST_USED_UPDATE_INTERVAL_MS,
   AGENT_TOKEN_MAX_ACTIVE_PER_USER,
   AGENT_TOKEN_MIN_ORDER_SUBTOTAL,
   AGENT_TOKEN_MIN_ORDERS_PER_DAY,
@@ -313,8 +314,6 @@ export class AgentTokensService {
       throw error;
     }
 
-    this.touchLastUsedAt(token.id);
-
     return {
       user: {
         sub: token.user.id,
@@ -334,6 +333,7 @@ export class AgentTokensService {
         shippingPhone: token.shippingPhone,
         shippingAddress: token.shippingAddress,
         expiresAt: token.expiresAt,
+        lastUsedAt: token.lastUsedAt,
       },
     };
   }
@@ -503,10 +503,33 @@ export class AgentTokensService {
     };
   }
 
-  private touchLastUsedAt(tokenId: string): void {
+  /**
+   * Cập nhật không chặn (non-blocking, fail-safe) `last_used_at` nếu đã quá ngưỡng
+   * `AGENT_TOKEN_LAST_USED_UPDATE_INTERVAL_MS` (60 giây), được gọi sau khi request qua hết guards & handler
+   * để không gây tranh chấp khóa dòng với `POST /orders` hay spam DB khi bị `429`/`403`.
+   */
+  touchLastUsedAtIfStale(tokenId: string, lastUsedAt?: Date | null): void {
+    const now = new Date();
+    if (
+      lastUsedAt instanceof Date &&
+      now.getTime() - lastUsedAt.getTime() < AGENT_TOKEN_LAST_USED_UPDATE_INTERVAL_MS
+    ) {
+      return;
+    }
+
+    const staleThreshold = new Date(now.getTime() - AGENT_TOKEN_LAST_USED_UPDATE_INTERVAL_MS);
+
     try {
       void Promise.resolve(
-        this.agentTokenRepository.update({ id: tokenId }, { lastUsedAt: new Date() }),
+        this.agentTokenRepository
+          .createQueryBuilder()
+          .update(AgentToken)
+          .set({ lastUsedAt: now })
+          .where('id = :tokenId', { tokenId })
+          .andWhere('(last_used_at IS NULL OR last_used_at < :staleThreshold)', {
+            staleThreshold,
+          })
+          .execute(),
       ).catch((error: unknown) => {
         this.logger.error(
           `Không thể cập nhật last_used_at cho Agent token ${tokenId}`,

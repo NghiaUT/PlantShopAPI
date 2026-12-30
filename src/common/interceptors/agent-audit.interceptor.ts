@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   type NestInterceptor,
+  Optional,
 } from '@nestjs/common';
 import { type Request, type Response } from 'express';
 import { catchError, from, map, mergeMap, type Observable, of, throwError } from 'rxjs';
@@ -11,6 +12,7 @@ import {
   type AgentAuditRequestLike,
   AgentAuditService,
 } from '../../modules/agent-audit/agent-audit.service';
+import { AgentTokensService } from '../../modules/agent-tokens/agent-tokens.service';
 import { isVnpayIpnPath } from '../decorators/bypass-envelope.decorator';
 
 /**
@@ -29,7 +31,10 @@ import { isVnpayIpnPath } from '../decorators/bypass-envelope.decorator';
 export class AgentAuditInterceptor implements NestInterceptor {
   private readonly logger = new Logger(AgentAuditInterceptor.name);
 
-  constructor(private readonly agentAuditService: AgentAuditService) {}
+  constructor(
+    private readonly agentAuditService: AgentAuditService,
+    @Optional() private readonly agentTokensService?: AgentTokensService,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler<unknown>): Observable<unknown> {
     const http = context.switchToHttp();
@@ -47,6 +52,7 @@ export class AgentAuditInterceptor implements NestInterceptor {
 
     return next.handle().pipe(
       mergeMap((payload: unknown) => {
+        this.touchTokenLastUsedAt(request);
         const statusCode = response.statusCode;
         const method = request.method ?? '';
 
@@ -67,11 +73,22 @@ export class AgentAuditInterceptor implements NestInterceptor {
 
         return from(this.safeRecordSuccess(request, statusCode, payload)).pipe(map(() => payload));
       }),
-      catchError((error: unknown) =>
-        from(this.safeRecordException(request, error)).pipe(
+      catchError((error: unknown) => {
+        this.touchTokenLastUsedAt(request);
+        return from(this.safeRecordException(request, error)).pipe(
           mergeMap(() => throwError(() => error)),
-        ),
-      ),
+        );
+      }),
+    );
+  }
+
+  private touchTokenLastUsedAt(request: AgentAuditRequestLike): void {
+    if (request.authContext?.type !== 'PAT') {
+      return;
+    }
+    this.agentTokensService?.touchLastUsedAtIfStale(
+      request.authContext.token.id,
+      request.authContext.token.lastUsedAt,
     );
   }
 
