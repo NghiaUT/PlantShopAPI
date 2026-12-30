@@ -19,21 +19,26 @@ export interface ApiRequestOptions {
 }
 
 interface ApiSuccessEnvelope<T> {
-  success: true;
+  statusCode?: number;
+  message?: string;
+  success?: true;
   data: T;
+  meta?: Record<string, unknown>;
 }
 
 interface ApiErrorPayload {
   code?: string;
   message?: string | string[];
-  details?: Record<string, unknown>;
+  details?: unknown;
 }
 
 interface ApiErrorEnvelope {
+  statusCode?: number;
+  errorCode?: string;
+  message?: string | string[];
+  details?: unknown;
   success?: false;
   error?: ApiErrorPayload | string;
-  message?: string | string[];
-  statusCode?: number;
 }
 
 /**
@@ -45,7 +50,7 @@ export class PlantShopApiError extends Error {
     public readonly errorCode: string | undefined,
     message: string,
     public readonly guidance: string,
-    public readonly details?: Record<string, unknown>,
+    public readonly details?: unknown,
   ) {
     super(guidance);
     this.name = 'PlantShopApiError';
@@ -84,7 +89,7 @@ export function mapApiErrorToMcpMessage(
   errorCode: string | undefined,
   message: string,
   frontendBaseUrl: string,
-  details?: Record<string, unknown>,
+  details?: unknown,
 ): string {
   const normalizedFrontendBaseUrl = frontendBaseUrl.replace(/\/+$/, '');
   const agentHubUrl = `${normalizedFrontendBaseUrl}/agent-hub`;
@@ -94,9 +99,13 @@ export function mapApiErrorToMcpMessage(
   }
 
   if (errorCode === 'AGENT_SCOPE_DENIED') {
+    const detailsRecord =
+      typeof details === 'object' && details !== null && !Array.isArray(details)
+        ? (details as Record<string, unknown>)
+        : undefined;
     const requiredScope =
-      typeof details?.requiredScope === 'string'
-        ? ` (required scope: "${details.requiredScope}")`
+      typeof detailsRecord?.requiredScope === 'string'
+        ? ` (required scope: "${detailsRecord.requiredScope}")`
         : '';
     return `Agent token lacks permission${requiredScope} [${errorCode}]. Ask the user to create a new PAT with the required scope at ${agentHubUrl}, or use preview_plan_checkout to generate a handoffUrl for manual Web checkout.`;
   }
@@ -217,7 +226,10 @@ export class PlantShopApiClient {
         parsed && 'error' in parsed && typeof parsed.error === 'object' && parsed.error !== null
           ? parsed.error
           : undefined;
-      const errorCode = errorObj?.code;
+      const errorCode =
+        parsed && 'errorCode' in parsed && typeof parsed.errorCode === 'string'
+          ? parsed.errorCode
+          : errorObj?.code;
       const fallbackMessage =
         response.statusText || `Request failed with status ${response.status}`;
       const errorMessage = normalizeErrorMessage(
@@ -228,7 +240,10 @@ export class PlantShopApiClient {
             : undefined),
         fallbackMessage,
       );
-      const details = errorObj?.details;
+      const details =
+        parsed && 'details' in parsed && parsed.details !== null && parsed.details !== undefined
+          ? parsed.details
+          : errorObj?.details;
       const guidance = mapApiErrorToMcpMessage(
         response.status,
         errorCode,
@@ -240,6 +255,9 @@ export class PlantShopApiClient {
     }
 
     if (parsed && 'data' in parsed) {
+      if ('meta' in parsed && parsed.meta !== undefined && parsed.meta !== null) {
+        return { data: parsed.data, meta: parsed.meta } as T;
+      }
       return parsed.data;
     }
 

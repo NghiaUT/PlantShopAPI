@@ -211,6 +211,7 @@ describe('Catalog MCP Tools (T-408)', () => {
     expect(schema.safeParse({ maxPrice: 50_000_001 }).success).toBe(false);
     expect(schema.safeParse({ minPrice: 1500.5 }).success).toBe(false);
     expect(schema.safeParse({ page: 0 }).success).toBe(false);
+    expect(schema.safeParse({ productType: 'SOIL_FERTILIZER' }).success).toBe(true);
     expect(schema.safeParse({ productType: 'FERTILIZER' }).success).toBe(false);
     expect(schema.safeParse({ lightRequirement: 'DIRECT_SUN' }).success).toBe(false);
     expect(schema.safeParse({ careLevel: 'EXPERT' }).success).toBe(false);

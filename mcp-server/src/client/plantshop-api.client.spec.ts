@@ -103,9 +103,38 @@ describe('PlantShopApiClient & mapApiErrorToMcpMessage (T-407)', () => {
       );
     });
 
-    it('should return raw JSON when data wrapper is absent and undefined on empty body', async () => {
+    it('should preserve { data, meta } for paginated responses and unwrap data for non-paginated responses', async () => {
       const client = new PlantShopApiClient(apiBaseUrl, frontendBaseUrl);
       expect(client.getFrontendBaseUrl()).toBe('http://localhost:5173');
+
+      const paginatedPayload = {
+        statusCode: 200,
+        message: 'Success',
+        data: [{ id: 'p-1' }],
+        meta: { page: 2, limit: 10, totalItems: 25, totalPages: 3 },
+      };
+      fetchSpy.mockResolvedValueOnce(createFetchResponse(200, paginatedPayload));
+      const paginatedResult = await client.request<{
+        data: Array<{ id: string }>;
+        meta: Record<string, number>;
+      }>('GET', '/products', { mcpTool: 'search_products' });
+      expect(paginatedResult).toEqual({
+        data: [{ id: 'p-1' }],
+        meta: { page: 2, limit: 10, totalItems: 25, totalPages: 3 },
+      });
+
+      fetchSpy.mockResolvedValueOnce(
+        createFetchResponse(200, {
+          statusCode: 200,
+          message: 'Success',
+          data: { id: 'p-1' },
+          meta: null,
+        }),
+      );
+      const singleResult = await client.request<{ id: string }>('GET', '/products/p-1', {
+        mcpTool: 'get_product_detail',
+      });
+      expect(singleResult).toEqual({ id: 'p-1' });
 
       fetchSpy.mockResolvedValueOnce(createFetchResponse(200, { rawKey: 'rawValue' }));
       const rawResult = await client.request<{ rawKey: string }>('GET', '/raw', {
@@ -120,7 +149,105 @@ describe('PlantShopApiClient & mapApiErrorToMcpMessage (T-407)', () => {
       expect(emptyResult).toBeUndefined();
     });
 
-    it('should throw PlantShopApiError with mapped LLM guidance on non-2xx or success: false', async () => {
+    it('should parse flat AllExceptionsFilter error format (errorCode, message, details) and map LLM guidance', async () => {
+      const client = new PlantShopApiClient(apiBaseUrl, frontendBaseUrl);
+
+      fetchSpy.mockResolvedValueOnce(
+        createFetchResponse(403, {
+          statusCode: 403,
+          errorCode: 'AGENT_SCOPE_DENIED',
+          message: 'Agent token thiếu quyền scope "order"',
+          details: { requiredScope: 'order' },
+        }),
+      );
+
+      let caught: unknown;
+      try {
+        await client.request('POST', '/orders', {
+          authorization: 'Bearer ps_pat_read',
+          mcpTool: 'place_cod_order_from_plan',
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(PlantShopApiError);
+      const apiErr = caught as PlantShopApiError;
+      expect(apiErr.statusCode).toBe(403);
+      expect(apiErr.errorCode).toBe('AGENT_SCOPE_DENIED');
+      expect(apiErr.details).toEqual({ requiredScope: 'order' });
+      expect(apiErr.guidance).toContain('required scope: "order"');
+      expect(apiErr.guidance).toContain('preview_plan_checkout');
+      expect(apiErr.guidance).toContain('http://localhost:5173/agent-hub');
+
+      fetchSpy.mockResolvedValueOnce(
+        createFetchResponse(403, {
+          statusCode: 403,
+          errorCode: 'AGENT_ORDER_AMOUNT_EXCEEDED',
+          message: 'Vượt hạn mức 2.000.000đ',
+          details: { subtotal: 2500000, maxOrderSubtotal: 2000000 },
+        }),
+      );
+      let amountErr: unknown;
+      try {
+        await client.request('POST', '/orders', {
+          authorization: 'Bearer ps_pat_order',
+          mcpTool: 'place_cod_order_from_plan',
+        });
+      } catch (err) {
+        amountErr = err;
+      }
+      expect(amountErr).toBeInstanceOf(PlantShopApiError);
+      expect((amountErr as PlantShopApiError).errorCode).toBe('AGENT_ORDER_AMOUNT_EXCEEDED');
+      expect((amountErr as PlantShopApiError).details).toEqual({
+        subtotal: 2500000,
+        maxOrderSubtotal: 2000000,
+      });
+      expect((amountErr as PlantShopApiError).guidance).toContain('preview_plan_checkout');
+
+      fetchSpy.mockResolvedValueOnce(
+        createFetchResponse(429, {
+          statusCode: 429,
+          errorCode: 'AGENT_DAILY_ORDER_LIMIT_EXCEEDED',
+          message: 'Đã đạt giới hạn 3 đơn/ngày',
+          details: { maxOrdersPerDay: 3, todayOrdersCount: 3 },
+        }),
+      );
+      let dailyErr: unknown;
+      try {
+        await client.request('POST', '/orders', {
+          authorization: 'Bearer ps_pat_order',
+          mcpTool: 'place_cod_order_from_plan',
+        });
+      } catch (err) {
+        dailyErr = err;
+      }
+      expect(dailyErr).toBeInstanceOf(PlantShopApiError);
+      expect((dailyErr as PlantShopApiError).errorCode).toBe('AGENT_DAILY_ORDER_LIMIT_EXCEEDED');
+      expect((dailyErr as PlantShopApiError).guidance).toContain('preview_plan_checkout');
+
+      const validationDetails = [{ field: 'title', message: 'title should not be empty' }];
+      fetchSpy.mockResolvedValueOnce(
+        createFetchResponse(400, {
+          statusCode: 400,
+          errorCode: 'VALIDATION_ERROR',
+          message: 'Dữ liệu đầu vào không hợp lệ',
+          details: validationDetails,
+        }),
+      );
+      await expect(
+        client.request('POST', '/shopping-plans', {
+          authorization: 'Bearer ps_pat_plan',
+          mcpTool: 'create_shopping_plan',
+        }),
+      ).rejects.toMatchObject({
+        errorCode: 'VALIDATION_ERROR',
+        details: validationDetails,
+        guidance: '[VALIDATION_ERROR] Dữ liệu đầu vào không hợp lệ',
+      });
+    });
+
+    it('should also support legacy nested error format on non-2xx or success: false', async () => {
       const client = new PlantShopApiClient(apiBaseUrl, frontendBaseUrl);
 
       fetchSpy.mockResolvedValueOnce(
@@ -150,8 +277,6 @@ describe('PlantShopApiClient & mapApiErrorToMcpMessage (T-407)', () => {
       expect(apiErr.errorCode).toBe('AGENT_SCOPE_DENIED');
       expect(apiErr.details).toEqual({ requiredScope: 'order' });
       expect(apiErr.guidance).toContain('required scope: "order"');
-      expect(apiErr.guidance).toContain('preview_plan_checkout');
-      expect(apiErr.guidance).toContain('http://localhost:5173/agent-hub');
     });
 
     it('should normalize array/string error messages and non-JSON error responses', async () => {

@@ -34,7 +34,7 @@ export function registerCatalogTools(server: McpServer, client: PlantShopApiClie
       inputSchema: {
         q: z.string().max(200).optional(),
         categoryId: z.string().uuid().optional(),
-        productType: z.enum(['PLANT', 'POT', 'SOIL', 'MEDICINE']).optional(),
+        productType: z.enum(['PLANT', 'POT', 'SOIL_FERTILIZER', 'MEDICINE']).optional(),
         minPrice: z.number().int().min(1000).max(50_000_000).optional(),
         maxPrice: z.number().int().min(1000).max(50_000_000).optional(),
         lightRequirement: z.enum(['LOW_LIGHT', 'MEDIUM_LIGHT', 'BRIGHT_LIGHT']).optional(),
