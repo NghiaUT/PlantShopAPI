@@ -9,17 +9,28 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 4 — Hoàn thành `T-414` (`14/17` tasks Phase 4; sẵn sàng `T-415` & `T-416`)                                      |
+| **Phase hiện tại**                  | Phase 4 — Hoàn thành `T-415` (`15/17` tasks Phase 4; sẵn sàng `T-416`)                                                 |
 | **Milestone mục tiêu**              | **M4 — Agent-Native Web & Standalone MCP** *(chưa ấn định ngày; đã đạt M1, M2, M3)*                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất đồng bộ Phase 1–4 trên `PRD.md`, `requirements/`, `architecture/`, `planning/`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `47 / 50` (`T-101`..`T-306`, `T-401`..`T-414` hoàn thành)                                                              |
-| **Task tiếp theo (Next Unblocked)** | **`T-415`** — Implement các trang Phase 4 trên `frontend/` *(cũng mở khóa song song **`T-416`** E2E/MCP Integration)* |
+| **Tiến độ Implementation Tasks**    | `48 / 50` (`T-101`..`T-306`, `T-401`..`T-415` hoàn thành)                                                              |
+| **Task tiếp theo (Next Unblocked)** | **`T-416`** — Viết E2E Tests Phase 4 trên PostgreSQL (`IT-05`..`IT-07`) & MCP Integration Test (`IT-08`)               |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-30`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-30] — Hoàn thành Task T-415 (Frontend Phase 4: Agent Hub, Shopping Plans Handoff, Care Plans & `AGENT_ORDER_PLACED`)
+
+- **Task đã xử lý:** `T-415` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Types, API & Error Mapping (`frontend/src/types/api.ts`, `frontend/src/api/agent.ts`, `frontend/src/lib/format.ts`):** bổ sung types/endpoints Phase 4 (`AgentToken`, `AgentAuditLog`, `ShoppingPlan`, `ShoppingPlanCheckoutPreview`, `CarePlan`, `CareLog`, `NotificationType.AGENT_ORDER_PLACED`, `CreateOrderPayload.shoppingPlanId?`) và thông báo lỗi tiếng Việt cho 11 mã lỗi Phase 4.
+  - **Handoff qua Giỏ hàng (`frontend/src/context/CartContext.tsx`, `frontend/src/pages/shop/CheckoutPage.tsx`):** mở rộng `plantshop_cart_v1` tương thích ngược V1/V2 với `shoppingPlanId`, hàm `loadPlanItems` & `clearShoppingPlanId`, banner liên kết kế hoạch và truyền `shoppingPlanId` khi `POST /api/v1/orders`.
+  - **3 màn hình Phase 4 & Thông báo (`AgentHubPage.tsx`, `ShoppingPlansPage.tsx`, `CarePlansPage.tsx`, `NotificationsPage.tsx`, `App.tsx`, `MainLayout.tsx`):** hoàn thiện `/agent-hub`, `/plans` & `/agent/checkout/:planId`, `/care-plans` và hiển thị `AGENT_ORDER_PLACED` kèm link `/orders/:orderId`.
+- **Kiểm chứng đã chạy:**
+  - `frontend/`: `npm.cmd run lint` Pass (`0 errors, 3 warnings` có sẵn); `npm.cmd run build` Pass (`tsc -b && vite build`, `✓ 1689 modules transformed`, `✓ built in 4.52s`).
+- **Bước kế tiếp:** Triển khai **`T-416`** (E2E/Integration Tests `IT-05`..`IT-08`).
 
 ### [2026-12-30] — Hoàn thành Task T-414 (`GET /llms.txt`, `docker-compose.yml` `mcp-server` & Swagger `/docs` Audit)
 
