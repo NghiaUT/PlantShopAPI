@@ -9,17 +9,56 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 4 — Hoàn tất Wave 1 (Stage 4.2 & `T-410` xong; `7/17` tasks Phase 4; sẵn sàng Wave 2: `T-407..T-409` // `T-412`) |
+| **Phase hiện tại**                  | Phase 4 — Hoàn thành Stage 4.3 (`T-409` xong; `10/17` tasks Phase 4; sẵn sàng `T-411` & `T-412`)                       |
 | **Milestone mục tiêu**              | **M4 — Agent-Native Web & Standalone MCP** *(chưa ấn định ngày; đã đạt M1, M2, M3)*                                     |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất đồng bộ Phase 1–4 trên `PRD.md`, `requirements/`, `architecture/`, `planning/`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `40 / 50` (`T-101`..`T-306`, `T-401`..`T-406`, `T-410` hoàn thành)                                                      |
-| **Task tiếp theo (Next Unblocked)** | **`T-407`** — Khởi tạo Standalone `mcp-server/` *(cũng mở khóa song song **`T-412`** cho Wave 2)*                     |
+| **Tiến độ Implementation Tasks**    | `43 / 50` (`T-101`..`T-306`, `T-401`..`T-410` hoàn thành)                                                              |
+| **Task tiếp theo (Next Unblocked)** | **`T-411`** — Bổ sung 5 MCP Care Tools, Resource & Prompt *(cũng mở khóa song song **`T-412`** Agent Direct COD)*     |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
 | **Cập nhật lần cuối**               | `2026-12-29`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-29] — Hoàn thành Task T-409 (Unit Tests `>= 70%` lines & statements trong `mcp-server/` cho Stage 4.3)
+
+- **Task đã xử lý:** `T-409` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Bổ sung 14 unit test cases cho các nhánh biên trong `mcp-server/src/`:**
+    - `mcp-server/src/app.spec.ts` (+4): trả HTTP `500` JSON-RPC `-32603` khi `transport.handleRequest` lỗi trước khi gửi headers, không gửi `500` khi `res.headersSent === true`, chuyển tiếp `Authorization` + `X-MCP-Tool` qua `/mcp` `tools/call`, và từ chối bypass rate limit với `Authorization` chỉ chứa khoảng trắng.
+    - `mcp-server/src/client/plantshop-api.client.spec.ts` (+3): fallback `Unable to reach PlantShop API` khi `fetch` reject không phải `Error`, các nhánh `normalizeErrorMessage` (`message: []`, top-level `message`, string `error`, blank `statusText`), và `mapApiErrorToMcpMessage` cho `403`/`429` thiếu `errorCode`.
+    - `mcp-server/src/middleware/guest-rate-limit.spec.ts` (+2): fallback về `req.ip` khi `x-forwarded-for` rỗng/khoảng trắng và `pruneExpiredEntries` giữ lại entry còn hiệu lực khi `hitsByIp.size > 1000`.
+    - `mcp-server/src/tools/catalog.tools.spec.ts` (+3): `formatToolError` với `Error` chuẩn và kiểm tra biên `zod` cho `search_products`, `recommend_plants`.
+    - `mcp-server/src/tools/shopping-plans.tools.spec.ts` (+2): kiểm tra biên `zod` cho `create_shopping_plan`, `update_shopping_plan`.
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`10 passed, 10 total` suites; `90 passed, 90 total` tests; `100%` Stmts, `98.77%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-411`** (5 MCP Care Tools, Resource & Prompt) và **`T-412`** (Agent Direct COD Orders & `AGENT_ORDER_PLACED`).
+
+### [2026-12-29] — Hoàn thành Task T-408 (Implement MCP Tools, Resources & Prompts giai đoạn 1 trong `mcp-server/`)
+
+- **Task đã xử lý:** `T-408` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Tool Helpers & 14 MCP Tools (`mcp-server/src/tools/`):** triển khai `registerMcpTool` (tránh lỗi TS2589/OOM của `zod-compat`), `buildApiContext`, `formatToolSuccess`, `formatToolError`, `runApiTool` và đăng ký đủ 14 tools thuộc 4 nhóm: Catalog (`list_categories`, `search_products`, `get_product_detail`, `recommend_plants`), Profile & Orders (`get_my_profile`, `list_my_orders`, `get_order_detail`), Wishlist & Notify (`list_wishlist`, `manage_wishlist`, `list_notifications`), Shopping Plans (`list_shopping_plans`, `create_shopping_plan`, `update_shopping_plan`, `preview_plan_checkout`); chuyển tiếp `Authorization` + `X-MCP-Tool` và giữ nguyên ranh giới chưa đăng ký tools của `T-411`/`T-413`.
+  - **3 MCP Resources & 2 MCP Prompts (`mcp-server/src/resources/stage4-resources.ts`, `mcp-server/src/prompts/stage4-prompts.ts`):** triển khai `plantshop://categories`, `plantshop://me/summary`, `plantshop://plans/{planId}` cùng 2 prompts `plan-green-space` và `track-orders-and-restock` hướng dẫn rõ tới Agent Hub / `handoffUrl`.
+  - **Unit Tests (`mcp-server/src/**/*.spec.ts`):** bổ sung bộ unit tests cho 14 tools, 3 resources và 2 prompts (`0 it.todo` còn lại).
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`10 passed, 10 total` suites; `76 passed, 76 total` tests; `99.32%` Stmts, `90.18%` Branch, `100%` Funcs, `99.31%` Lines; `100%` Stmts/Lines trên toàn bộ Stage 4.3 `tools/`, `resources/`, `prompts/`)
+- **Bước kế tiếp:** Triển khai **`T-409`** (hoàn thiện/đối soát Unit Tests Stage 4.3 `mcp-server/`).
+
+### [2026-12-29] — Hoàn thành Task T-407 (Khởi tạo Standalone `mcp-server/` & CI Job riêng)
+
+- **Task đã xử lý:** `T-407` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Standalone `mcp-server/` (`mcp-server/package.json`, `tsconfig*.json`, `eslint.config.mjs`, `jest.config.cjs`, `Dockerfile`):** khởi tạo package độc lập (không npm workspaces, giữ nguyên root `package.json`), cấu hình `generate:types` (`openapi-typescript` từ `/docs-json`) và sinh `mcp-server/src/generated/openapi.d.ts`.
+  - **MCP Streamable HTTP & Middleware (`src/config/env.ts`, `src/middleware/guest-rate-limit.ts`, `src/client/plantshop-api.client.ts`, `src/app.ts`, `src/index.ts`):** triển khai `loadMcpEnv`, Guest IP rate limit `30 req/phút/IP` (bypass khi có `Authorization`), `PlantShopApiClient` chuyển tiếp `Authorization` + `X-MCP-Tool` kèm `mapApiErrorToMcpMessage`, `GET /health` và `POST/GET/DELETE /mcp` qua `StreamableHTTPServerTransport`.
+  - **Root Exclusions & CI (`.github/workflows/ci.yml`, `tsconfig*.json`, `eslint.config.mjs`, `.prettierignore`, `.dockerignore`):** loại trừ `mcp-server/` khỏi pipeline root và bổ sung job CI riêng `mcp-server` (`format:check`, `lint`, `build`, `test:cov`).
+  - **Unit Tests (`mcp-server/src/**/*.spec.ts`):** bổ sung 45 unit tests cho env, Guest rate limiter, REST client/error mapper và Express `/health` + `/mcp`.
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`4 passed, 4 total` suites; `45 passed, 45 total` tests; `98.86%` Stmts, `98.85%` Lines)
+  - Root `plantshop-api`: `npm.cmd run format:check`, `npm.cmd run lint`, `npx.cmd tsc --noEmit`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`36 passed, 36 total` suites; `1367 passed, 1367 total` tests; `99.12%` Stmts, `99.18%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-407`)
+- **Bước kế tiếp:** Triển khai **`T-408`** (Implement MCP Tools, Resources & Prompts giai đoạn 1).
 
 ### [2026-12-29] — Hoàn thành Task T-406 (Mở rộng `POST /api/v1/orders` nhận `shoppingPlanId?` chuyển `DRAFT -> CONVERTED` nguyên tử & Unit Tests Stage 4.2)
 
