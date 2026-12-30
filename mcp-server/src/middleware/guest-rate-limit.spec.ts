@@ -93,15 +93,17 @@ describe('createGuestRateLimitMiddleware (T-407)', () => {
     });
   });
 
-  it('should track limits independently per client IP and x-forwarded-for formats', () => {
+  it('should ignore spoofed x-forwarded-for headers and track limits by req.ip / socket.remoteAddress', () => {
     const middleware = createGuestRateLimitMiddleware({ maxRequestsPerMinute: 1 });
     const next = jest.fn() as unknown as NextFunction;
 
-    const reqForwardedStr = createMockReq({
-      headers: { 'x-forwarded-for': '203.0.113.10, 10.0.0.1' },
+    const reqSpoofed1 = createMockReq({
+      ip: '203.0.113.10',
+      headers: { 'x-forwarded-for': '198.51.100.1' },
     });
-    const reqForwardedArr = createMockReq({
-      headers: { 'x-forwarded-for': ['203.0.113.11, 10.0.0.1'] },
+    const reqSpoofed2 = createMockReq({
+      ip: '203.0.113.10',
+      headers: { 'x-forwarded-for': '198.51.100.2' },
     });
     const reqSocketFallback = createMockReq({
       ip: '',
@@ -112,17 +114,15 @@ describe('createGuestRateLimitMiddleware (T-407)', () => {
       socket: {} as Request['socket'],
     });
 
-    middleware(reqForwardedStr, createMockRes().res, next);
-    middleware(reqForwardedArr, createMockRes().res, next);
+    middleware(reqSpoofed1, createMockRes().res, next);
+    const { res: blockedRes, state: blockedState } = createMockRes();
+    middleware(reqSpoofed2, blockedRes, next);
+    expect(blockedState.statusCode).toBe(429);
+
     middleware(reqSocketFallback, createMockRes().res, next);
     middleware(reqUnknown, createMockRes().res, next);
 
-    expect(next).toHaveBeenCalledTimes(4);
-
-    const { res: blockedRes, state: blockedState } = createMockRes();
-    middleware(createMockReq({ headers: { 'x-forwarded-for': '203.0.113.10' } }), blockedRes, next);
-    expect(blockedState.statusCode).toBe(429);
-    expect(next).toHaveBeenCalledTimes(4);
+    expect(next).toHaveBeenCalledTimes(3);
   });
 
   it('should reset counter after sliding window expires', () => {
@@ -145,14 +145,32 @@ describe('createGuestRateLimitMiddleware (T-407)', () => {
     expect(next).toHaveBeenCalledTimes(2);
   });
 
-  it('should bypass IP rate limit when Authorization header is present (NFR-016)', () => {
-    const middleware = createGuestRateLimitMiddleware({ maxRequestsPerMinute: 1 });
+  it('should bypass guest limit only for Bearer ps_pat_... headers, reject forged/non-PAT auth headers at guest limit, and enforce safety-net cap', () => {
+    const middleware = createGuestRateLimitMiddleware({
+      maxRequestsPerMinute: 1,
+      maxAuthRequestsPerMinute: 2,
+      windowMs: 60_000,
+    });
     const next = jest.fn() as unknown as NextFunction;
 
     middleware(createMockReq({ ip: '10.0.0.4' }), createMockRes().res, next);
 
-    // Same IP with Bearer token should bypass even though guest limit is exhausted
-    for (let i = 0; i < 5; i += 1) {
+    // Non-PAT or malformed Authorization headers must NOT bypass guest limit
+    for (const authHeader of ['   ', 'Bearer fake', 'Basic abc123', 'Bearer ps_pat_']) {
+      const { res, state } = createMockRes();
+      middleware(
+        createMockReq({
+          ip: '10.0.0.4',
+          headers: { authorization: authHeader },
+        }),
+        res,
+        next,
+      );
+      expect(state.statusCode).toBe(429);
+    }
+
+    // Valid-format PAT header bypasses guest limit up to maxAuthRequestsPerMinute
+    for (let i = 0; i < 2; i += 1) {
       const { res, state } = createMockRes();
       middleware(
         createMockReq({
@@ -165,18 +183,47 @@ describe('createGuestRateLimitMiddleware (T-407)', () => {
       expect(state.statusCode).toBe(200);
     }
 
-    // Blank Authorization header does NOT bypass
-    const { res: blankAuthRes, state: blankAuthState } = createMockRes();
+    // Exceeding safety-net cap for PAT requests returns 429 with Retry-After
+    const { res: authCapRes, state: authCapState } = createMockRes();
     middleware(
       createMockReq({
         ip: '10.0.0.4',
-        headers: { authorization: '   ' },
+        headers: { authorization: 'Bearer ps_pat_valid_token' },
       }),
-      blankAuthRes,
+      authCapRes,
       next,
     );
-    expect(blankAuthState.statusCode).toBe(429);
-    expect(next).toHaveBeenCalledTimes(6);
+    expect(authCapState.statusCode).toBe(429);
+    expect(authCapState.headers['Retry-After']).toBe('60');
+    expect(authCapState.body).toEqual({
+      error: {
+        code: 'TOO_MANY_REQUESTS',
+        message: 'Too many MCP requests from this IP. Please slow down and retry later.',
+      },
+    });
+    expect(next).toHaveBeenCalledTimes(3);
+  });
+
+  it('should cap tracked IPs at maxTrackedIps when distinct IPs arrive within one window', () => {
+    const middleware = createGuestRateLimitMiddleware({
+      maxRequestsPerMinute: 1,
+      maxTrackedIps: 2,
+      windowMs: 60_000,
+    });
+    const next = jest.fn() as unknown as NextFunction;
+
+    middleware(createMockReq({ ip: '10.9.0.1' }), createMockRes().res, next);
+    middleware(createMockReq({ ip: '10.9.0.2' }), createMockRes().res, next);
+    // Triggers eviction of oldest IP (10.9.0.1) so 10.9.0.3 is tracked and 10.9.0.1 is evicted
+    middleware(createMockReq({ ip: '10.9.0.3' }), createMockRes().res, next);
+
+    const { res: blockedRes, state: blockedState } = createMockRes();
+    middleware(createMockReq({ ip: '10.9.0.3' }), blockedRes, next);
+    expect(blockedState.statusCode).toBe(429);
+
+    const { res: evictedRes, state: evictedState } = createMockRes();
+    middleware(createMockReq({ ip: '10.9.0.1' }), evictedRes, next);
+    expect(evictedState.statusCode).toBe(200);
   });
 
   it('should prune expired IP entries when map size exceeds threshold', () => {
@@ -210,7 +257,6 @@ describe('createGuestRateLimitMiddleware (T-407)', () => {
     middleware(
       createMockReq({
         ip: '192.0.2.10',
-        headers: { 'x-forwarded-for': [] },
       }),
       firstRes,
       next,
@@ -221,7 +267,6 @@ describe('createGuestRateLimitMiddleware (T-407)', () => {
     middleware(
       createMockReq({
         ip: '192.0.2.10',
-        headers: { 'x-forwarded-for': ['   '] },
       }),
       secondRes,
       next,
