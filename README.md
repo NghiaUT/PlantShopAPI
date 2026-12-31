@@ -1,63 +1,68 @@
-# PlantShop API — Hệ thống E-Commerce Cây Cảnh
+# PlantShop API — Hệ thống E-Commerce Cây Cảnh & Agent-Native MCP
 
-Backend RESTful API cho nền tảng thương mại điện tử cây cảnh (**PlantShop API**). Hệ thống bao phủ đầy đủ các luồng thương mại điện tử hiện đại: xác thực JWT + Atomic Refresh Rotation, Google OAuth 2.0 (`US-08`), xác thực email qua Mailpit (`US-09`), quản lý danh mục/sản phẩm & tìm kiếm tiếng Việt không dấu, upload ảnh kiểm tra magic bytes, **thuật toán gợi ý cây theo điều kiện không gian sống** (`US-10`), **gợi ý phụ kiện chậu/đất đi kèm** (`US-12`), đơn hàng **COD & VNPay Sandbox** (IPN idempotent + Expiry Cron), **Green Points** (`US-14`), **Đánh giá sản phẩm** (`US-13`, `US-18`), và **Wishlist & Thông báo có hàng lại** (`US-11`).
+Backend RESTful API, Standalone MCP Server và Giao diện Web cho nền tảng thương mại điện tử cây cảnh (**PlantShop**). Hệ thống bao phủ đầy đủ các luồng thương mại điện tử hiện đại: xác thực JWT + Atomic Refresh Rotation, Google OAuth 2.0 (`US-08`), xác thực email qua Mailpit (`US-09`), quản lý danh mục/sản phẩm & tìm kiếm tiếng Việt không dấu, upload ảnh kiểm tra magic bytes, **thuật toán gợi ý cây theo điều kiện không gian sống** (`US-10`), **gợi ý phụ kiện chậu/đất đi kèm** (`US-12`), đơn hàng **COD & VNPay Sandbox** (IPN idempotent + Expiry Cron), **Green Points** (`US-14`), **Đánh giá sản phẩm** (`US-13`, `US-18`), **Wishlist & Thông báo có hàng lại** (`US-11`), và **Phase 4 — Agent-Native Web & Standalone MCP** (`GET /llms.txt`, Agent PAT `ps_pat_...` + `@AgentScope` Default-Deny, Shopping Plans + Web Handoff, Care Plans `GMT+7`, `mcp-server/` Streamable HTTP và `frontend/` React).
 
 ---
 
 ## 1. Tech Stack
 
-- **Framework:** NestJS 12 (TypeScript strict)
-- **ORM & Database:** TypeORM 0.3 (`synchronize: false`, `SnakeNamingStrategy`) + PostgreSQL 16
-- **Xác thực & Bảo mật:** JWT (`@nestjs/jwt`, `bcryptjs`), Atomic Refresh Token Rotation (SHA-256 + reuse detection), Google OAuth 2.0 (`google-auth-library`), Email Verification (`nodemailer` + Mailpit SMTP), `helmet`, `@nestjs/throttler` (`10 req/phút/IP` cho `login`/`register`), `class-validator` / `class-transformer`
+- **Backend API (`plantshop-api`):** NestJS 12 (TypeScript strict), TypeORM 0.3 (`synchronize: false`, `SnakeNamingStrategy`) + PostgreSQL 16
+- **Xác thực & Bảo mật:** JWT (`@nestjs/jwt`, `bcryptjs`), Atomic Refresh Token Rotation (SHA-256 + reuse detection), Google OAuth 2.0 (`google-auth-library`), Email Verification (`nodemailer` + Mailpit SMTP), **Agent PAT (`ps_pat_...`, SHA-256, `@AgentScope` Default-Deny, `60 req/phút/token`, `agent_audit_logs`)**, `helmet`, `@nestjs/throttler` (`10 req/phút/IP` cho `login`/`register`), `class-validator` / `class-transformer`
 - **Thanh toán & Điểm thưởng:** VNPay Sandbox HMAC-SHA512 + Idempotent IPN (`GET /api/v1/payments/vnpay-ipn` bypass envelope/filter) + CLI `vnpay:mock-ipn`, Green Points (`US-14`)
-- **Sự kiện & Tác vụ định kỳ:** `@nestjs/event-emitter` (sự kiện `product.restocked` phát sau commit cho Wishlist Back-in-Stock Notifications), `@nestjs/schedule` (cron dọn refresh token hết hạn `0 3 * * *` & tự động hủy đơn VNPay quá hạn `*/5 * * * *`)
+- **Sự kiện & Tác vụ định kỳ:** `@nestjs/event-emitter` (`product.restocked` phát sau commit cho Wishlist Back-in-Stock Notifications; `order.placed_by_agent` phát sau commit tạo thông báo `AGENT_ORDER_PLACED`), `@nestjs/schedule` (cron dọn refresh token hết hạn `0 3 * * *` & tự động hủy đơn VNPay quá hạn `*/5 * * * *`)
 - **Upload & Lưu trữ ảnh:** Multer (kiểm tra magic bytes JPEG/PNG/WebP, giới hạn `5MB`, lưu trên Docker Volume, phục vụ qua `/uploads/*`)
-- **Tài liệu API:** Swagger / OpenAPI 3.0 tại `/docs` (OpenAPI JSON tại `/docs-json`)
-- **Đóng gói, CI & Kiểm thử:** Docker Compose (`postgres`, `mailpit`, `api`), GitHub Actions CI (`format:check`, `lint`, `build`, `test:cov`), Jest + Supertest (Unit Test `>= 70%` & Integration/E2E Test trên PostgreSQL thật)
+- **Standalone MCP Server (`mcp-server/`):** `@modelcontextprotocol/sdk` (Streamable HTTP tại `/mcp`), `express`, `zod`, `openapi-typescript` (sinh types tự động từ `/docs-json`), IP rate limit Guest `30 req/phút/IP`
+- **Giao diện Web (`frontend/`):** React 19, Vite 6, Tailwind CSS v4, React Router v7 (chạy local cổng `5173`, chưa đóng container Docker ở Phase 4)
+- **Tài liệu & Khám phá API:** Swagger / OpenAPI 3.0 tại `/docs` (OpenAPI JSON tại `/docs-json`) và `GET /llms.txt` (`text/plain`, bypass `/api/v1` & envelope)
+- **Đóng gói, CI & Kiểm thử:** Docker Compose (`postgres`, `mailpit`, `api`, `mcp-server`), GitHub Actions CI (job API + job `mcp-server` chạy `format:check`, `lint`, `build`, `test:cov`), Jest + Supertest (Unit Test `>= 70%` ở cả `plantshop-api` & `mcp-server/`, Integration/E2E `IT-01`..`IT-08`)
 
 ---
 
 ## 2. Phân kỳ triển khai & Danh sách Endpoints
 
-| Giai đoạn                                    | Mục tiêu                                                                                                                                                                                                                                                       | Mốc bàn giao        | Trạng thái                                       |
-| :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------ | :----------------------------------------------- |
-| **Phase 1 — Core MVP (`M`)**                 | Hạ tầng NestJS + Docker, Auth (JWT + Atomic Refresh Rotation), Categories, Uploads, Products + Search không dấu, Gợi ý cây (`US-10`) & phụ kiện (`US-12`), Orders COD + State Machine, Seed Data, Unit Test `>= 70%` + Integration Test P1 (`IT-01`..`IT-03`). | **M1 (17/12/2026)** | **Hoàn thành (`18/18` tasks: `T-101`..`T-118`)** |
-| **Phase 2 — Trải nghiệm & Thanh toán (`S`)** | Reviews (`US-13`, `US-18`), Wishlist & Back-in-Stock Notifications (`US-11`), VNPay Sandbox, IPN idempotent (`IT-04`), Expiry Cron & CLI `vnpay:mock-ipn` (`US-07`).                                                                                           | **M2 (24/12/2026)** | **Hoàn thành (`9/9` tasks: `T-201`..`T-209`)**   |
-| **Phase 3 — Mở rộng (`C`)**                  | Green Points (`US-14`), Google OAuth 2.0 (`US-08`), Email Verification + Mailpit (`US-09`), hoàn thiện tài liệu/Swagger & nghiệm thu M3.                                                                                                                       | **M3 (31/12/2026)** | Đang hoàn thiện (`T-301`..`T-305`, còn `T-306`)  |
+| Giai đoạn                                              | Mục tiêu                                                                                                                                                                                                                                                                 | Mốc bàn giao        | Trạng thái                                       |
+| :----------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------ | :----------------------------------------------- |
+| **Phase 1 — Core MVP (`M`)**                           | Hạ tầng NestJS + Docker, Auth (JWT + Atomic Refresh Rotation), Categories, Uploads, Products + Search không dấu, Gợi ý cây (`US-10`) & phụ kiện (`US-12`), Orders COD + State Machine, Seed Data, Unit Test `>= 70%` + Integration Test P1 (`IT-01`..`IT-03`).           | **M1 (17/12/2026)** | **Hoàn thành (`18/18` tasks: `T-101`..`T-118`)** |
+| **Phase 2 — Trải nghiệm & Thanh toán (`S`)**           | Reviews (`US-13`, `US-18`), Wishlist & Back-in-Stock Notifications (`US-11`), VNPay Sandbox, IPN idempotent (`IT-04`), Expiry Cron & CLI `vnpay:mock-ipn` (`US-07`).                                                                                                     | **M2 (24/12/2026)** | **Hoàn thành (`9/9` tasks: `T-201`..`T-209`)**   |
+| **Phase 3 — Mở rộng (`C`)**                            | Green Points (`US-14`), Google OAuth 2.0 (`US-08`), Email Verification + Mailpit (`US-09`), hoàn thiện tài liệu/Swagger & nghiệm thu M3.                                                                                                                                 | **M3 (31/12/2026)** | **Hoàn thành (`6/6` tasks: `T-301`..`T-306`)**   |
+| **Phase 4 — Agent-Native Web & Standalone MCP (`P4`)** | `GET /llms.txt`, Agent PAT (`ps_pat_...`) + `@AgentScope` + Audit Logs, Shopping Plans + Web Handoff (`CartContext`), Care Plans (`GMT+7`) + Check-in logs, Standalone `mcp-server/` (21 tools, 4 resources, 3 prompts), Frontend React (`frontend/`), `IT-05`..`IT-08`. | **M4**              | Đang nghiệm thu (`T-401`..`T-417`)               |
 
-### Toàn bộ Endpoints V1 (`42` API endpoints trên `/docs` + static `/uploads/*`)
+### Toàn bộ Endpoints V1 + Phase 4 (`60` API endpoints trên `/docs` & `/llms.txt` + static `/uploads/*`)
 
-| Nhóm                           |  Số lượng  | Endpoints                                                                                                                                                                                                                                       |
-| :----------------------------- | :--------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **System**                     |     1      | `GET /health` _(bypass `/api/v1`)_                                                                                                                                                                                                              |
-| **Auth & Users**               |     8      | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/google`, `POST /api/v1/auth/verify-email/request`, `GET /api/v1/auth/verify-email`, `GET /api/v1/users/me` |
-| **Categories**                 |     5      | `GET /api/v1/categories`, `GET/POST /api/v1/admin/categories`, `PATCH/DELETE /api/v1/admin/categories/:id`                                                                                                                                      |
-| **Uploads**                    | 1 + static | `POST /api/v1/uploads/products`, `GET /uploads/*` _(static, bypass `/api/v1`)_                                                                                                                                                                  |
-| **Products & Recommendations** |     8      | `GET /api/v1/products`, `GET /api/v1/products/:id`, `POST /api/v1/products/recommend`, `GET/POST /api/v1/admin/products`, `GET/PATCH /api/v1/admin/products/:id`, `PATCH /api/v1/admin/products/:id/stock`                                      |
-| **Orders**                     |     8      | `POST/GET /api/v1/orders`, `GET /api/v1/orders/:id`, `PATCH /api/v1/orders/:id/cancel`, `GET /api/v1/admin/orders`, `GET /api/v1/admin/orders/:id`, `PATCH /api/v1/admin/orders/:id/status`, `PATCH /api/v1/admin/orders/:id/confirm-refund`    |
-| **Payments (VNPay)**           |     2      | `GET /api/v1/payments/vnpay-return`, `GET /api/v1/payments/vnpay-ipn` _(bypass envelope & filter, luôn trả HTTP `200` JSON thô)_                                                                                                                |
-| **Reviews**                    |     4      | `GET /api/v1/products/:id/reviews`, `POST /api/v1/reviews`, `GET /api/v1/admin/reviews`, `PATCH /api/v1/admin/reviews/:id/status`                                                                                                               |
-| **Wishlists & Notifications**  |     5      | `GET /api/v1/wishlists`, `POST/DELETE /api/v1/wishlists/:productId`, `GET /api/v1/notifications`, `PATCH /api/v1/notifications/:id/read`                                                                                                        |
+| Nhóm                               |  Số lượng  | Endpoints                                                                                                                                                                                                                                       |
+| :--------------------------------- | :--------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **System & Discovery**             |     2      | `GET /health` _(bypass `/api/v1`)_, `GET /llms.txt` _(P4, Public, `text/plain`, bypass `/api/v1` & envelope)_                                                                                                                                   |
+| **Auth & Users**                   |     8      | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/google`, `POST /api/v1/auth/verify-email/request`, `GET /api/v1/auth/verify-email`, `GET /api/v1/users/me` |
+| **Categories**                     |     5      | `GET /api/v1/categories`, `GET/POST /api/v1/admin/categories`, `PATCH/DELETE /api/v1/admin/categories/:id`                                                                                                                                      |
+| **Uploads**                        | 1 + static | `POST /api/v1/uploads/products`, `GET /uploads/*` _(static, bypass `/api/v1`)_                                                                                                                                                                  |
+| **Products & Recommendations**     |     8      | `GET /api/v1/products`, `GET /api/v1/products/:id`, `POST /api/v1/products/recommend`, `GET/POST /api/v1/admin/products`, `GET/PATCH /api/v1/admin/products/:id`, `PATCH /api/v1/admin/products/:id/stock`                                      |
+| **Orders**                         |     8      | `POST/GET /api/v1/orders`, `GET /api/v1/orders/:id`, `PATCH /api/v1/orders/:id/cancel`, `GET /api/v1/admin/orders`, `GET /api/v1/admin/orders/:id`, `PATCH /api/v1/admin/orders/:id/status`, `PATCH /api/v1/admin/orders/:id/confirm-refund`    |
+| **Payments (VNPay)**               |     2      | `GET /api/v1/payments/vnpay-return`, `GET /api/v1/payments/vnpay-ipn` _(bypass envelope & filter, luôn trả HTTP `200` JSON thô)_                                                                                                                |
+| **Reviews**                        |     4      | `GET /api/v1/products/:id/reviews`, `POST /api/v1/reviews`, `GET /api/v1/admin/reviews`, `PATCH /api/v1/admin/reviews/:id/status`                                                                                                               |
+| **Wishlists & Notifications**      |     5      | `GET /api/v1/wishlists`, `POST/DELETE /api/v1/wishlists/:productId`, `GET /api/v1/notifications`, `PATCH /api/v1/notifications/:id/read`                                                                                                        |
+| **Agent Tokens & Audit Logs (P4)** |     4      | `POST /api/v1/agent-tokens`, `GET /api/v1/agent-tokens`, `DELETE /api/v1/agent-tokens/:id`, `GET /api/v1/agent-tokens/audit-logs` _(CUSTOMER JWT-only)_                                                                                         |
+| **Shopping Plans (P4)**            |     6      | `POST /api/v1/shopping-plans`, `GET /api/v1/shopping-plans`, `GET /api/v1/shopping-plans/:id`, `PATCH /api/v1/shopping-plans/:id`, `PATCH /api/v1/shopping-plans/:id/archive`, `GET /api/v1/shopping-plans/:id/checkout-preview`                |
+| **Care Plans (P4)**                |     7      | `POST /api/v1/care-plans`, `GET /api/v1/care-plans`, `GET /api/v1/care-plans/due`, `GET /api/v1/care-plans/:id`, `PATCH /api/v1/care-plans/:id`, `DELETE /api/v1/care-plans/:id`, `POST /api/v1/care-plans/:id/logs`                            |
 
 ---
 
 ## 3. Sơ đồ tài liệu dự án (Documentation Map)
 
-| Tài liệu                                                                                               | Vai trò                                                                                         |
-| :----------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- |
-| [docs/PRD.md](./docs/PRD.md)                                                                           | Tài liệu yêu cầu sản phẩm gốc (**Source of Truth cao nhất**)                                    |
-| [docs/requirements/functional-requirements.md](./docs/requirements/functional-requirements.md)         | 28 yêu cầu chức năng (`FR-001`..`FR-028`), ma trận phân quyền & truy vết `US-01`..`US-19`       |
-| [docs/requirements/non-functional-requirements.md](./docs/requirements/non-functional-requirements.md) | 15 nhóm yêu cầu phi chức năng (`NFR-001`..`NFR-015`): bảo mật, concurrency, testing, vận hành   |
-| [docs/requirements/business-rules.md](./docs/requirements/business-rules.md)                           | 28 quy tắc nghiệp vụ (`BR-001`..`BR-028`), State Machine 18 dòng, bảng `RspCode` VNPay & mã lỗi |
-| [docs/architecture/architecture.md](./docs/architecture/architecture.md)                               | Kiến trúc Modular Monolith, cấu trúc `src/`, Pure Services, Transaction & Event boundaries      |
-| [docs/architecture/data-model.md](./docs/architecture/data-model.md)                                   | ERD 10 bảng, 13 Enum, ràng buộc PostgreSQL, Indexing & Seed specification                       |
-| [docs/architecture/api-specification.md](./docs/architecture/api-specification.md)                     | Hợp đồng REST API đầy đủ cho toàn bộ endpoints & Unified Response Envelope                      |
-| [docs/architecture/technical-decisions.md](./docs/architecture/technical-decisions.md)                 | 14 Architecture Decision Records (`ADR-001`..`ADR-014`)                                         |
-| [docs/planning/implementation-plan.md](./docs/planning/implementation-plan.md)                         | Lộ trình 4 tuần & thứ tự triển khai từng Stage                                                  |
-| [docs/planning/task.md](./docs/planning/task.md)                                                       | Danh sách 33 task (`T-101`..`T-306`), dependencies & acceptance criteria                        |
-| [docs/planning/test-plan.md](./docs/planning/test-plan.md)                                             | Chiến lược kiểm thử Unit, Integration concurrency (`IT-01`..`IT-04`) & Exit Criteria            |
-| [progress.md](./progress.md)                                                                           | Theo dõi tiến độ & nhật ký xuyên suốt các phiên làm việc                                        |
-| [AGENTS.md](./AGENTS.md)                                                                               | Trung tâm điều phối AI Agent, Coding Conventions & Guardrails                                   |
+| Tài liệu                                                                                               | Vai trò                                                                                                           |
+| :----------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------- |
+| [docs/PRD.md](./docs/PRD.md)                                                                           | Tài liệu yêu cầu sản phẩm gốc (**Source of Truth cao nhất**)                                                      |
+| [docs/requirements/functional-requirements.md](./docs/requirements/functional-requirements.md)         | `36` yêu cầu chức năng (`FR-001`..`FR-036`), ma trận phân quyền, `@AgentScope` & truy vết `US-01`..`US-24`        |
+| [docs/requirements/non-functional-requirements.md](./docs/requirements/non-functional-requirements.md) | `21` nhóm yêu cầu phi chức năng (`NFR-001`..`NFR-021`): bảo mật, concurrency, testing, MCP, vận hành              |
+| [docs/requirements/business-rules.md](./docs/requirements/business-rules.md)                           | `36` quy tắc nghiệp vụ (`BR-001`..`BR-036`), State Machine 18 dòng, Agent/Plan/Care, bảng `RspCode` & `41` mã lỗi |
+| [docs/architecture/architecture.md](./docs/architecture/architecture.md)                               | Kiến trúc Modular Monolith, cấu trúc `src/`, `mcp-server/`, `frontend/`, 4 Pure Services, Cron & Events           |
+| [docs/architecture/data-model.md](./docs/architecture/data-model.md)                                   | ERD `16` bảng, Enum, ràng buộc PostgreSQL, Indexing, Migrations P1–P4 & Seed specification                        |
+| [docs/architecture/api-specification.md](./docs/architecture/api-specification.md)                     | Hợp đồng `60` REST endpoints, Unified Response Envelope, `@AgentScope`, MCP Tools/Resources/Prompts & Frontend P4 |
+| [docs/architecture/technical-decisions.md](./docs/architecture/technical-decisions.md)                 | `19` Architecture Decision Records (`ADR-001`..`ADR-019`)                                                         |
+| [docs/planning/implementation-plan.md](./docs/planning/implementation-plan.md)                         | Lộ trình triển khai các Stage & Phase (`P1`–`P4`)                                                                 |
+| [docs/planning/task.md](./docs/planning/task.md)                                                       | Danh sách `50` task (`T-101`..`T-417`), dependencies & acceptance criteria                                        |
+| [docs/planning/test-plan.md](./docs/planning/test-plan.md)                                             | Chiến lược kiểm thử Unit, Integration concurrency (`IT-01`..`IT-08`) & Exit Criteria (`M1`–`M4`)                  |
+| [progress.md](./progress.md)                                                                           | Theo dõi tiến độ & nhật ký xuyên suốt các phiên làm việc                                                          |
+| [AGENTS.md](./AGENTS.md)                                                                               | Trung tâm điều phối AI Agent, Coding Conventions & Guardrails                                                     |
 
 ---
 
@@ -76,54 +81,66 @@ Sao chép [`.env.example`](./.env.example) thành `.env` và điều chỉnh n�
 cp .env.example .env
 ```
 
-Toàn bộ biến môi trường được validate lúc khởi động tại [`src/config/env.validation.ts`](./src/config/env.validation.ts):
+Toàn bộ biến môi trường của `plantshop-api` được validate lúc khởi động tại [`src/config/env.validation.ts`](./src/config/env.validation.ts), và biến của `mcp-server/` được validate tại [`mcp-server/src/config/env.ts`](./mcp-server/src/config/env.ts):
 
-| Biến môi trường       | Bắt buộc khi boot | Mặc định / Ví dụ trong `.env.example`                       | Mô tả                                                                                    |
-| :-------------------- | :---------------: | :---------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| `NODE_ENV`            |     Tùy chọn      | `development`                                               | `development` \| `production` \| `test`                                                  |
-| `PORT`                |     Tùy chọn      | `3000`                                                      | Cổng HTTP của ứng dụng (`1`..`65535`)                                                    |
-| `TZ`                  |     Tùy chọn      | `Asia/Ho_Chi_Minh`                                          | Múi giờ hiển thị và format tham số gửi VNPay (`GMT+7`); DB vẫn lưu `timestamptz` UTC     |
-| `DATABASE_URL`        |   **Bắt buộc**    | `postgresql://plantshop:plantshop@localhost:5432/plantshop` | Chuỗi kết nối PostgreSQL (Docker Compose tự override trỏ tới host `postgres`)            |
-| `CORS_ORIGINS`        |     Tùy chọn      | `*`                                                         | Danh sách origin phân tách dấu phẩy, hoặc `*`                                            |
-| `AUTO_SEED`           |     Tùy chọn      | `false`                                                     | `true` \| `false` — tự động chạy seed idempotent khi boot (Docker Compose đặt `true`)    |
-| `JWT_ACCESS_SECRET`   |   **Bắt buộc**    | `change-me-jwt-access-secret`                               | Secret ký Access Token — **phải khác `JWT_REFRESH_SECRET`**                              |
-| `JWT_REFRESH_SECRET`  |   **Bắt buộc**    | `change-me-jwt-refresh-secret`                              | Secret ký Refresh Token — **phải khác `JWT_ACCESS_SECRET`**                              |
-| `JWT_ACCESS_EXPIRES`  |     Tùy chọn      | `15m`                                                       | Thời hạn Access Token (khớp `^\d+(ms\|s\|m\|h\|d\|w\|y)?$`)                              |
-| `JWT_REFRESH_EXPIRES` |     Tùy chọn      | `1d`                                                        | Thời hạn Refresh Token (khớp `^\d+(ms\|s\|m\|h\|d\|w\|y)?$`)                             |
-| `PUBLIC_BASE_URL`     |   **Bắt buộc**    | `http://localhost:3000`                                     | URL gốc công khai dùng để sinh link ảnh `/uploads/...` và link xác thực email            |
-| `UPLOAD_DIR`          |   **Bắt buộc**    | `./uploads`                                                 | Thư mục lưu ảnh upload trên ổ đĩa (Docker Compose tự override thành `/app/uploads`)      |
-| `VNP_TMN_CODE`        |   **Bắt buộc**    | `DEMO_TMN_CODE`                                             | Mã terminal VNPay Sandbox (dùng giá trị demo nếu chỉ test qua CLI `vnpay:mock-ipn`)      |
-| `VNP_HASH_SECRET`     |   **Bắt buộc**    | `demo-vnpay-hash-secret-change-me`                          | Secret ký HMAC-SHA512 cho VNPay URL & IPN                                                |
-| `VNP_URL`             |   **Bắt buộc**    | `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`        | Endpoint cổng thanh toán VNPay Sandbox                                                   |
-| `VNP_RETURN_URL`      |   **Bắt buộc**    | `http://localhost:3000/api/v1/payments/vnpay-return`        | URL VNPay redirect trình duyệt sau thanh toán                                            |
-| `SMTP_HOST`           |     Tùy chọn      | `localhost`                                                 | Host SMTP gửi email xác thực (Docker Compose tự override thành `mailpit`)                |
-| `SMTP_PORT`           |     Tùy chọn      | `1025`                                                      | Cổng SMTP (`1`..`65535`; Mailpit lắng nghe cổng `1025`)                                  |
-| `GOOGLE_CLIENT_ID`    |     Tùy chọn      | _(để trống)_                                                | Google OAuth 2.0 Client ID (chỉ bắt buộc khi gọi `POST /api/v1/auth/google`)             |
-| `POSTGRES_USER`       | Tùy chọn (Docker) | `plantshop`                                                 | User cho container `postgres` trong `docker-compose.yml`                                 |
-| `POSTGRES_PASSWORD`   | Tùy chọn (Docker) | `plantshop`                                                 | Mật khẩu cho container `postgres` trong `docker-compose.yml`                             |
-| `POSTGRES_DB`         | Tùy chọn (Docker) | `plantshop`                                                 | Tên database cho container `postgres` trong `docker-compose.yml`                         |
-| `API_BASE_URL`        |  Tùy chọn (CLI)   | `http://localhost:3000`                                     | URL gốc API cho CLI `npm run vnpay:mock-ipn` (mặc định `http://localhost:${PORT:-3000}`) |
+| Biến môi trường                     | Bắt buộc khi boot  | Mặc định / Ví dụ trong `.env.example`                                    | Mô tả                                                                                                                                                                 |
+| :---------------------------------- | :----------------: | :----------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                          |      Tùy chọn      | `development`                                                            | `development` \| `production` \| `test`                                                                                                                               |
+| `PORT`                              |      Tùy chọn      | `3000`                                                                   | Cổng HTTP của `plantshop-api` (`1`..`65535`)                                                                                                                          |
+| `TZ`                                |      Tùy chọn      | `Asia/Ho_Chi_Minh`                                                       | Múi giờ hiển thị, format tham số VNPay & ngày lịch P4 (`GMT+7`); DB vẫn lưu `timestamptz` UTC                                                                         |
+| `DATABASE_URL`                      |    **Bắt buộc**    | `postgresql://plantshop:plantshop@localhost:5432/plantshop`              | Chuỗi kết nối PostgreSQL (Docker Compose tự override trỏ tới host `postgres`)                                                                                         |
+| `CORS_ORIGINS`                      |      Tùy chọn      | `*`                                                                      | Danh sách origin phân tách dấu phẩy, hoặc `*`                                                                                                                         |
+| `AUTO_SEED`                         |      Tùy chọn      | `false`                                                                  | `true` \| `false` — tự động chạy seed idempotent khi boot (Docker Compose đặt `true`)                                                                                 |
+| `JWT_ACCESS_SECRET`                 |    **Bắt buộc**    | `change-me-jwt-access-secret`                                            | Secret ký Access Token — **phải khác `JWT_REFRESH_SECRET`**                                                                                                           |
+| `JWT_REFRESH_SECRET`                |    **Bắt buộc**    | `change-me-jwt-refresh-secret`                                           | Secret ký Refresh Token — **phải khác `JWT_ACCESS_SECRET`**                                                                                                           |
+| `JWT_ACCESS_EXPIRES`                |      Tùy chọn      | `15m`                                                                    | Thời hạn Access Token (khớp `^\d+(ms\|s\|m\|h\|d\|w\|y)?$`)                                                                                                           |
+| `JWT_REFRESH_EXPIRES`               |      Tùy chọn      | `1d`                                                                     | Thời hạn Refresh Token (khớp `^\d+(ms\|s\|m\|h\|d\|w\|y)?$`)                                                                                                          |
+| `PUBLIC_BASE_URL`                   |    **Bắt buộc**    | `http://localhost:3000`                                                  | URL gốc công khai dùng để sinh link ảnh `/uploads/...` và link xác thực email                                                                                         |
+| `UPLOAD_DIR`                        |    **Bắt buộc**    | `./uploads`                                                              | Thư mục lưu ảnh upload trên ổ đĩa (Docker Compose tự override thành `/app/uploads`)                                                                                   |
+| `VNP_TMN_CODE`                      |    **Bắt buộc**    | `DEMO_TMN_CODE`                                                          | Mã terminal VNPay Sandbox (dùng giá trị demo nếu chỉ test qua CLI `vnpay:mock-ipn`)                                                                                   |
+| `VNP_HASH_SECRET`                   |    **Bắt buộc**    | `demo-vnpay-hash-secret-change-me`                                       | Secret ký HMAC-SHA512 cho VNPay URL & IPN                                                                                                                             |
+| `VNP_URL`                           |    **Bắt buộc**    | `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`                     | Endpoint cổng thanh toán VNPay Sandbox                                                                                                                                |
+| `VNP_RETURN_URL`                    |    **Bắt buộc**    | `http://localhost:3000/api/v1/payments/vnpay-return`                     | URL VNPay redirect trình duyệt sau thanh toán                                                                                                                         |
+| `SMTP_HOST`                         |      Tùy chọn      | `localhost`                                                              | Host SMTP gửi email xác thực (Docker Compose tự override thành `mailpit`)                                                                                             |
+| `SMTP_PORT`                         |      Tùy chọn      | `1025`                                                                   | Cổng SMTP (`1`..`65535`; Mailpit lắng nghe cổng `1025`)                                                                                                               |
+| `GOOGLE_CLIENT_ID`                  |      Tùy chọn      | _(để trống)_                                                             | Google OAuth 2.0 Client ID (chỉ bắt buộc khi gọi `POST /api/v1/auth/google`)                                                                                          |
+| `FRONTEND_BASE_URL`                 |      Tùy chọn      | `http://localhost:5173`                                                  | URL gốc Web App `frontend/` (dùng trong `/llms.txt` và `handoffUrl` của `mcp-server/`)                                                                                |
+| `MCP_PUBLIC_URL`                    |      Tùy chọn      | `http://localhost:3001/mcp`                                              | URL công khai của MCP Server dùng để công bố trong `GET /llms.txt`                                                                                                    |
+| `AGENT_TOKEN_RATE_LIMIT_PER_MINUTE` |      Tùy chọn      | `60`                                                                     | Giới hạn request/phút cho mỗi Agent PAT tại `plantshop-api`                                                                                                           |
+| `AGENT_DEFAULT_MAX_ORDERS_PER_DAY`  |      Tùy chọn      | `3`                                                                      | Hạn mức đơn COD mặc định/ngày/token khi tạo PAT có scope `order`                                                                                                      |
+| `AGENT_HARD_MAX_ORDERS_PER_DAY`     |      Tùy chọn      | `10`                                                                     | Trần cứng số đơn COD/ngày/token                                                                                                                                       |
+| `AGENT_DEFAULT_MAX_ORDER_SUBTOTAL`  |      Tùy chọn      | `2000000`                                                                | Hạn mức subtotal mặc định/đơn (VND) cho Agent PAT                                                                                                                     |
+| `AGENT_HARD_MAX_ORDER_SUBTOTAL`     |      Tùy chọn      | `5000000`                                                                | Trần cứng subtotal/đơn (VND) cho Agent PAT                                                                                                                            |
+| `MCP_PORT`                          |      Tùy chọn      | `3001`                                                                   | Cổng HTTP của standalone `mcp-server/`                                                                                                                                |
+| `MCP_GUEST_RATE_LIMIT_PER_MINUTE`   |      Tùy chọn      | `30`                                                                     | Giới hạn request/phút/IP cho Guest tools tại `mcp-server/`                                                                                                            |
+| `POSTGRES_USER`                     | Tùy chọn (Docker)  | `plantshop`                                                              | User cho container `postgres` trong `docker-compose.yml`                                                                                                              |
+| `POSTGRES_PASSWORD`                 | Tùy chọn (Docker)  | `plantshop`                                                              | Mật khẩu cho container `postgres` trong `docker-compose.yml`                                                                                                          |
+| `POSTGRES_DB`                       | Tùy chọn (Docker)  | `plantshop`                                                              | Tên database cho container `postgres` trong `docker-compose.yml`                                                                                                      |
+| `API_BASE_URL`                      | Tùy chọn (MCP/CLI) | `http://localhost:3000/api/v1` _(MCP)_ / `http://localhost:3000` _(CLI)_ | `mcp-server/` mặc định `http://localhost:3000/api/v1` (Docker Compose override thành `http://api:3000/api/v1`); CLI `vnpay:mock-ipn` mặc định `http://localhost:3000` |
 
 ### 4.3. Chạy 1 chạm bằng Docker Compose
 
-Đảm bảo đã tạo file `.env` từ `.env.example` (service `api` đọc `env_file: .env`):
+Đảm bảo đã tạo file `.env` từ `.env.example` (`api` đọc `env_file: .env`):
 
 ```bash
-# Khởi động sạch 3 service: postgres (16-alpine), mailpit (SMTP 1025 / UI 8025) và api (tự chạy migration:run + AUTO_SEED=true)
-docker compose up --build
+# Khởi động sạch 4 services: postgres (16-alpine), mailpit (SMTP 1025 / UI 8025), api (migration:run + AUTO_SEED=true) và mcp-server (:3001)
+docker compose up -d --build
 
 # Hoặc xóa toàn bộ volume cũ (DB + uploads) để khởi động mới hoàn toàn từ đầu
-docker compose down -v && docker compose up --build
+docker compose down -v && docker compose up -d --build
 ```
 
-> **Lưu ý Docker overrides:** Trong [`docker-compose.yml`](./docker-compose.yml), service `api` tự động ghi đè `DATABASE_URL` (trỏ vào service `postgres`), `UPLOAD_DIR=/app/uploads`, `AUTO_SEED=true`, `SMTP_HOST=mailpit` và `SMTP_PORT=1025` nên bạn không cần sửa `.env` giữa môi trường local và Docker.
+> **Lưu ý Docker overrides:** Trong [`docker-compose.yml`](./docker-compose.yml), service `api` tự động ghi đè `DATABASE_URL` (trỏ vào `postgres`), `UPLOAD_DIR=/app/uploads`, `AUTO_SEED=true`, `SMTP_HOST=mailpit` và `SMTP_PORT=1025`; service `mcp-server` tự động nhận `API_BASE_URL=http://api:${PORT:-3000}/api/v1`, `FRONTEND_BASE_URL`, `MCP_PORT`, `MCP_GUEST_RATE_LIMIT_PER_MINUTE` nên bạn không cần sửa `.env` giữa môi trường local và Docker.
 
 Sau khi khởi động thành công:
 
 - **API Base URL:** `http://localhost:3000/api/v1` _(hoặc cổng theo `PORT`)_
 - **Swagger UI:** `http://localhost:3000/docs`
 - **OpenAPI JSON:** `http://localhost:3000/docs-json`
-- **Healthcheck:** `GET http://localhost:3000/health`
+- **LLMs Discovery (`text/plain`):** `http://localhost:3000/llms.txt`
+- **API Healthcheck:** `GET http://localhost:3000/health`
+- **Standalone MCP Server (Streamable HTTP):** `http://localhost:3001/mcp` _(hoặc cổng theo `MCP_PORT`)_
+- **MCP Healthcheck:** `GET http://localhost:3001/health`
 - **Mailpit Web UI (xem email xác thực `US-09`):** `http://localhost:8025` _(SMTP tại `localhost:1025`)_
 - **Static Uploads:** `http://localhost:3000/uploads/<key>`
 
@@ -142,7 +159,7 @@ npm run build
 npm run migration:run
 npm run seed
 
-# 4. Chạy dev server (watch mode)
+# 4. Chạy dev server cho API (watch mode)
 npm run start:dev
 ```
 
@@ -168,7 +185,7 @@ npm run seed -- --reset
 
 - **3 tài khoản mẫu** (mật khẩu chung: `PlantShop@123`):
   - **Admin:** `admin@plantshop.local` (`role: ADMIN`, `isEmailVerified: true`)
-  - **Customer 1:** `customer1@plantshop.local` (`role: CUSTOMER`, `isEmailVerified: true`, `63` `greenPoints`, có sẵn **3 đơn `DELIVERED/PAID` COD** để test Review `US-13` và Green Points `US-14`)
+  - **Customer 1:** `customer1@plantshop.local` (`role: CUSTOMER`, `isEmailVerified: true`, `63` `greenPoints`, có sẵn **3 đơn `DELIVERED/PAID` COD** để test Review `US-13`, Green Points `US-14` và Care Plans Phase 4)
   - **Customer 2:** `customer2@plantshop.local` (`role: CUSTOMER`, `isEmailVerified: false`, `0` `greenPoints` — dùng test luồng Email Verification `US-09` qua Mailpit `http://localhost:8025`)
 - **5 danh mục**, **40 sản phẩm** (`30 PLANT` bao gồm cây `Trúc bách hợp` có `stock = 0` để test Wishlist & Back-in-Stock Notification `US-11`, `4 POT`, `3 SOIL_FERTILIZER`, `3 MEDICINE`) và **130 ảnh mẫu** trong `src/database/seeds/assets/` (tự copy vào `${UPLOAD_DIR}/products/`).
 
@@ -193,21 +210,144 @@ npm run vnpay:mock-ipn -- <orderId> fail
 - **Kiểm tra idempotency (gọi lặp lại cùng `<orderId>`):** `HTTP 200 {"RspCode":"02","Message":"Order Already Confirmed"}` (không cập nhật lại DB).
 - Nếu API chạy ở địa chỉ/cổng khác `http://localhost:${PORT:-3000}`, truyền thêm biến môi trường `API_BASE_URL` (ví dụ `API_BASE_URL=http://localhost:4000 npm run vnpay:mock-ipn -- <orderId> success`).
 
-### 4.7. Kiểm thử & Chất lượng mã nguồn
+### 4.7. Standalone MCP Server (`mcp-server/`) & Hướng dẫn kết nối Client (Phase 4)
+
+#### Chạy `mcp-server/` độc lập
+
+Khi chạy `docker compose up -d --build`, service `mcp-server` đã tự khởi động tại `http://localhost:3001/mcp` (healthcheck `GET http://localhost:3001/health`). Nếu muốn chạy local ngoài Docker (yêu cầu `plantshop-api` đang chạy tại `http://localhost:3000`):
 
 ```bash
-# Kiểm tra định dạng, lint và build
+# Cài dependencies riêng của mcp-server/
+npm --prefix mcp-server ci
+
+# Chạy dev (watch mode) trên cổng MCP_PORT (mặc định 3001)
+npm --prefix mcp-server run start:dev
+
+# Hoặc build & chạy bản production
+npm --prefix mcp-server run build
+npm --prefix mcp-server run start
+
+# (Tùy chọn) Sinh lại TypeScript types từ OpenAPI JSON của API đang chạy
+npm --prefix mcp-server run generate:types
+```
+
+#### Khám phá & Năng lực MCP
+
+- **Discovery (`GET /llms.txt`):** Truy cập `http://localhost:3000/llms.txt` để xem tài liệu text thuần giới thiệu PlantShop, `MCP_PUBLIC_URL`, đường dẫn tạo PAT (`/agent-hub`), 3 scopes và link `/docs`, `/docs-json`.
+- **21 MCP Tools:**
+  - **Guest Catalog (không cần PAT, rate limit `30 req/phút/IP`):** `list_categories`, `search_products`, `get_product_detail`, `recommend_plants`.
+  - **Scope `read`:** `get_my_profile`, `list_my_orders`, `get_order_detail`, `list_wishlist`, `list_notifications`, `list_shopping_plans`, `preview_plan_checkout`, `list_care_plans`, `get_due_care_tasks`.
+  - **Scope `plan`:** `manage_wishlist`, `create_shopping_plan`, `update_shopping_plan`, `create_care_plan`, `update_care_plan`, `log_care_action`.
+  - **Scope `order`:** `place_cod_order_from_plan` _(chỉ COD từ plan `DRAFT`, trong hạn mức ngày/giá trị)_, `cancel_agent_order` _(chỉ hủy được đơn do chính token đó tạo)_.
+- **4 MCP Resources:** `plantshop://categories`, `plantshop://me/summary`, `plantshop://plans/{planId}`, `plantshop://care/due`.
+- **3 MCP Prompts:** `plan-green-space`, `track-orders-and-restock`, `daily-plant-care-briefing`.
+- **Bảo mật PAT (`ps_pat_...`):** Tạo tối đa `5` token đang hoạt động tại `/agent-hub` (chỉ tài khoản `CUSTOMER`; `ADMIN` bị chặn). Scope `order` yêu cầu đã xác thực email. Mọi thao tác đột biến (`POST`/`PATCH`/`DELETE`) và lỗi `401`/`403`/`429` được ghi vào `agent_audit_logs` kèm tên `X-MCP-Tool`.
+
+#### Cấu hình kết nối nhanh (Quick Connect)
+
+Thay `<YOUR_PS_PAT_TOKEN>` bằng token `ps_pat_...` vừa tạo tại `http://localhost:5173/agent-hub` (hoặc bỏ header `Authorization` nếu chỉ dùng Guest Catalog tools):
+
+- **Cursor** (`.cursor/mcp.json` hoặc Settings → MCP):
+
+```json
+{
+  "mcpServers": {
+    "plantshop": {
+      "url": "http://localhost:3001/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_PS_PAT_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+- **VS Code** (`.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "plantshop": {
+      "type": "http",
+      "url": "http://localhost:3001/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_PS_PAT_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+- **Antigravity** (`mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "plantshop": {
+      "url": "http://localhost:3001/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_PS_PAT_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+- **MCP Inspector** (`Streamable HTTP`):
+
+```json
+{
+  "transport": "streamable-http",
+  "url": "http://localhost:3001/mcp",
+  "headers": {
+    "Authorization": "Bearer <YOUR_PS_PAT_TOKEN>"
+  }
+}
+```
+
+> **Lưu ý quan trọng về hạn chế PAT với OAuth Connectors:** Phase 4 sử dụng xác thực **Bearer PAT tĩnh (`Authorization: Bearer ps_pat_...`)** và **không triển khai OAuth 2.1 / Dynamic Client Registration (DCR)** (Out-of-Scope Phase 4). Vì vậy, các client hỗ trợ header `Authorization` tùy biến như **Cursor, VS Code, Antigravity và MCP Inspector** kết nối trực tiếp được ngay; ngược lại, các remote connector bắt buộc OAuth 2.1 DCR (như một số cấu hình mặc định của **Claude Desktop / ChatGPT Connectors**) sẽ không thể kết nối bằng PAT tĩnh.
+
+### 4.8. Chạy Giao diện Web (`frontend/`) Local (Cổng `5173`)
+
+Giao diện React (`frontend/`) được quản lý trong repository và chạy local trên cổng `5173` (không đóng container Docker trong Phase 4; gọi API mặc định tới `http://localhost:3000/api/v1` và hiển thị MCP URL `http://localhost:3001/mcp`):
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Sau khi chạy, truy cập `http://localhost:5173` và trải nghiệm các màn hình Phase 4 (sau khi đăng nhập tài khoản `CUSTOMER`):
+
+- **Agent Hub (`/agent-hub`):** Tạo/thu hồi PAT (`ps_pat_...`), chọn scopes (`read`/`plan`/`order`), cấu hình địa chỉ giao hàng cố định & hạn mức đơn COD (`maxOrdersPerDay`, `maxOrderSubtotal`, `allowUsePoints`), copy Quick Connect JSON cho Cursor/VS Code/Antigravity/MCP Inspector và xem **Nhật ký Agent** (`GET /api/v1/agent-tokens/audit-logs`).
+- **Shopping Plans (`/plans`, `/agent/checkout/:planId`):** Xem kế hoạch mua sắm do Agent lập (kèm `rationale`, `warnings`, báo giá live), lưu trữ kế hoạch hoặc bấm **"Nạp vào giỏ"** để nạp sản phẩm vào `CartContext` kèm `shoppingPlanId` rồi chuyển sang `CheckoutPage` đặt đơn COD/VNPay.
+- **Care Plans (`/care-plans`):** Theo dõi tab **"Cần tưới hôm nay"** (`GET /care-plans/due`, tính theo `GMT+7`), check-in chăm sóc 1 chạm (`WATER` / `FERTILIZE` / `PRUNE` / `MIST` / `NOTE`), thêm cây từ đơn `DELIVERED` hoặc catalog, sửa/xóa kế hoạch và xem lịch sử chăm sóc.
+
+### 4.9. Kiểm thử & Chất lượng mã nguồn
+
+```bash
+# 1. Backend API (plantshop-api)
 npm run format:check
 npm run lint
 npm run build
 
-# Unit Tests & Coverage (26 suites, 944 tests; ngưỡng >= 70% lines và statements)
+# Unit Tests & Coverage (38 suites, 1404 tests; ngưỡng >= 70% lines và statements)
 npm test
 npm run test:cov
 
-# Integration / E2E Tests trên PostgreSQL thật (5 suites, 43 tests: IT-01..IT-04, auth/upload security, P1–P3 acceptance)
+# Integration / E2E Tests trên PostgreSQL thật (6 suites, 56 tests: IT-01..IT-07, auth/upload security, P1–P4 acceptance)
 # Yêu cầu PostgreSQL đã chạy và đã chạy migration:run
 npm run test:e2e
+
+# 2. Standalone MCP Server (mcp-server/)
+npm --prefix mcp-server run format:check
+npm --prefix mcp-server run lint
+npm --prefix mcp-server run build
+npm --prefix mcp-server run test:cov   # Unit Tests (12 suites, 106 tests; ngưỡng >= 70% lines & statements)
+npm --prefix mcp-server run test:int   # MCP Integration Test IT-08 (1 suite, 4 tests; yêu cầu API & Postgres thật)
+
+# 3. Giao diện Web (frontend/)
+npm --prefix frontend run lint
+npm --prefix frontend run build
 ```
 
 _(Trên Windows PowerShell nếu bị chặn execution policy, thay `npm` bằng `npm.cmd`.)_
