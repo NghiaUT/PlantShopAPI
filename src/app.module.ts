@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { validateEnv } from './config/env.validation';
 import { HealthModule } from './modules/health/health.module';
@@ -11,6 +11,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { DualAuthGuard } from './common/guards/dual-auth.guard';
 import { AgentScopeGuard } from './common/guards/agent-scope.guard';
 import { AgentRateLimitGuard } from './common/guards/agent-rate-limit.guard';
+import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware';
 import { RolesGuard } from './common/guards/roles.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildTypeOrmOptions } from './config/typeorm.config';
@@ -103,4 +104,11 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(HttpLoggerMiddleware)
+      .exclude({ path: 'health', method: RequestMethod.GET })
+      .forRoutes('{*path}');
+  }
+}

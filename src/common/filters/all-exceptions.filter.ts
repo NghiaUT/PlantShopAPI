@@ -15,6 +15,7 @@ import {
 import { AppException } from '../exceptions/app.exception';
 import { ERROR_CODES, type ErrorCode } from '../constants/error-codes';
 import { isVnpayIpnPath } from '../decorators/bypass-envelope.decorator';
+import type { HttpResponseLocals } from '../middleware/http-logger.middleware';
 
 export interface ApiErrorResponse {
   statusCode: number;
@@ -76,11 +77,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request>();
     const res = ctx.getResponse<Response>();
+    const locals = res.locals as HttpResponseLocals | undefined;
+    const logPrefix = locals?.requestId ? `[${locals.requestId}] ` : '';
 
     // Xử lý ngoại lệ cho luồng vnpay-ipn.
     if (isVnpayIpnPath(req.path)) {
+      if (locals) {
+        locals.errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
+      }
       this.logger.error(
-        'Lỗi thanh toán VNPay IPN',
+        `${logPrefix}Lỗi thanh toán VNPay IPN`,
         exception instanceof Error ? exception.stack : String(exception),
       );
       res.status(200).json({ RspCode: '99', Message: 'Unknown Error' });
@@ -98,7 +104,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message = exception.message;
       details = exception.details;
       if (statusCode >= 500) {
-        this.logger.error(exception.message, exception.stack);
+        this.logger.error(`${logPrefix}${exception.message}`, exception.stack);
       }
     } else if (exception instanceof HttpException) {
       const rawStatus = exception.getStatus();
@@ -114,7 +120,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         errorCode = ERROR_CODES.VALIDATION_ERROR;
         message = extractedMessage || 'Yêu cầu không hợp lệ';
       } else {
-        this.logger.error(exception.message, exception.stack);
+        this.logger.error(`${logPrefix}${exception.message}`, exception.stack);
         statusCode = rawStatus >= 500 ? rawStatus : 500;
         errorCode = ERROR_CODES.INTERNAL_SERVER_ERROR;
         message =
@@ -124,9 +130,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
     } else {
       if (exception instanceof Error) {
-        this.logger.error(exception.message, exception.stack);
+        this.logger.error(`${logPrefix}${exception.message}`, exception.stack);
       } else {
-        this.logger.error(String(exception));
+        this.logger.error(`${logPrefix}${String(exception)}`);
       }
       statusCode = 500;
       message = 'Lỗi hệ thống nội bộ';
@@ -181,6 +187,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
     }
 
+    if (locals) {
+      locals.errorCode = errorCode;
+    }
     res.status(statusCode).json(responseBody);
   }
 
