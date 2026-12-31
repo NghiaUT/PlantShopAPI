@@ -136,16 +136,25 @@ function createServiceHarness() {
   const create = jest.fn((input: Partial<AgentAuditLog>) => ({ ...input }) as AgentAuditLog);
   const save = jest.fn((entity: AgentAuditLog) => Promise.resolve(entity));
   const findAndCount = jest.fn();
+  const query = jest.fn().mockResolvedValue([]);
+  const manager = {
+    query,
+    save,
+    transaction: jest.fn(async (cb: (txManager: unknown) => Promise<unknown>) =>
+      cb({ query, save }),
+    ),
+  };
 
   const repository = {
     create,
     save,
     findAndCount,
+    manager,
   } as unknown as Repository<AgentAuditLog>;
 
   const service = new AgentAuditService(repository);
 
-  return { service, create, save, findAndCount };
+  return { service, create, save, findAndCount, query, manager };
 }
 
 /**

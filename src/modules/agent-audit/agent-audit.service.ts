@@ -329,39 +329,70 @@ export class AgentAuditService {
     };
   }
 
+  private isDeadlockError(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) {
+      return false;
+    }
+    const candidate = error as { code?: unknown; driverError?: { code?: unknown } };
+    return candidate.code === '40P01' || candidate.driverError?.code === '40P01';
+  }
+
   /**
    * Ghi 1 bản ghi vào `agent_audit_logs` theo nguyên tắc **fail-safe** (`NFR-018`):
-   * chuẩn hóa độ dài cột + kiểm tra UUID cho `resourceId`, bọc `try/catch`, lỗi DB chỉ log `ERROR`
+   * chuẩn hóa độ dài cột + kiểm tra UUID cho `resourceId`, retry khi gặp PostgreSQL deadlock (`40P01`)
+   * do thứ tự `FOR KEY SHARE` FK lock trên `users`/`agent_tokens`, bọc `try/catch`, lỗi DB chỉ log `ERROR`
    * và TUYỆT ĐỐI KHÔNG ném lỗi làm hỏng request chính.
    */
   async record(input: RecordAgentAuditInput): Promise<void> {
-    try {
-      const entity = this.agentAuditLogRepository.create({
-        userId: input.userId,
-        tokenId: input.tokenId,
-        tokenPrefix: this.truncateRequired(input.tokenPrefix, AGENT_AUDIT_TOKEN_PREFIX_MAX_LENGTH),
-        mcpTool: this.sanitizeMcpTool(input.mcpTool ?? undefined),
-        method: this.truncateRequired(
-          input.method.trim().toUpperCase(),
-          AGENT_AUDIT_METHOD_MAX_LENGTH,
-        ),
-        path: this.truncateRequired(this.normalizePath(input.path), AGENT_AUDIT_PATH_MAX_LENGTH),
-        statusCode: input.statusCode,
-        errorCode: this.truncateNullable(input.errorCode, AGENT_AUDIT_ERROR_CODE_MAX_LENGTH),
-        resourceType: this.truncateNullable(
-          input.resourceType,
-          AGENT_AUDIT_RESOURCE_TYPE_MAX_LENGTH,
-        ),
-        resourceId: this.normalizeResourceId(input.resourceId),
-        summary: this.truncateNullable(input.summary, AGENT_AUDIT_SUMMARY_MAX_LENGTH),
-      });
+    const entity = this.agentAuditLogRepository.create({
+      userId: input.userId,
+      tokenId: input.tokenId,
+      tokenPrefix: this.truncateRequired(input.tokenPrefix, AGENT_AUDIT_TOKEN_PREFIX_MAX_LENGTH),
+      mcpTool: this.sanitizeMcpTool(input.mcpTool ?? undefined),
+      method: this.truncateRequired(
+        input.method.trim().toUpperCase(),
+        AGENT_AUDIT_METHOD_MAX_LENGTH,
+      ),
+      path: this.truncateRequired(this.normalizePath(input.path), AGENT_AUDIT_PATH_MAX_LENGTH),
+      statusCode: input.statusCode,
+      errorCode: this.truncateNullable(input.errorCode, AGENT_AUDIT_ERROR_CODE_MAX_LENGTH),
+      resourceType: this.truncateNullable(input.resourceType, AGENT_AUDIT_RESOURCE_TYPE_MAX_LENGTH),
+      resourceId: this.normalizeResourceId(input.resourceId),
+      summary: this.truncateNullable(input.summary, AGENT_AUDIT_SUMMARY_MAX_LENGTH),
+    });
 
-      await this.agentAuditLogRepository.save(entity);
-    } catch (error: unknown) {
-      this.logger.error(
-        `Không thể ghi agent_audit_logs cho ${input.method} ${input.path}`,
-        error instanceof Error ? error.stack : String(error),
-      );
+    const maxAttempts = 4;
+    const repoManager = this.agentAuditLogRepository.manager;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        if (typeof repoManager?.transaction === 'function') {
+          await repoManager.transaction(async (txManager) => {
+            if (input.tokenId) {
+              // Khóa agent_tokens (FOR KEY SHARE) trước users để khớp thứ tự khóa với POST /orders (agent_tokens -> users),
+              // tránh AB-BA deadlock khi PostgreSQL kiểm tra FK lúc INSERT INTO agent_audit_logs.
+              await txManager.query('SELECT 1 FROM "agent_tokens" WHERE "id" = $1 FOR KEY SHARE', [
+                input.tokenId,
+              ]);
+            }
+            await txManager.save(entity);
+          });
+        } else {
+          await this.agentAuditLogRepository.save(entity);
+        }
+        return;
+      } catch (error: unknown) {
+        if (this.isDeadlockError(error) && attempt < maxAttempts) {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 15 * attempt);
+          });
+          continue;
+        }
+        this.logger.error(
+          `Không thể ghi agent_audit_logs cho ${input.method} ${input.path}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        return;
+      }
     }
   }
 
