@@ -9,17 +9,41 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 4 — Hoàn thành `T-415` (`15/17` tasks Phase 4; sẵn sàng `T-416`)                                                 |
-| **Milestone mục tiêu**              | **M4 — Agent-Native Web & Standalone MCP** *(chưa ấn định ngày; đã đạt M1, M2, M3)*                                     |
+| **Phase hiện tại**                  | Phase 4 — Hoàn thành toàn bộ (`17/17` tasks Phase 4; đã nghiệm thu M4)                                                 |
+| **Milestone mục tiêu**              | **Đã đạt M1, M2, M3 và M4 — Agent-Native Web & Standalone MCP**                                                         |
 | **Tiến độ Docs & Planning**         | `100%` (Hoàn tất đồng bộ Phase 1–4 trên `PRD.md`, `requirements/`, `architecture/`, `planning/`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `48 / 50` (`T-101`..`T-306`, `T-401`..`T-415` hoàn thành)                                                              |
-| **Task tiếp theo (Next Unblocked)** | **`T-416`** — Viết E2E Tests Phase 4 trên PostgreSQL (`IT-05`..`IT-07`) & MCP Integration Test (`IT-08`)               |
+| **Tiến độ Implementation Tasks**    | `50 / 50` (`T-101`..`T-306`, `T-401`..`T-417` hoàn thành)                                                              |
+| **Task tiếp theo (Next Unblocked)** | Không còn task tồn đọng (Hoàn tất `50/50` tasks)                                                                       |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
-| **Cập nhật lần cuối**               | `2026-12-30`                                                                                                            |
+| **Cập nhật lần cuối**               | `2026-12-31`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-31] — Hoàn thành Task T-417 (`README.md` Phase 4 & MCP Guide, Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M4)
+
+- **Task đã xử lý:** `T-417` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Cập nhật `README.md`:** bổ sung danh sách đủ 60 REST endpoints (kèm `GET /llms.txt` và `/uploads/*`), hướng dẫn chạy `mcp-server/` (Docker `:3001` & local), cấu hình JSON cho **Cursor**, **VS Code**, **Antigravity** và **MCP Inspector**, ghi chú rõ hạn chế PAT (`ps_pat_...`) với các OAuth 2.1 DCR connectors, hướng dẫn chạy `frontend/` local `:5173` và tài liệu kiểm thử Phase 4.
+- **Kiểm chứng đã chạy:**
+  - `plantshop-api` (root): `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`38/38` suites, `1404/1404` tests, `98.91%` Stmts, `93.99%` Branch, `96.07%` Funcs, `98.95%` Lines); `npm.cmd run test:e2e` Pass (`6/6` suites, `56/56` tests, gồm `IT-01`..`IT-07`).
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`12/12` suites, `106/106` tests, `100%` Stmts, `98.05%` Branch, `100%` Funcs, `100%` Lines); `npm.cmd run test:int` Pass (`1/1` suite, `4/4` tests, `IT-08`).
+  - `frontend/`: `npm.cmd --prefix frontend run lint` Pass (`0 errors`, 3 pre-existing warnings); `npm.cmd --prefix frontend run build` Pass (`tsc -b && vite build`, `1689` modules transformed).
+  - **Fresh Docker Build (Gate C):** 4/4 services `healthy` (`postgres`, `mailpit`, `api`, `mcp-server`); `GET http://localhost:3000/health` (`200`, `{"status":"ok","database":"up"}`), `GET http://localhost:3000/llms.txt` (`200`, `text/plain; charset=utf-8`, `1543` bytes), `GET http://localhost:3001/health` (`200`, `{"status":"ok","service":"plantshop-mcp-server"}`).
+- **Bước kế tiếp:** Hoàn tất **Milestone M4 (`50/50` tasks)**; chờ người dùng duyệt kế hoạch atomic commit.
+
+### [2026-12-31] — Hoàn thành Task T-416 (E2E Tests Phase 4 trên PostgreSQL `IT-05`..`IT-07` & MCP Integration Test `IT-08`)
+
+- **Task đã xử lý:** `T-416` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **E2E Tests Phase 4 (`test/phase4-e2e.e2e-spec.ts`, `test/utils/e2e-test-app.helper.ts`):** cập nhật helper loại trừ `GET /llms.txt` khỏi `/api/v1` và `TRUNCATE` đủ 16 bảng; hoàn thiện đầy đủ kịch bản `IT-05` (Default-Deny, Scope, chặn `ADMIN`, rate limit `60 req/phút/token`, audit `403`/`429` không ghi `GET 200`), `IT-06` (`Promise.all` convert `shoppingPlanId` đúng 1 lần, `maxOrdersPerDay = 1`, concurrency đặt đơn + hủy đơn không deadlock), `IT-07` (VNPay/subtotal/points guards, `AGENT_ORDER_PLACED`, cô lập hủy đơn theo token) và `test-plan.md` §4.3 (vòng đời 5 PAT, Web Handoff, Care Plan rules, `GET /llms.txt`).
+  - **MCP Integration Test `IT-08` (`mcp-server/src/integration/mcp-e2e.int-spec.ts`, `mcp-server/jest.int.config.cjs`, `mcp-server/jest.config.cjs`, `mcp-server/eslint.config.mjs`):** kiểm thử `@modelcontextprotocol/sdk` `Client` + `StreamableHTTPClientTransport` → `mcp-server` → `plantshop-api` thật (Guest tools, chuỗi PAT `create_shopping_plan` → `preview_plan_checkout` → `create_care_plan` → `get_due_care_tasks` → `log_care_action` → `place_cod_order_from_plan`, kiểm tra `agent_audit_logs.mcp_tool` và Guest IP rate limit `30 req/phút/IP`).
+  - **Khắc phục Deadlock Audit (`src/modules/agent-audit/agent-audit.service.ts`):** khóa `FOR KEY SHARE` trên `agent_tokens` trước khi insert `agent_audit_logs` (cùng thứ tự `agent_tokens -> users` với `OrdersService`) kèm retry `40P01`.
+- **Kiểm chứng đã chạy:**
+  - Root (`plantshop-api`): `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`38 passed, 38 total` suites; `1404 passed, 1404 total` tests; `98.91%` Stmts, `93.99%` Branch, `96.07%` Funcs, `98.95%` Lines); `npm.cmd run test:e2e` Pass (`6 passed, 6 total` suites; `56 passed, 56 total` tests).
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`12 passed, 12 total` suites; `106 passed, 106 total` tests; `100%` Stmts, `98.05%` Branch, `100%` Funcs, `100%` Lines); `npm.cmd run test:int` Pass (`1 passed, 1 total` suite; `4 passed, 4 total` tests).
+- **Bước kế tiếp:** Triển khai **`T-417`** (Hoàn thiện `README.md`, Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M4).
 
 ### [2026-12-30] — Hoàn thành Task T-415 (Frontend Phase 4: Agent Hub, Shopping Plans Handoff, Care Plans & `AGENT_ORDER_PLACED`)
 
