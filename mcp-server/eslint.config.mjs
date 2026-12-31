@@ -6,7 +6,14 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['eslint.config.mjs', 'jest.config.cjs', 'dist/**', 'coverage/**', 'src/generated/**'],
+    ignores: [
+      'eslint.config.mjs',
+      'jest.config.cjs',
+      'jest.int.config.cjs',
+      'dist/**',
+      'coverage/**',
+      'src/generated/**',
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,

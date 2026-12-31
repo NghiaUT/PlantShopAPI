@@ -4,7 +4,14 @@ module.exports = {
   testEnvironment: 'node',
   rootDir: 'src',
   testRegex: '.*\\.spec\\.ts$',
-  collectCoverageFrom: ['**/*.ts', '!**/*.spec.ts', '!index.ts', '!generated/**'],
+  testPathIgnorePatterns: ['\\.int-spec\\.ts$'],
+  collectCoverageFrom: [
+    '**/*.ts',
+    '!**/*.spec.ts',
+    '!**/*.int-spec.ts',
+    '!index.ts',
+    '!generated/**',
+  ],
   coverageDirectory: '../coverage',
   coverageThreshold: {
     global: {
