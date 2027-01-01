@@ -35,6 +35,9 @@
     ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
+    "setupFiles": [
+      "<rootDir>/../test/jest-unit-setup.ts"
+    ],
     "transform": {
       "^.+\\.m?(t|j)s$": "<rootDir>/../test/nestjs-esm-transformer.js"
     },
