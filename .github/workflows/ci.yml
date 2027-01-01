@@ -42,3 +42,137 @@ jobs:
 
       - name: Run unit tests & coverage gate
         run: npm run test:cov
+
+  mcp-server:
+    name: MCP Server Lint, Build & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp-server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Run unit tests & coverage gate
+        run: npm run test:cov
+
+  e2e-filter:
+    name: Check E2E Path Filter
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.filter.outputs.should_run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect non-docs/non-frontend changes
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED=$(git diff --name-only "$BEFORE_SHA..$CURRENT_SHA")
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if printf '%s\n' "$CHANGED" | grep -Ev '^(docs/|frontend/|.*\.md$|$)' | grep -q .; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  e2e:
+    name: E2E Tests (PostgreSQL 16)
+    needs: e2e-filter
+    if: needs.e2e-filter.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: plantshop
+          POSTGRES_PASSWORD: plantshop_ci_password
+          POSTGRES_DB: plantshop_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U plantshop -d plantshop_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      PORT: 3000
+      TZ: Asia/Ho_Chi_Minh
+      DATABASE_URL: postgresql://plantshop:plantshop_ci_password@localhost:5432/plantshop_test
+      CORS_ORIGINS: '*'
+      AUTO_SEED: 'false'
+      JWT_ACCESS_SECRET: ci-e2e-jwt-access-secret-key-01
+      JWT_REFRESH_SECRET: ci-e2e-jwt-refresh-secret-key-02
+      JWT_ACCESS_EXPIRES: 15m
+      JWT_REFRESH_EXPIRES: 1d
+      PUBLIC_BASE_URL: http://localhost:3000
+      UPLOAD_DIR: ./tmp-ci-uploads
+      VNP_TMN_CODE: DEMO_TMN_CODE
+      VNP_HASH_SECRET: ci-e2e-vnpay-hash-secret-key
+      VNP_URL: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+      VNP_RETURN_URL: http://localhost:3000/api/v1/payments/vnpay-return
+      FRONTEND_BASE_URL: http://localhost:5173
+      MCP_PUBLIC_URL: http://localhost:3001/mcp
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare upload directory
+        run: mkdir -p "$UPLOAD_DIR"
+
+      - name: Build application
+        run: npm run build
+
+      - name: Run database migrations
+        run: npm run migration:run
+
+      - name: Run E2E tests
+        run: npm run test:e2e

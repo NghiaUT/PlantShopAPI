@@ -16,6 +16,7 @@ import {
   PG_ENUM_NAMES,
 } from '../../../common/enums/database.enums';
 import { bigintTransformer } from '../../../common/transformers/bigint.transformer';
+import { AgentToken } from '../../agent-tokens/entities/agent-token.entity';
 import { User } from '../../users/entities/user.entity';
 import { OrderItem } from './order-item.entity';
 
@@ -114,6 +115,13 @@ export class Order {
 
   @Column({ type: 'timestamptz', nullable: true })
   paymentExpiresAt: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  createdByAgentTokenId: string | null;
+
+  @ManyToOne(() => AgentToken, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'created_by_agent_token_id' })
+  createdByAgentToken: AgentToken | null;
 
   @OneToMany(() => OrderItem, (item) => item.order)
   items: OrderItem[];

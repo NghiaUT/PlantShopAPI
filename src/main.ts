@@ -25,7 +25,12 @@ export async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: rawCorsOrigins === '*' || parsedOrigins.length === 0 ? '*' : parsedOrigins,
   });
-  app.setGlobalPrefix('api/v1', { exclude: [{ path: 'health', method: RequestMethod.GET }] });
+  app.setGlobalPrefix('api/v1', {
+    exclude: [
+      { path: 'health', method: RequestMethod.GET },
+      { path: 'llms.txt', method: RequestMethod.GET },
+    ],
+  });
   // phục vụ ảnh tĩnh
   const uploadDir = resolve(configService.get<string>('UPLOAD_DIR', './uploads'));
   app.useStaticAssets(uploadDir, { prefix: '/uploads/' });
@@ -35,7 +40,7 @@ export async function bootstrap(): Promise<void> {
   const documentConfig = new DocumentBuilder()
     .setTitle('Plant Shop API')
     .setDescription(
-      'RESTful API cho nền tảng thương mại điện tử cây cảnh PlantShop (Auth JWT/Google OAuth/Email Verification, Categories, Products & Plant Match/Accessory Recommendations, Uploads, Orders COD/VNPay & Green Points, Reviews, Wishlists & Back-in-Stock Notifications).',
+      'RESTful API cho nền tảng thương mại điện tử cây cảnh PlantShop (Auth JWT/Google OAuth/Email Verification, Categories, Products & Plant Match/Accessory Recommendations, Uploads, Orders COD/VNPay & Green Points, Reviews, Wishlists & Back-in-Stock Notifications, Phase 4 Agent-Native PAT/Audit, Shopping Plans, Care Plans & GET /llms.txt Discovery).',
     )
     .setVersion('1.0.0')
     .addBearerAuth()

@@ -2,25 +2,28 @@
 
 > **Source of Truth:** [PRD.md](../PRD.md) | [functional-requirements.md](../requirements/functional-requirements.md) | [non-functional-requirements.md](../requirements/non-functional-requirements.md) | [business-rules.md](../requirements/business-rules.md)
 > **Tài liệu thiết kế liên quan:** [architecture.md](./architecture.md) | [api-specification.md](./api-specification.md) | [technical-decisions.md](./technical-decisions.md)
-> **Mục đích:** Đặc tả chi tiết mô hình dữ liệu PostgreSQL & TypeORM (10 bảng qua 2 migration P1 & P2, toàn bộ Enum, ràng buộc khóa ngoại, CHECK constraint, index và dữ liệu seed idempotent).
+> **Mục đích:** Đặc tả chi tiết mô hình dữ liệu PostgreSQL & TypeORM (16 bảng qua các migration P1, P2, hậu M3 và P4, toàn bộ Enum, ràng buộc khóa ngoại, CHECK constraint, index và dữ liệu seed idempotent).
 
 ---
 
 ## 1. Quy ước CSDL & Cấu hình TypeORM
 
-- **Hệ quản trị:** PostgreSQL.
+- **Hệ quản trị:** PostgreSQL 16.
 - **Chiến lược đặt tên:** Bắt buộc dùng `SnakeNamingStrategy` trong TypeORM để đồng nhất tên cột `snake_case` trong PostgreSQL với property `camelCase` trong TypeScript.
-- **Quản lý Schema:** Luôn đặt `synchronize: false`. Mọi thay đổi schema thực hiện 100% qua TypeORM Migrations.
-  - **Migration P1 (`InitPhase1Schema`):** Tạo toàn bộ 7 bảng P1 (`users`, `refresh_tokens`, `categories`, `products`, `product_images`, `orders`, `order_items`), bao gồm sẵn các cột phục vụ P2–P3 ở trạng thái `nullable` hoặc có giá trị `default`.
-  - **Migration P2 (`AddPhase2Tables`):** Tạo riêng 3 bảng P2 (`reviews`, `wishlists`, `notifications`).
+- **Quản lý Schema:** Luôn đặt `synchronize: false`. Mọi thay đổi schema thực hiện 100% qua TypeORM Migrations theo đúng thứ tự:
+  1. **Migration P1 (`InitPhase1Schema`):** Tạo toàn bộ 7 bảng P1 (`users`, `refresh_tokens`, `categories`, `products`, `product_images`, `orders`, `order_items`), bao gồm sẵn các cột phục vụ P2–P3 ở trạng thái `nullable` hoặc có giá trị `default`.
+  2. **Migration P2 (`AddPhase2Tables`):** Tạo riêng 3 bảng P2 (`reviews`, `wishlists`, `notifications`).
+  3. **Migration hậu M3 (`AddEmailVerifyTokenIndex`):** Bổ sung partial B-Tree index `idx_users_email_verify_token_hash`.
+  4. **Migration P4a (`AddAgentOrderPlacedNotificationEnum`):** Chạy `ALTER TYPE notification_type_enum ADD VALUE IF NOT EXISTS 'AGENT_ORDER_PLACED'` với `public readonly transaction = false` (`ADR-019`).
+  5. **Migration P4b (`AddPhase4AgentNativeTables`):** Thêm cột `orders.created_by_agent_token_id` + partial index và tạo 6 bảng mới Phase 4 (`agent_tokens`, `agent_audit_logs`, `shopping_plans`, `shopping_plan_items`, `care_plans`, `care_logs`).
 - **Cột chuẩn trên mọi bảng:**
   - `id`: `uuid` (Primary Key, sinh tự động).
   - `created_at`: `timestamptz` (UTC).
   - `updated_at`: `timestamptz` (UTC).
-  - *Ghi chú:* `Asia/Ho_Chi_Minh` (`GMT+7`) chỉ dùng khi format tham số gửi VNPay và khi hiển thị (`NFR-012`).
+  - *Ghi chú:* `Asia/Ho_Chi_Minh` (`GMT+7`) dùng khi format tham số gửi VNPay, khi hiển thị, và cho ngày lịch nghiệp vụ ở Phase 4 (`CareScheduleService`, đếm số đơn/ngày của PAT — xem `NFR-019`, `ADR-016`).
 - **Tiền tệ (VND — số nguyên):**
   - Đơn giá (`products.price`, `order_items.unit_price`): `integer` (`CHECK > 0`).
-  - Tổng tiền đơn hàng (`orders.subtotal`, `shipping_fee`, `discount_amount`, `total_amount`): `bigint` kèm TypeORM column transformer chuyển sang `number` (`NFR-012`).
+  - Tổng tiền đơn hàng (`orders.subtotal`, `shipping_fee`, `discount_amount`, `total_amount`) và hạn mức/ngân sách Phase 4 (`agent_tokens.max_order_subtotal`, `shopping_plans.budget_vnd`): `bigint` kèm TypeORM column transformer chuyển sang `number` (`NFR-012`).
 
 ---
 
@@ -33,6 +36,10 @@ erDiagram
     users ||--o{ reviews : "writes"
     users ||--o{ wishlists : "saves"
     users ||--o{ notifications : "receives"
+    users ||--o{ agent_tokens : "issues (P4)"
+    users ||--o{ agent_audit_logs : "owns (P4)"
+    users ||--o{ shopping_plans : "owns (P4)"
+    users ||--o{ care_plans : "tracks (P4)"
 
     categories ||--o{ products : "contains (RESTRICT)"
 
@@ -40,9 +47,20 @@ erDiagram
     products ||--o{ order_items : "referenced in (RESTRICT)"
     products ||--o{ reviews : "receives"
     products ||--o{ wishlists : "listed in"
+    products ||--o{ shopping_plan_items : "planned in (RESTRICT)"
+    products ||--o{ care_plans : "template for (RESTRICT)"
+
+    agent_tokens ||--o{ orders : "creates COD (SET NULL)"
+    agent_tokens ||--o{ agent_audit_logs : "generates (SET NULL)"
+
+    shopping_plans ||--o{ shopping_plan_items : "contains (CASCADE)"
+    shopping_plans |o--o| orders : "converts to (SET NULL)"
 
     orders ||--o{ order_items : "contains"
     order_items ||--o| reviews : "reviewed once (UNIQUE)"
+    order_items ||--o{ care_plans : "source for (SET NULL)"
+
+    care_plans ||--o{ care_logs : "records (CASCADE)"
 ```
 
 ---
@@ -63,7 +81,10 @@ erDiagram
 | `CancelledBy` | `CUSTOMER`, `ADMIN`, `SYSTEM` | `orders.cancelled_by` |
 | `ReviewTag` | `PACKAGING_SAFE`, `HEALTHY_ROOTS`, `MATCHES_PHOTO`, `FAST_DELIVERY` | `reviews.tags` (`jsonb` array) |
 | `ReviewStatus` | `VISIBLE`, `HIDDEN` | `reviews.status` |
-| `NotificationType` | `BACK_IN_STOCK` | `notifications.type` |
+| `NotificationType` | `BACK_IN_STOCK`, **P4:** `AGENT_ORDER_PLACED` | `notifications.type` (mở rộng qua migration `AddAgentOrderPlacedNotificationEnum`) |
+| `AgentScope` *(P4, TS enum trên `text[]`)* | `read`, `plan`, `order` | `agent_tokens.scopes` (`text[]`, validate theo enum TS & CHECK DB) |
+| `ShoppingPlanStatus` *(P4)* | `DRAFT`, `CONVERTED`, `ARCHIVED` | `shopping_plans.status` |
+| `CareActionType` *(P4)* | `WATER`, `FERTILIZE`, `PRUNE`, `MIST`, `NOTE` | `care_logs.action_type` |
 
 ---
 
@@ -169,6 +190,7 @@ erDiagram
 | `vnp_transaction_no` | `vnpTransactionNo` | `varchar(50)` | Yes | `null` | Mã giao dịch VNPay từ IPN (P2) |
 | `vnp_pay_date` | `vnpPayDate` | `varchar(20)` | Yes | `null` | Thời gian thanh toán VNPay từ IPN (P2) |
 | `payment_expires_at` | `paymentExpiresAt` | `timestamptz` | Yes | `null` | `created_at + 15 phút` cho `VNPAY`; `null` cho `COD` |
+| `created_by_agent_token_id` *(P4)* | `createdByAgentTokenId` | `uuid` | Yes | `null` | FK → `agent_tokens.id` (`ON DELETE SET NULL`), thêm ở `AddPhase4AgentNativeTables` |
 | `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
 | `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
 
@@ -219,11 +241,108 @@ erDiagram
 | :--- | :--- | :--- | :---: | :--- | :--- |
 | `id` | `id` | `uuid` | No | `gen_random_uuid()` | PK |
 | `user_id` | `userId` | `uuid` | No | — | FK → `users.id` (`ON DELETE CASCADE`) |
-| `type` | `type` | `enum (NotificationType)` | No | `'BACK_IN_STOCK'` | `BACK_IN_STOCK` |
+| `type` | `type` | `enum (NotificationType)` | No | `'BACK_IN_STOCK'` | `BACK_IN_STOCK` \| **P4:** `AGENT_ORDER_PLACED` |
 | `title` | `title` | `varchar(200)` | No | — | Tiêu đề thông báo |
 | `message` | `message` | `varchar(500)` | No | — | Nội dung thông báo |
-| `metadata` | `metadata` | `jsonb` | No | `'{}'` | Chứa `{ "productId": "<uuid>" }` |
+| `metadata` | `metadata` | `jsonb` | No | `'{}'` | `{ "productId": "<uuid>" }` hoặc P4 `{ "orderId", "tokenId", "tokenName", "totalAmount" }` |
 | `is_read` | `isRead` | `boolean` | No | `false` | Trạng thái đã đọc |
+| `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
+| `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
+
+---
+
+### 4.3. Nhóm bảng Phase 4 (`AddAgentOrderPlacedNotificationEnum` & `AddPhase4AgentNativeTables`)
+
+#### Bảng 11: `agent_tokens`
+| Cột (`snake_case`) | Property (`camelCase`) | Kiểu PostgreSQL | Null | Default | Ràng buộc & Ghi chú |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `id` | `id` | `uuid` | No | `gen_random_uuid()` | PK |
+| `user_id` | `userId` | `uuid` | No | — | FK → `users.id` (`ON DELETE CASCADE`), chỉ `CUSTOMER` |
+| `name` | `name` | `varchar(100)` | No | — | Tên gợi nhớ trên Agent Hub |
+| `token_prefix` | `tokenPrefix` | `varchar(16)` | No | — | Tiền tố hiển thị (vd `ps_pat_9a1b2c3d`) |
+| `token_hash` | `tokenHash` | `varchar(64)` | No | — | `SHA-256` hex, `UNIQUE`, `select: false` |
+| `scopes` | `scopes` | `text[]` | No | — | `CHECK (cardinality(scopes) >= 1 AND scopes <@ ARRAY['read','plan','order']::text[])` |
+| `allow_use_points` | `allowUsePoints` | `boolean` | No | `false` | Chỉ được `true` khi `scopes` chứa `'order'` |
+| `max_orders_per_day` | `maxOrdersPerDay` | `integer` | Yes | `null` | `CHECK (max_orders_per_day IS NULL OR max_orders_per_day >= 1)` |
+| `max_order_subtotal` | `maxOrderSubtotal` | `bigint` | Yes | `null` | Transformer `number`, `CHECK (max_order_subtotal IS NULL OR max_order_subtotal >= 1000)` |
+| `shipping_receiver_name` | `shippingReceiverName` | `varchar(100)` | Yes | `null` | Bắt buộc khi có scope `order` |
+| `shipping_phone` | `shippingPhone` | `varchar(20)` | Yes | `null` | Regex VN, bắt buộc khi có scope `order` |
+| `shipping_address` | `shippingAddress` | `varchar(500)` | Yes | `null` | Bắt buộc khi có scope `order` |
+| `expires_at` | `expiresAt` | `timestamptz` | No | — | `created_at + 7|30|90 ngày` |
+| `last_used_at` | `lastUsedAt` | `timestamptz` | Yes | `null` | Cập nhật khi dùng PAT hợp lệ |
+| `revoked_at` | `revokedAt` | `timestamptz` | Yes | `null` | Thu hồi tức thì qua `DELETE /agent-tokens/:id` |
+| `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
+| `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
+
+#### Bảng 12: `agent_audit_logs`
+| Cột (`snake_case`) | Property (`camelCase`) | Kiểu PostgreSQL | Null | Default | Ràng buộc & Ghi chú |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `id` | `id` | `uuid` | No | `gen_random_uuid()` | PK |
+| `user_id` | `userId` | `uuid` | No | — | FK → `users.id` (`ON DELETE CASCADE`) |
+| `token_id` | `tokenId` | `uuid` | Yes | `null` | FK → `agent_tokens.id` (`ON DELETE SET NULL`) |
+| `token_prefix` | `tokenPrefix` | `varchar(16)` | No | — | Snapshot prefix hiển thị khi token bị xóa |
+| `mcp_tool` | `mcpTool` | `varchar(100)` | Yes | `null` | Giá trị sanitize từ header `X-MCP-Tool` |
+| `method` | `method` | `varchar(10)` | No | — | HTTP method (`POST`, `PATCH`, `DELETE`, hoặc `GET` khi lỗi `401`/`403`/`429`) |
+| `path` | `path` | `varchar(255)` | No | — | Đường dẫn REST |
+| `status_code` | `statusCode` | `integer` | No | — | HTTP status trả về |
+| `error_code` | `errorCode` | `varchar(64)` | Yes | `null` | Mã lỗi `AppException` nếu thất bại |
+| `resource_type` | `resourceType` | `varchar(50)` | Yes | `null` | vd `order`, `shopping_plan`, `care_plan`, `wishlist` |
+| `resource_id` | `resourceId` | `uuid` | Yes | `null` | ID tài nguyên liên quan (nếu có) |
+| `summary` | `summary` | `varchar(300)` | Yes | `null` | Tóm tắt ngắn hiển thị trên Agent Hub |
+| `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
+| `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
+
+#### Bảng 13: `shopping_plans`
+| Cột (`snake_case`) | Property (`camelCase`) | Kiểu PostgreSQL | Null | Default | Ràng buộc & Ghi chú |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `id` | `id` | `uuid` | No | `gen_random_uuid()` | PK |
+| `user_id` | `userId` | `uuid` | No | — | FK → `users.id` (`ON DELETE CASCADE`) |
+| `title` | `title` | `varchar(150)` | No | — | Tiêu đề kế hoạch (vd "Combo ban công thiếu sáng") |
+| `space_profile` | `spaceProfile` | `jsonb` | Yes | `null` | Ngữ cảnh không gian `{ lightRequirement?, hasPets?, wateringIntervalDays?, roomNote? }` |
+| `budget_vnd` | `budgetVnd` | `bigint` | Yes | `null` | Transformer `number`, `CHECK (budget_vnd IS NULL OR budget_vnd > 0)` |
+| `status` | `status` | `enum (ShoppingPlanStatus)` | No | `'DRAFT'` | `DRAFT` \| `CONVERTED` \| `ARCHIVED` |
+| `converted_order_id` | `convertedOrderId` | `uuid` | Yes | `null` | `UNIQUE`, FK → `orders.id` (`ON DELETE SET NULL`) |
+| `notes` | `notes` | `varchar(1000)` | Yes | `null` | Ghi chú tổng quan của Agent |
+| `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
+| `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
+
+#### Bảng 14: `shopping_plan_items`
+| Cột (`snake_case`) | Property (`camelCase`) | Kiểu PostgreSQL | Null | Default | Ràng buộc & Ghi chú |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `id` | `id` | `uuid` | No | `gen_random_uuid()` | PK |
+| `plan_id` | `planId` | `uuid` | No | — | FK → `shopping_plans.id` (`ON DELETE CASCADE`) |
+| `product_id` | `productId` | `uuid` | No | — | FK → `products.id` (`ON DELETE RESTRICT`) |
+| `quantity` | `quantity` | `integer` | No | — | `CHECK (quantity >= 1 AND quantity <= 99)` |
+| `rationale` | `rationale` | `varchar(500)` | Yes | `null` | Lý do Agent chọn món này |
+| `warnings` | `warnings` | `jsonb` | No | `'[]'` | Mảng cảnh báo (`string[]`) |
+| `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
+| `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
+| **Composite Unique** | — | — | — | — | `UNIQUE (plan_id, product_id)` |
+
+#### Bảng 15: `care_plans`
+| Cột (`snake_case`) | Property (`camelCase`) | Kiểu PostgreSQL | Null | Default | Ràng buộc & Ghi chú |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `id` | `id` | `uuid` | No | `gen_random_uuid()` | PK |
+| `user_id` | `userId` | `uuid` | No | — | FK → `users.id` (`ON DELETE CASCADE`) |
+| `product_id` | `productId` | `uuid` | No | — | FK → `products.id` (`ON DELETE RESTRICT`), bắt buộc `PLANT` lúc tạo |
+| `order_item_id` | `orderItemId` | `uuid` | Yes | `null` | FK → `order_items.id` (`ON DELETE SET NULL`), nếu tạo từ đơn `DELIVERED` |
+| `nickname` | `nickname` | `varchar(120)` | No | — | Biệt danh cây (mặc định tên sản phẩm) |
+| `light_note` | `lightNote` | `varchar(200)` | Yes | `null` | Ghi chú vị trí/ánh sáng (mặc định từ `lightRequirement`) |
+| `watering_interval_days` | `wateringIntervalDays` | `integer` | No | — | `CHECK (watering_interval_days >= 1 AND watering_interval_days <= 30)` |
+| `care_tips` | `careTips` | `jsonb` | No | `'[]'` | Snapshot hướng dẫn chăm sóc (`string[]`) |
+| `last_watered_at` | `lastWateredAt` | `timestamptz` | Yes | `null` | UTC; dùng tính động hạn tưới `GMT+7` qua `CareScheduleService` (`ADR-016`) |
+| `is_active` | `isActive` | `boolean` | No | `true` | Cho phép tạm dừng theo dõi |
+| `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
+| `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
+
+#### Bảng 16: `care_logs`
+| Cột (`snake_case`) | Property (`camelCase`) | Kiểu PostgreSQL | Null | Default | Ràng buộc & Ghi chú |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `id` | `id` | `uuid` | No | `gen_random_uuid()` | PK |
+| `care_plan_id` | `carePlanId` | `uuid` | No | — | FK → `care_plans.id` (`ON DELETE CASCADE`) |
+| `action_type` | `actionType` | `enum (CareActionType)` | No | — | `WATER` \| `FERTILIZE` \| `PRUNE` \| `MIST` \| `NOTE` |
+| `note` | `note` | `varchar(500)` | Yes | `null` | Ghi chú lần chăm sóc |
+| `performed_at` | `performedAt` | `timestamptz` | No | `NOW()` | Thời điểm thực hiện (UTC) |
 | `created_at` | `createdAt` | `timestamptz` | No | `NOW()` | UTC |
 | `updated_at` | `updatedAt` | `timestamptz` | No | `NOW()` | UTC |
 
@@ -241,6 +360,13 @@ erDiagram
 | `refresh_tokens` | `(expires_at)` | B-Tree | Hỗ trợ cron dọn token quá hạn 7 ngày |
 | `reviews` | `(product_id, status, created_at DESC)` | Composite B-Tree | Truy vấn review `VISIBLE` phân trang & tính lại rating |
 | `notifications` | `(user_id, created_at DESC)` | Composite B-Tree | Danh sách thông báo của user |
+| `users` *(Hậu M3)* | `(email_verify_token_hash)` `WHERE email_verify_token_hash IS NOT NULL` | Partial B-Tree | Tra cứu nhanh token xác thực email (`AddEmailVerifyTokenIndex`) |
+| `orders` *(P4)* | `(created_by_agent_token_id, created_at)` `WHERE created_by_agent_token_id IS NOT NULL` | Partial Composite B-Tree | Đếm nhanh số đơn/ngày (`GMT+7`) của từng Agent PAT |
+| `agent_tokens` *(P4)* | `(user_id, revoked_at, expires_at)` | Composite B-Tree | Kiểm tra giới hạn 5 token active & danh sách token của user |
+| `agent_audit_logs` *(P4)* | `(user_id, created_at DESC)` | Composite B-Tree | Phân trang nhật ký thao tác Agent trên Agent Hub |
+| `shopping_plans` *(P4)* | `(user_id, status, updated_at DESC)` | Composite B-Tree | Lọc và sắp xếp kế hoạch mua sắm của user |
+| `care_plans` *(P4)* | `(user_id, is_active, last_watered_at)` | Composite B-Tree | Truy vấn danh sách cây đang chăm sóc & lọc cây đến hạn |
+| `care_logs` *(P4)* | `(care_plan_id, performed_at DESC)` | Composite B-Tree | Lịch sử check-in gần nhất của từng cây |
 
 ---
 

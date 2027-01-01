@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { HttpStatus, RequestMethod } from '@nestjs/common';
 import { type ConfigService } from '@nestjs/config';
+import { type EventEmitter2 } from '@nestjs/event-emitter';
 import {
   GUARDS_METADATA,
   METHOD_METADATA,
@@ -17,10 +18,14 @@ import {
   type Repository,
 } from 'typeorm';
 import { ERROR_CODES } from '../../common/constants/error-codes';
-import { type JwtUserPayload } from '../../common/decorators/current-user.decorator';
+import {
+  type AuthContext,
+  type JwtUserPayload,
+} from '../../common/decorators/current-user.decorator';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
 import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import {
+  AgentScope,
   CancelledBy,
   OrderStatus,
   PaymentMethod,
@@ -29,16 +34,21 @@ import {
   ProductSize,
   ProductType,
   ReviewStatus,
+  ShoppingPlanStatus,
   UserRole,
 } from '../../common/enums/database.enums';
+import { ORDER_PLACED_BY_AGENT_EVENT } from '../../common/events/order-placed-by-agent.event';
 import { AppException } from '../../common/exceptions/app.exception';
 import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { createGlobalValidationPipe } from '../../common/pipes/validation.pipe';
 import { bigintTransformer } from '../../common/transformers/bigint.transformer';
 import { hmacSha512Hex } from '../../common/utils/crypto.util';
+import { AgentToken } from '../agent-tokens/entities/agent-token.entity';
 import { type Category } from '../categories/entities/category.entity';
 import { Product } from '../products/entities/product.entity';
 import { type Review } from '../reviews/entities/review.entity';
+import { ShoppingPlanItem } from '../shopping-plans/entities/shopping-plan-item.entity';
+import { ShoppingPlan } from '../shopping-plans/entities/shopping-plan.entity';
 import { User } from '../users/entities/user.entity';
 import { AdminOrdersController } from './admin-orders.controller';
 import { AdminOrdersQueryDto } from './dto/admin-orders-query.dto';
@@ -67,6 +77,7 @@ const ORDER_ITEM_ID_2 = '60000000-0000-4000-8000-000000000002';
 const PRODUCT_ID_A = '30000000-0000-4000-8000-000000000001';
 const PRODUCT_ID_B = '30000000-0000-4000-8000-000000000002';
 const CATEGORY_ID = '20000000-0000-4000-8000-000000000001';
+const SHOPPING_PLAN_ID = '70000000-0000-4000-8000-000000000001';
 
 const NOW = new Date('2026-12-14T02:00:00.000Z');
 
@@ -148,6 +159,8 @@ function createMockOrder(overrides: Partial<Order> = {}): Order {
     vnpTransactionNo: null,
     vnpPayDate: null,
     paymentExpiresAt: null,
+    createdByAgentTokenId: null,
+    createdByAgentToken: null,
     items: [createMockOrderItem()],
     createdAt: NOW,
     updatedAt: NOW,
@@ -188,6 +201,9 @@ function createServiceHarness() {
     get: jest.fn(),
     getOrThrow: jest.fn(),
   } as unknown as ConfigService;
+  const eventEmitter = {
+    emit: jest.fn(),
+  } as unknown as EventEmitter2;
 
   const service = new OrdersService(
     orderRepository as unknown as Repository<Order>,
@@ -196,6 +212,7 @@ function createServiceHarness() {
     pricingService,
     transitionGuard,
     configService,
+    eventEmitter,
   );
 
   return {
@@ -206,6 +223,7 @@ function createServiceHarness() {
     pricingService,
     transitionGuard,
     configService,
+    eventEmitter,
   };
 }
 
@@ -922,8 +940,8 @@ describe('OrdersModule — Customer COD (T-114)', () => {
       await service.createCustomerOrder(USER_ID, dto);
 
       // Mảng gốc không bị thay đổi thứ tự
-      expect(dto.items[0].productId).toBe(PRODUCT_ID_B);
-      expect(dto.items[1].productId).toBe(PRODUCT_ID_A);
+      expect(dto.items?.[0].productId).toBe(PRODUCT_ID_B);
+      expect(dto.items?.[1].productId).toBe(PRODUCT_ID_A);
 
       // SQL trừ kho được gọi theo thứ tự PRODUCT_ID_A -> PRODUCT_ID_B
       expect(query).toHaveBeenCalledTimes(2);
@@ -3271,6 +3289,1453 @@ describe('OrdersModule VNPay & confirm-refund (T-206)', () => {
       await controller.create(user, dto, '203.0.113.42');
 
       expect(mockService.createCustomerOrder).toHaveBeenCalledWith(USER_ID, dto, '203.0.113.42');
+    });
+  });
+
+  describe('T-406: CreateOrderDto & OrdersService.createCustomerOrder với shoppingPlanId (FR-032, BR-032, BR-036, ADR-018)', () => {
+    function createMockShoppingPlan(overrides: Partial<ShoppingPlan> = {}): ShoppingPlan {
+      return {
+        id: SHOPPING_PLAN_ID,
+        userId: USER_ID,
+        user: createMockUser(),
+        title: 'Kế hoạch ban công xanh',
+        spaceProfile: null,
+        budgetVnd: 1_000_000,
+        status: ShoppingPlanStatus.DRAFT,
+        convertedOrderId: null,
+        convertedOrder: null,
+        notes: null,
+        items: [],
+        createdAt: NOW,
+        updatedAt: NOW,
+        ...overrides,
+      };
+    }
+
+    function createPlanUpdateQb(affected: number) {
+      return {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({ affected }),
+      };
+    }
+
+    describe('CreateOrderDto.shoppingPlanId validation', () => {
+      const validationPipe = createGlobalValidationPipe();
+
+      it('nên chấp nhận payload khi shoppingPlanId là UUIDv4 hợp lệ', async () => {
+        const result = (await validationPipe.transform(
+          createValidCreateOrderPayload({ shoppingPlanId: SHOPPING_PLAN_ID }),
+          { type: 'body', metatype: CreateOrderDto },
+        )) as CreateOrderDto;
+
+        expect(result.shoppingPlanId).toBe(SHOPPING_PLAN_ID);
+      });
+
+      it('nên chấp nhận payload khi bỏ trống (omit) shoppingPlanId', async () => {
+        const result = (await validationPipe.transform(createValidCreateOrderPayload(), {
+          type: 'body',
+          metatype: CreateOrderDto,
+        })) as CreateOrderDto;
+
+        expect(result.shoppingPlanId).toBeUndefined();
+      });
+
+      it.each([
+        ['chuỗi không phải UUID', 'not-a-uuid'],
+        ['chuỗi rỗng', ''],
+        ['UUID không phải phiên bản v4', '70000000-0000-1000-8000-000000000001'],
+        ['giá trị null', null],
+      ])('nên từ chối shoppingPlanId với %s bằng 400 VALIDATION_ERROR', async (_label, invalid) => {
+        await expectAppError(
+          () =>
+            validationPipe.transform(createValidCreateOrderPayload({ shoppingPlanId: invalid }), {
+              type: 'body',
+              metatype: CreateOrderDto,
+            }),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+      });
+    });
+
+    it('nên giữ thứ tự khóa users -> shopping_plans -> products (ASC), giữ nguyên items giỏ hàng tự do và chuyển DRAFT -> CONVERTED trong cùng transaction (FR-032, BR-032, ADR-018)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const executionOrder: string[] = [];
+
+      const userRepo = {
+        findOne: jest.fn().mockImplementation(() => {
+          executionOrder.push('lock:user');
+          return Promise.resolve(createMockUser({ greenPoints: 0 }));
+        }),
+      };
+
+      const planUpdateQb = createPlanUpdateQb(1);
+      planUpdateQb.execute.mockImplementation(() => {
+        executionOrder.push('update:shopping_plan');
+        return Promise.resolve({ affected: 1 });
+      });
+
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockImplementation(() => {
+          executionOrder.push('lock:shopping_plan');
+          // Plan gốc có items khác hoặc rỗng, nhưng Web JWT được sửa giỏ hàng tự do
+          return Promise.resolve(
+            createMockShoppingPlan({
+              status: ShoppingPlanStatus.DRAFT,
+              items: [],
+            }),
+          );
+        }),
+        createQueryBuilder: jest.fn().mockReturnValue(planUpdateQb),
+      };
+
+      const savedOrder = createMockOrder({
+        subtotal: 550_000,
+        shippingFee: 0,
+        usedPoints: 0,
+        discountAmount: 0,
+        earnedPoints: 27,
+        totalAmount: 550_000,
+      });
+      const orderRepo = {
+        save: jest.fn().mockImplementation(() => {
+          executionOrder.push('save:order');
+          return Promise.resolve(savedOrder);
+        }),
+      };
+      const orderItemRepo = {
+        save: jest.fn().mockImplementation((items: Partial<OrderItem>[]) => {
+          executionOrder.push('save:order_items');
+          return Promise.resolve(
+            items.map((item, idx) =>
+              createMockOrderItem({
+                ...item,
+                id: idx === 0 ? ORDER_ITEM_ID_1 : ORDER_ITEM_ID_2,
+              }),
+            ),
+          );
+        }),
+      };
+
+      const query = jest
+        .fn()
+        .mockImplementationOnce((_sql: string, params: [number, string]) => {
+          executionOrder.push(`update:product:${params[1]}`);
+          return Promise.resolve([
+            [
+              {
+                id: PRODUCT_ID_A,
+                name: 'Cây Monstera Deliciosa',
+                price: 200_000,
+                product_type: ProductType.PLANT,
+                size: ProductSize.LARGE,
+              },
+            ],
+            1,
+          ]);
+        })
+        .mockImplementationOnce((_sql: string, params: [number, string]) => {
+          executionOrder.push(`update:product:${params[1]}`);
+          return Promise.resolve([
+            [
+              {
+                id: PRODUCT_ID_B,
+                name: 'Chậu gốm lớn',
+                price: 350_000,
+                product_type: ProductType.POT,
+                size: ProductSize.LARGE,
+              },
+            ],
+            1,
+          ]);
+        });
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          throw new Error(`Unexpected repository access: ${String(entity)}`);
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      // Truyền items theo thứ tự ngược [B, A] để kiểm tra sort ASC và tự do giỏ hàng
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({
+          items: [
+            { productId: PRODUCT_ID_B, quantity: 1 },
+            { productId: PRODUCT_ID_A, quantity: 1 },
+          ],
+          shoppingPlanId: SHOPPING_PLAN_ID,
+        }),
+      );
+
+      const result = await service.createCustomerOrder(USER_ID, dto);
+
+      expect(executionOrder).toEqual([
+        'lock:user',
+        'lock:shopping_plan',
+        `update:product:${PRODUCT_ID_A}`,
+        `update:product:${PRODUCT_ID_B}`,
+        'save:order',
+        'save:order_items',
+        'update:shopping_plan',
+      ]);
+      expect(shoppingPlanRepo.findOne).toHaveBeenCalledWith({
+        where: { id: SHOPPING_PLAN_ID, userId: USER_ID },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(planUpdateQb.set).toHaveBeenCalledWith({
+        status: ShoppingPlanStatus.CONVERTED,
+        convertedOrderId: ORDER_ID,
+      });
+      expect(planUpdateQb.where).toHaveBeenCalledWith('id = :planId', {
+        planId: SHOPPING_PLAN_ID,
+      });
+      expect(planUpdateQb.andWhere).toHaveBeenNthCalledWith(1, 'user_id = :userId', {
+        userId: USER_ID,
+      });
+      expect(planUpdateQb.andWhere).toHaveBeenNthCalledWith(2, 'status = :draftStatus', {
+        draftStatus: ShoppingPlanStatus.DRAFT,
+      });
+      expect(result.id).toBe(ORDER_ID);
+      expect(result.items).toHaveLength(2);
+    });
+
+    it('nên chuyển DRAFT -> CONVERTED nguyên tử và vẫn trả paymentUrl khi đặt đơn VNPAY kèm shoppingPlanId', async () => {
+      const { service, dataSource, configService } = createServiceHarness();
+      (configService.getOrThrow as jest.Mock).mockImplementation((key: string) => {
+        const map: Record<string, string> = {
+          VNP_TMN_CODE: 'TESTTMN',
+          VNP_HASH_SECRET: 'TESTSECRET',
+          VNP_URL: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+          VNP_RETURN_URL: 'http://localhost:5173/payment/vnpay-return',
+        };
+        return map[key];
+      });
+
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 0 })),
+      };
+      const planUpdateQb = createPlanUpdateQb(1);
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockShoppingPlan()),
+        createQueryBuilder: jest.fn().mockReturnValue(planUpdateQb),
+      };
+      const savedOrder = createMockOrder({ paymentMethod: PaymentMethod.VNPAY });
+      const orderRepo = {
+        count: jest.fn().mockResolvedValue(0),
+        save: jest.fn().mockResolvedValue(savedOrder),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      const orderItemRepo = {
+        save: jest.fn().mockResolvedValue([createMockOrderItem()]),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          throw new Error(`Unexpected repository access: ${String(entity)}`);
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({
+          paymentMethod: PaymentMethod.VNPAY,
+          shoppingPlanId: SHOPPING_PLAN_ID,
+        }),
+      );
+
+      const result = await service.createCustomerOrder(USER_ID, dto, '127.0.0.1');
+
+      expect(planUpdateQb.set).toHaveBeenCalledWith({
+        status: ShoppingPlanStatus.CONVERTED,
+        convertedOrderId: ORDER_ID,
+      });
+      expect(result.paymentUrl).toContain('https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?');
+    });
+
+    it('nên ném 404 NOT_FOUND khi shoppingPlanId không tồn tại hoặc thuộc user khác và không trừ kho/tạo đơn (BR-036)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser()),
+      };
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(null),
+        createQueryBuilder: jest.fn(),
+      };
+      const orderRepo = {
+        save: jest.fn(),
+      };
+      const query = jest.fn();
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({ shoppingPlanId: SHOPPING_PLAN_ID }),
+      );
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+      expect(shoppingPlanRepo.findOne).toHaveBeenCalledWith({
+        where: { id: SHOPPING_PLAN_ID, userId: USER_ID },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(query).not.toHaveBeenCalled();
+      expect(orderRepo.save).not.toHaveBeenCalled();
+      expect(shoppingPlanRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it.each([ShoppingPlanStatus.CONVERTED, ShoppingPlanStatus.ARCHIVED])(
+      'nên ném 409 SHOPPING_PLAN_NOT_DRAFT khi shoppingPlan đang ở trạng thái %s và không trừ kho/tạo đơn (BR-032)',
+      async (nonDraftStatus) => {
+        const { service, dataSource } = createServiceHarness();
+        const userRepo = {
+          findOne: jest.fn().mockResolvedValue(createMockUser()),
+        };
+        const shoppingPlanRepo = {
+          findOne: jest.fn().mockResolvedValue(createMockShoppingPlan({ status: nonDraftStatus })),
+          createQueryBuilder: jest.fn(),
+        };
+        const orderRepo = {
+          save: jest.fn(),
+        };
+        const query = jest.fn();
+
+        const manager = {
+          getRepository: jest.fn((entity: unknown) => {
+            if (entity === User) return userRepo;
+            if (entity === ShoppingPlan) return shoppingPlanRepo;
+            if (entity === Order) return orderRepo;
+            return {};
+          }),
+          query,
+        } as unknown as EntityManager;
+        dataSource.transaction = mockTransaction(manager);
+
+        const dto = plainToInstance(
+          CreateOrderDto,
+          createValidCreateOrderPayload({ shoppingPlanId: SHOPPING_PLAN_ID }),
+        );
+
+        await expectAppError(
+          () => service.createCustomerOrder(USER_ID, dto),
+          HttpStatus.CONFLICT,
+          ERROR_CODES.SHOPPING_PLAN_NOT_DRAFT,
+        );
+        expect(query).not.toHaveBeenCalled();
+        expect(orderRepo.save).not.toHaveBeenCalled();
+        expect(shoppingPlanRepo.createQueryBuilder).not.toHaveBeenCalled();
+      },
+    );
+
+    it('nên ném 409 SHOPPING_PLAN_NOT_DRAFT (rollback transaction) khi atomic UPDATE shopping_plans trả affected !== 1 (BR-032)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 0 })),
+      };
+      const planUpdateQb = createPlanUpdateQb(0);
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockShoppingPlan()),
+        createQueryBuilder: jest.fn().mockReturnValue(planUpdateQb),
+      };
+      const orderRepo = {
+        save: jest.fn().mockResolvedValue(createMockOrder()),
+      };
+      const orderItemRepo = {
+        save: jest.fn().mockResolvedValue([createMockOrderItem()]),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({ shoppingPlanId: SHOPPING_PLAN_ID }),
+      );
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.SHOPPING_PLAN_NOT_DRAFT,
+      );
+      expect(planUpdateQb.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('nên rollback transaction và không cập nhật shopping_plans khi trừ tồn kho thất bại (409 INSUFFICIENT_STOCK)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser()),
+      };
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockShoppingPlan()),
+        createQueryBuilder: jest.fn(),
+      };
+      const productQb = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: PRODUCT_ID_A,
+          isActive: true,
+          category: { id: CATEGORY_ID, isActive: true } as Category,
+        }),
+      };
+      const productRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(productQb),
+      };
+      const orderRepo = {
+        save: jest.fn(),
+      };
+      const query = jest.fn().mockResolvedValueOnce([[], 0]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Product) return productRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({ shoppingPlanId: SHOPPING_PLAN_ID }),
+      );
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.INSUFFICIENT_STOCK,
+      );
+      expect(orderRepo.save).not.toHaveBeenCalled();
+      expect(shoppingPlanRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it('nên rollback transaction và không cập nhật shopping_plans khi điểm không đủ (400 POINTS_NOT_ENOUGH)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 5 })),
+        createQueryBuilder: jest.fn(),
+      };
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockShoppingPlan()),
+        createQueryBuilder: jest.fn(),
+      };
+      const orderRepo = {
+        save: jest.fn(),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(
+        CreateOrderDto,
+        createValidCreateOrderPayload({
+          shoppingPlanId: SHOPPING_PLAN_ID,
+          usedPoints: 10,
+        }),
+      );
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.POINTS_NOT_ENOUGH,
+      );
+      expect(orderRepo.save).not.toHaveBeenCalled();
+      expect(shoppingPlanRepo.createQueryBuilder).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('T-412: Agent Direct COD, Cancel theo Token & order.placed_by_agent (FR-032, FR-033, BR-033, BR-034, NFR-017, ADR-019)', () => {
+  const AGENT_TOKEN_ID = '80000000-0000-4000-8000-000000000001';
+  const OTHER_AGENT_TOKEN_ID = '80000000-0000-4000-8000-000000000002';
+  const FUTURE_EXPIRES_AT = new Date('2027-01-30T00:00:00.000Z');
+
+  function createMockAgentToken(overrides: Partial<AgentToken> = {}): AgentToken {
+    return {
+      id: AGENT_TOKEN_ID,
+      userId: USER_ID,
+      user: createMockUser(),
+      name: 'Claude Shopping Agent',
+      tokenPrefix: 'ps_agent_1234',
+      tokenHash: 'a'.repeat(64),
+      scopes: [AgentScope.READ, AgentScope.PLAN, AgentScope.ORDER],
+      allowUsePoints: false,
+      maxOrdersPerDay: 5,
+      maxOrderSubtotal: 2_000_000,
+      shippingReceiverName: 'Trần Thị Agent',
+      shippingPhone: '0987654321',
+      shippingAddress: '456 Lê Lợi, Quận 1, TP. Hồ Chí Minh',
+      expiresAt: FUTURE_EXPIRES_AT,
+      lastUsedAt: null,
+      revokedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...overrides,
+    };
+  }
+
+  function createPatAuthContext(overrides: Partial<AgentToken> = {}): AuthContext {
+    const token = createMockAgentToken(overrides);
+    return {
+      type: 'PAT',
+      token: {
+        id: token.id,
+        userId: token.userId,
+        name: token.name,
+        tokenPrefix: token.tokenPrefix,
+        scopes: token.scopes,
+        allowUsePoints: token.allowUsePoints,
+        maxOrdersPerDay: token.maxOrdersPerDay,
+        maxOrderSubtotal: token.maxOrderSubtotal,
+        shippingReceiverName: token.shippingReceiverName,
+        shippingPhone: token.shippingPhone,
+        shippingAddress: token.shippingAddress,
+        expiresAt: token.expiresAt,
+      },
+    };
+  }
+
+  function createMockPlanItem(overrides: Partial<ShoppingPlanItem> = {}): ShoppingPlanItem {
+    return {
+      id: '71000000-0000-4000-8000-000000000001',
+      planId: SHOPPING_PLAN_ID,
+      plan: {} as ShoppingPlan,
+      productId: PRODUCT_ID_A,
+      product: {} as Product,
+      quantity: 1,
+      rationale: 'Phù hợp ban công ít nắng',
+      warnings: [],
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...overrides,
+    };
+  }
+
+  function createMockAgentShoppingPlan(overrides: Partial<ShoppingPlan> = {}): ShoppingPlan {
+    return {
+      id: SHOPPING_PLAN_ID,
+      userId: USER_ID,
+      user: createMockUser(),
+      title: 'Kế hoạch Agent COD',
+      spaceProfile: null,
+      budgetVnd: 1_000_000,
+      status: ShoppingPlanStatus.DRAFT,
+      convertedOrderId: null,
+      convertedOrder: null,
+      notes: null,
+      items: [createMockPlanItem()],
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...overrides,
+    };
+  }
+
+  function createDailyCountQb(count: number) {
+    return {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getCount: jest.fn().mockResolvedValue(count),
+    };
+  }
+
+  function createAgentPlanUpdateQb(affected: number) {
+    return {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue({ affected }),
+    };
+  }
+
+  describe('Order entity & CreateOrderDto (P4 Agent COD)', () => {
+    it('nên ánh xạ createdByAgentTokenId & quan hệ createdByAgentToken (ON DELETE SET NULL) trên Order entity', () => {
+      const storage = getMetadataArgsStorage();
+      const columns = storage.columns.filter((c) => c.target === Order);
+      const columnMap = new Map(columns.map((c) => [c.propertyName, c]));
+
+      const tokenIdCol = columnMap.get('createdByAgentTokenId');
+      expect(tokenIdCol?.options.type).toBe('uuid');
+      expect(tokenIdCol?.options.nullable).toBe(true);
+
+      const relation = storage.relations.find(
+        (r) => r.target === Order && r.propertyName === 'createdByAgentToken',
+      );
+      expect(relation?.relationType).toBe('many-to-one');
+      expect(relation?.options?.onDelete).toBe('SET NULL');
+      expect(relation?.options?.nullable).toBe(true);
+      const relationType = relation?.type as (() => unknown) | undefined;
+      expect(typeof relationType === 'function' ? relationType() : null).toBe(AgentToken);
+
+      const joinColumn = storage.joinColumns.find(
+        (j) => j.target === Order && j.propertyName === 'createdByAgentToken',
+      );
+      expect(joinColumn?.name).toBe('created_by_agent_token_id');
+    });
+
+    it('nên cho phép CreateOrderDto bỏ qua items/receiverName/phone/address khi gửi qua Agent PAT nhưng vẫn chặn null & mass assignment createdByAgentTokenId', async () => {
+      const validationPipe = createGlobalValidationPipe();
+
+      const validAgentDto = (await validationPipe.transform(
+        { shoppingPlanId: SHOPPING_PLAN_ID },
+        { type: 'body', metatype: CreateOrderDto },
+      )) as CreateOrderDto;
+      expect(validAgentDto.shoppingPlanId).toBe(SHOPPING_PLAN_ID);
+      expect(validAgentDto.items).toBeUndefined();
+      expect(validAgentDto.receiverName).toBeUndefined();
+      expect(validAgentDto.phone).toBeUndefined();
+      expect(validAgentDto.address).toBeUndefined();
+
+      for (const nullField of ['items', 'receiverName', 'phone', 'address']) {
+        await expectAppError(
+          () =>
+            validationPipe.transform(
+              { shoppingPlanId: SHOPPING_PLAN_ID, [nullField]: null },
+              { type: 'body', metatype: CreateOrderDto },
+            ),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+      }
+
+      await expectAppError(
+        () =>
+          validationPipe.transform(
+            {
+              shoppingPlanId: SHOPPING_PLAN_ID,
+              createdByAgentTokenId: AGENT_TOKEN_ID,
+            },
+            { type: 'body', metatype: CreateOrderDto },
+          ),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+    });
+
+    it.each([
+      ['items', { items: undefined }],
+      ['receiverName', { receiverName: undefined }],
+      ['phone', { phone: undefined }],
+      ['address', { address: undefined }],
+    ])('nên ném 400 VALIDATION_ERROR khi Web JWT bỏ qua %s', async (_field, override) => {
+      const { service, dataSource } = createServiceHarness();
+      const dto = plainToInstance(CreateOrderDto, createValidCreateOrderPayload(override));
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto, '127.0.0.1', { type: 'JWT' }),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('OrdersService.createCustomerOrder (Agent PAT scope order)', () => {
+    it.each([
+      ['items', { items: [{ productId: PRODUCT_ID_A, quantity: 1 }] }],
+      ['receiverName', { receiverName: 'Nguyễn Văn A' }],
+      ['phone', { phone: '0912345678' }],
+      ['address', { address: '123 Nguyễn Huệ, Q1' }],
+    ])(
+      'nên ném 400 VALIDATION_ERROR khi PAT gửi kèm %s (FR-032, BR-033)',
+      async (_field, override) => {
+        const { service, dataSource } = createServiceHarness();
+        const dto = plainToInstance(CreateOrderDto, {
+          shoppingPlanId: SHOPPING_PLAN_ID,
+          ...override,
+        });
+
+        await expectAppError(
+          () => service.createCustomerOrder(USER_ID, dto, '127.0.0.1', createPatAuthContext()),
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+        );
+        expect(dataSource.transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it('nên ném 400 VALIDATION_ERROR khi PAT không truyền shoppingPlanId', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const dto = plainToInstance(CreateOrderDto, {
+        paymentMethod: PaymentMethod.COD,
+      });
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto, '127.0.0.1', createPatAuthContext()),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('nên ném 403 AGENT_PAYMENT_METHOD_NOT_ALLOWED khi PAT đặt đơn VNPAY (BR-033)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const dto = plainToInstance(CreateOrderDto, {
+        shoppingPlanId: SHOPPING_PLAN_ID,
+        paymentMethod: PaymentMethod.VNPAY,
+      });
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto, '127.0.0.1', createPatAuthContext()),
+        HttpStatus.FORBIDDEN,
+        ERROR_CODES.AGENT_PAYMENT_METHOD_NOT_ALLOWED,
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('nên ném 403 AGENT_POINTS_NOT_ALLOWED khi PAT truyền usedPoints > 0 với allowUsePoints = false (BR-033)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const dto = plainToInstance(CreateOrderDto, {
+        shoppingPlanId: SHOPPING_PLAN_ID,
+        usedPoints: 10,
+      });
+
+      await expectAppError(
+        () =>
+          service.createCustomerOrder(
+            USER_ID,
+            dto,
+            '127.0.0.1',
+            createPatAuthContext({ allowUsePoints: false }),
+          ),
+        HttpStatus.FORBIDDEN,
+        ERROR_CODES.AGENT_POINTS_NOT_ALLOWED,
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('nên khóa theo đúng thứ tự agent_tokens -> users -> shopping_plans -> products ASC (NFR-017, ADR-019)', async () => {
+      const { service, dataSource, eventEmitter } = createServiceHarness();
+      const emitSpy = jest.spyOn(eventEmitter, 'emit');
+      const executionOrder: string[] = [];
+
+      const agentTokenRepo = {
+        findOne: jest.fn().mockImplementation(() => {
+          executionOrder.push('lock:agent_token');
+          return Promise.resolve(createMockAgentToken());
+        }),
+      };
+      const userRepo = {
+        findOne: jest.fn().mockImplementation(() => {
+          executionOrder.push('lock:user');
+          return Promise.resolve(createMockUser({ greenPoints: 0 }));
+        }),
+      };
+      const planUpdateQb = createAgentPlanUpdateQb(1);
+      planUpdateQb.execute.mockImplementation(() => {
+        executionOrder.push('update:shopping_plan');
+        return Promise.resolve({ affected: 1 });
+      });
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockImplementation(() => {
+          executionOrder.push('lock:shopping_plan');
+          return Promise.resolve(
+            createMockAgentShoppingPlan({
+              items: [
+                createMockPlanItem({ productId: PRODUCT_ID_B, quantity: 1 }),
+                createMockPlanItem({
+                  id: '71000000-0000-4000-8000-000000000002',
+                  productId: PRODUCT_ID_A,
+                  quantity: 1,
+                }),
+              ],
+            }),
+          );
+        }),
+        createQueryBuilder: jest.fn().mockReturnValue(planUpdateQb),
+      };
+      const dailyCountQb = createDailyCountQb(0);
+      const savedOrder = createMockOrder({
+        createdByAgentTokenId: AGENT_TOKEN_ID,
+        subtotal: 450_000,
+        shippingFee: 50_000,
+        totalAmount: 500_000,
+      });
+      const orderRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(dailyCountQb),
+        save: jest.fn().mockImplementation(() => {
+          executionOrder.push('save:order');
+          return Promise.resolve(savedOrder);
+        }),
+      };
+      const orderItemRepo = {
+        save: jest.fn().mockImplementation(() => {
+          executionOrder.push('save:order_items');
+          return Promise.resolve([
+            createMockOrderItem({ productId: PRODUCT_ID_A }),
+            createMockOrderItem({ id: ORDER_ITEM_ID_2, productId: PRODUCT_ID_B }),
+          ]);
+        }),
+      };
+      const query = jest.fn().mockImplementation((_sql: string, params: [number, string]) => {
+        executionOrder.push(`update:product:${params[1]}`);
+        return Promise.resolve([
+          [
+            {
+              id: params[1],
+              name: params[1] === PRODUCT_ID_A ? 'Cây A' : 'Cây B',
+              price: 225_000,
+              product_type: ProductType.PLANT,
+              size: ProductSize.LARGE,
+            },
+          ],
+          1,
+        ]);
+      });
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === AgentToken) return agentTokenRepo;
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          throw new Error(`Unexpected repository access: ${String(entity)}`);
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(CreateOrderDto, {
+        shoppingPlanId: SHOPPING_PLAN_ID,
+      });
+
+      await service.createCustomerOrder(USER_ID, dto, '127.0.0.1', createPatAuthContext());
+
+      expect(executionOrder).toEqual([
+        'lock:agent_token',
+        'lock:user',
+        'lock:shopping_plan',
+        `update:product:${PRODUCT_ID_A}`,
+        `update:product:${PRODUCT_ID_B}`,
+        'save:order',
+        'save:order_items',
+        'update:shopping_plan',
+      ]);
+      expect(agentTokenRepo.findOne).toHaveBeenCalledWith({
+        where: { id: AGENT_TOKEN_ID, userId: USER_ID },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(emitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('nên ném 429 AGENT_DAILY_ORDER_LIMIT_EXCEEDED khi đạt maxOrdersPerDay trong ngày lịch GMT+7 (kể cả đơn đã hủy) (BR-033, NFR-019)', async () => {
+      const { service, dataSource, eventEmitter } = createServiceHarness();
+      const emitSpy = jest.spyOn(eventEmitter, 'emit');
+      const dailyCountQb = createDailyCountQb(2);
+      const agentTokenRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockAgentToken({ maxOrdersPerDay: 2 })),
+      };
+      const orderRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(dailyCountQb),
+      };
+      const userRepo = {
+        findOne: jest.fn(),
+      };
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === AgentToken) return agentTokenRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === User) return userRepo;
+          return {};
+        }),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(CreateOrderDto, { shoppingPlanId: SHOPPING_PLAN_ID });
+      const error = await expectAppError(
+        () =>
+          service.createCustomerOrder(
+            USER_ID,
+            dto,
+            '127.0.0.1',
+            createPatAuthContext({ maxOrdersPerDay: 2 }),
+          ),
+        HttpStatus.TOO_MANY_REQUESTS,
+        ERROR_CODES.AGENT_DAILY_ORDER_LIMIT_EXCEEDED,
+      );
+
+      expect(error.details).toEqual({ maxOrdersPerDay: 2, todayOrdersCount: 2 });
+      expect(dailyCountQb.where).toHaveBeenCalledWith('order.createdByAgentTokenId = :tokenId', {
+        tokenId: AGENT_TOKEN_ID,
+      });
+      expect(dailyCountQb.andWhere).toHaveBeenCalledWith('order.createdAt >= :startUtc', {
+        startUtc: expect.any(Date) as Date,
+      });
+      expect(dailyCountQb.andWhere).toHaveBeenCalledWith('order.createdAt < :endUtc', {
+        endUtc: expect.any(Date) as Date,
+      });
+      // Không lọc bỏ đơn đã hủy -> chỉ có 1 where + 2 andWhere
+      expect(dailyCountQb.andWhere).toHaveBeenCalledTimes(2);
+      expect(userRepo.findOne).not.toHaveBeenCalled();
+      expect(emitSpy).not.toHaveBeenCalled();
+    });
+
+    it('nên ném 403 AGENT_ORDER_AMOUNT_EXCEEDED khi subtotal > maxOrderSubtotal (kể cả khi usedPoints giảm totalAmount) (BR-033)', async () => {
+      const { service, dataSource, eventEmitter } = createServiceHarness();
+      const emitSpy = jest.spyOn(eventEmitter, 'emit');
+      const agentTokenRepo = {
+        findOne: jest.fn().mockResolvedValue(
+          createMockAgentToken({
+            allowUsePoints: true,
+            maxOrderSubtotal: 300_000,
+          }),
+        ),
+      };
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 100 })),
+      };
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(
+          createMockAgentShoppingPlan({
+            items: [createMockPlanItem({ productId: PRODUCT_ID_A, quantity: 2 })],
+          }),
+        ),
+      };
+      const orderRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(createDailyCountQb(0)),
+        save: jest.fn(),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === AgentToken) return agentTokenRepo;
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(CreateOrderDto, {
+        shoppingPlanId: SHOPPING_PLAN_ID,
+        usedPoints: 40, // subtotal = 400_000 > 300_000 dù giảm 40_000đ
+      });
+
+      const error = await expectAppError(
+        () =>
+          service.createCustomerOrder(
+            USER_ID,
+            dto,
+            '127.0.0.1',
+            createPatAuthContext({ allowUsePoints: true, maxOrderSubtotal: 300_000 }),
+          ),
+        HttpStatus.FORBIDDEN,
+        ERROR_CODES.AGENT_ORDER_AMOUNT_EXCEEDED,
+      );
+
+      expect(error.details).toEqual({
+        subtotal: 400_000,
+        maxOrderSubtotal: 300_000,
+      });
+      expect(orderRepo.save).not.toHaveBeenCalled();
+      expect(emitSpy).not.toHaveBeenCalled();
+    });
+
+    it('nên ném 404 NOT_FOUND khi shoppingPlan thuộc user khác và 409 SHOPPING_PLAN_NOT_DRAFT khi plan không ở trạng thái DRAFT', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const agentTokenRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockAgentToken()),
+      };
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser()),
+      };
+      const orderRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(createDailyCountQb(0)),
+      };
+      const shoppingPlanRepo = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(
+            createMockAgentShoppingPlan({ status: ShoppingPlanStatus.CONVERTED }),
+          ),
+      };
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === AgentToken) return agentTokenRepo;
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          return {};
+        }),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(CreateOrderDto, { shoppingPlanId: SHOPPING_PLAN_ID });
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto, '127.0.0.1', createPatAuthContext()),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+
+      await expectAppError(
+        () => service.createCustomerOrder(USER_ID, dto, '127.0.0.1', createPatAuthContext()),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.SHOPPING_PLAN_NOT_DRAFT,
+      );
+    });
+
+    it('nên tạo đơn COD thành công từ shopping_plan_items & địa chỉ cố định của token, chuyển plan DRAFT -> CONVERTED, lưu createdByAgentTokenId và phát order.placed_by_agent sau commit (FR-032, FR-033, BR-034)', async () => {
+      const { service, dataSource, eventEmitter } = createServiceHarness();
+      const emitSpy = jest.spyOn(eventEmitter, 'emit');
+      const token = createMockAgentToken();
+
+      const agentTokenRepo = {
+        findOne: jest.fn().mockResolvedValue(token),
+      };
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 0 })),
+      };
+      const planUpdateQb = createAgentPlanUpdateQb(1);
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockAgentShoppingPlan()),
+        createQueryBuilder: jest.fn().mockReturnValue(planUpdateQb),
+      };
+      const savedOrder = createMockOrder({
+        receiverName: token.shippingReceiverName ?? '',
+        phone: token.shippingPhone ?? '',
+        address: token.shippingAddress ?? '',
+        subtotal: 200_000,
+        shippingFee: 50_000,
+        usedPoints: 0,
+        discountAmount: 0,
+        earnedPoints: 10,
+        totalAmount: 250_000,
+        createdByAgentTokenId: AGENT_TOKEN_ID,
+      });
+      const orderRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(createDailyCountQb(0)),
+        save: jest.fn().mockResolvedValue(savedOrder),
+      };
+      const orderItemRepo = {
+        save: jest.fn().mockResolvedValue([createMockOrderItem()]),
+      };
+      const query = jest.fn().mockResolvedValueOnce([
+        [
+          {
+            id: PRODUCT_ID_A,
+            name: 'Cây Monstera Deliciosa',
+            price: 200_000,
+            product_type: ProductType.PLANT,
+            size: ProductSize.LARGE,
+          },
+        ],
+        1,
+      ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === AgentToken) return agentTokenRepo;
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === OrderItem) return orderItemRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+
+      let emitCalledInsideTx = false;
+      dataSource.transaction = jest.fn(
+        async <T>(cb: (m: EntityManager) => Promise<T>): Promise<T> => {
+          const res = await cb(manager);
+          emitCalledInsideTx = emitSpy.mock.calls.length > 0;
+          return res;
+        },
+      );
+
+      const dto = plainToInstance(CreateOrderDto, {
+        shoppingPlanId: SHOPPING_PLAN_ID,
+      });
+
+      const result = await service.createCustomerOrder(
+        USER_ID,
+        dto,
+        '127.0.0.1',
+        createPatAuthContext(),
+      );
+
+      expect(emitCalledInsideTx).toBe(false);
+      expect(orderRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: USER_ID,
+          receiverName: token.shippingReceiverName,
+          phone: token.shippingPhone,
+          address: token.shippingAddress,
+          paymentMethod: PaymentMethod.COD,
+          createdByAgentTokenId: AGENT_TOKEN_ID,
+        }),
+      );
+      expect(planUpdateQb.set).toHaveBeenCalledWith({
+        status: ShoppingPlanStatus.CONVERTED,
+        convertedOrderId: ORDER_ID,
+      });
+      expect(emitSpy).toHaveBeenCalledTimes(1);
+      expect(emitSpy).toHaveBeenCalledWith(ORDER_PLACED_BY_AGENT_EVENT, {
+        orderId: ORDER_ID,
+        userId: USER_ID,
+        tokenId: AGENT_TOKEN_ID,
+        tokenName: token.name,
+        totalAmount: 250_000,
+      });
+      expect(result.createdByAgentTokenId).toBe(AGENT_TOKEN_ID);
+      expect(result.receiverName).toBe(token.shippingReceiverName);
+    });
+
+    it('không nên phát order.placed_by_agent khi transaction rollback (INSUFFICIENT_STOCK / POINTS_NOT_ENOUGH)', async () => {
+      const { service, dataSource, eventEmitter } = createServiceHarness();
+      const emitSpy = jest.spyOn(eventEmitter, 'emit');
+      const agentTokenRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockAgentToken({ allowUsePoints: true })),
+      };
+      const userRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockUser({ greenPoints: 0 })),
+      };
+      const shoppingPlanRepo = {
+        findOne: jest.fn().mockResolvedValue(createMockAgentShoppingPlan()),
+      };
+      const orderRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(createDailyCountQb(0)),
+        save: jest.fn(),
+      };
+      const productQb = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: PRODUCT_ID_A,
+          isActive: true,
+          category: { id: CATEGORY_ID, isActive: true } as Category,
+        }),
+      };
+      const productRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(productQb),
+      };
+      const query = jest
+        .fn()
+        // Case 1: INSUFFICIENT_STOCK
+        .mockResolvedValueOnce([[], 0])
+        // Case 2: stock ok, sau đó fail POINTS_NOT_ENOUGH
+        .mockResolvedValueOnce([
+          [
+            {
+              id: PRODUCT_ID_A,
+              name: 'Cây Monstera',
+              price: 200_000,
+              product_type: ProductType.PLANT,
+              size: ProductSize.LARGE,
+            },
+          ],
+          1,
+        ]);
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === AgentToken) return agentTokenRepo;
+          if (entity === User) return userRepo;
+          if (entity === ShoppingPlan) return shoppingPlanRepo;
+          if (entity === Order) return orderRepo;
+          if (entity === Product) return productRepo;
+          return {};
+        }),
+        query,
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto1 = plainToInstance(CreateOrderDto, { shoppingPlanId: SHOPPING_PLAN_ID });
+      await expectAppError(
+        () =>
+          service.createCustomerOrder(
+            USER_ID,
+            dto1,
+            '127.0.0.1',
+            createPatAuthContext({ allowUsePoints: true }),
+          ),
+        HttpStatus.CONFLICT,
+        ERROR_CODES.INSUFFICIENT_STOCK,
+      );
+
+      const dto2 = plainToInstance(CreateOrderDto, {
+        shoppingPlanId: SHOPPING_PLAN_ID,
+        usedPoints: 5,
+      });
+      await expectAppError(
+        () =>
+          service.createCustomerOrder(
+            USER_ID,
+            dto2,
+            '127.0.0.1',
+            createPatAuthContext({ allowUsePoints: true }),
+          ),
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.POINTS_NOT_ENOUGH,
+      );
+
+      expect(orderRepo.save).not.toHaveBeenCalled();
+      expect(emitSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('OrdersService.cancelByCustomer (Agent PAT isolation)', () => {
+    it('nên ném 404 NOT_FOUND khi PAT hủy đơn thuộc user khác (BR-033, BR-036)', async () => {
+      const { service, dataSource } = createServiceHarness();
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValue(null),
+      };
+      const manager = {
+        getRepository: jest.fn().mockReturnValue(orderRepo),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(CancelOrderDto, { cancelReason: 'Đổi ý' });
+
+      await expectAppError(
+        () => service.cancelByCustomer(USER_ID, ORDER_ID, dto, createPatAuthContext()),
+        HttpStatus.NOT_FOUND,
+        ERROR_CODES.NOT_FOUND,
+      );
+    });
+
+    it.each([
+      ['đơn tạo từ Web JWT (createdByAgentTokenId = null)', null],
+      ['đơn tạo từ PAT khác (createdByAgentTokenId != token.id)', OTHER_AGENT_TOKEN_ID],
+    ])(
+      'nên ném 403 AGENT_ORDER_CANCEL_FORBIDDEN khi PAT hủy %s (FR-032, BR-033)',
+      async (_label, createdByAgentTokenId) => {
+        const { service, dataSource } = createServiceHarness();
+        const orderRepo = {
+          findOne: jest.fn().mockResolvedValue(createMockOrder({ createdByAgentTokenId })),
+          createQueryBuilder: jest.fn(),
+        };
+        const manager = {
+          getRepository: jest.fn().mockReturnValue(orderRepo),
+        } as unknown as EntityManager;
+        dataSource.transaction = mockTransaction(manager);
+
+        const dto = plainToInstance(CancelOrderDto, { cancelReason: 'Đổi ý' });
+
+        await expectAppError(
+          () => service.cancelByCustomer(USER_ID, ORDER_ID, dto, createPatAuthContext()),
+          HttpStatus.FORBIDDEN,
+          ERROR_CODES.AGENT_ORDER_CANCEL_FORBIDDEN,
+        );
+        expect(orderRepo.createQueryBuilder).not.toHaveBeenCalled();
+      },
+    );
+
+    it('nên hủy thành công đơn PENDING & UNPAID do chính PAT đó tạo và hoàn kho/điểm (BR-022, BR-033)', async () => {
+      const { service, dataSource, eventEmitter } = createServiceHarness();
+      const emitSpy = jest.spyOn(eventEmitter, 'emit');
+      const patOrder = createMockOrder({
+        createdByAgentTokenId: AGENT_TOKEN_ID,
+        orderStatus: OrderStatus.PENDING,
+        paymentStatus: PaymentStatus.UNPAID,
+        usedPoints: 10,
+        items: [createMockOrderItem({ productId: PRODUCT_ID_A, quantity: 2 })],
+      });
+      const cancelledOrder = createMockOrder({
+        ...patOrder,
+        orderStatus: OrderStatus.CANCELLED,
+        cancelledBy: CancelledBy.CUSTOMER,
+        cancelReason: 'Agent hủy theo yêu cầu',
+      });
+
+      const orderUpdateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        returning: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({
+          affected: 1,
+          raw: [{ id: ORDER_ID, order_status: OrderStatus.CANCELLED }],
+        }),
+      };
+      const orderRepo = {
+        findOne: jest.fn().mockResolvedValueOnce(patOrder).mockResolvedValueOnce(cancelledOrder),
+        createQueryBuilder: jest.fn().mockReturnValue(orderUpdateQb),
+      };
+      const userUpdateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        setParameter: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      const userRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(userUpdateQb),
+      };
+      const productUpdateQb = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        setParameter: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      const productRepo = {
+        createQueryBuilder: jest.fn().mockReturnValue(productUpdateQb),
+      };
+
+      const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === Order) return orderRepo;
+          if (entity === User) return userRepo;
+          if (entity === Product) return productRepo;
+          return {};
+        }),
+      } as unknown as EntityManager;
+      dataSource.transaction = mockTransaction(manager);
+
+      const dto = plainToInstance(CancelOrderDto, { cancelReason: 'Agent hủy theo yêu cầu' });
+      const result = await service.cancelByCustomer(USER_ID, ORDER_ID, dto, createPatAuthContext());
+
+      expect(result.orderStatus).toBe(OrderStatus.CANCELLED);
+      expect(result.cancelledBy).toBe(CancelledBy.CUSTOMER);
+      expect(result.createdByAgentTokenId).toBe(AGENT_TOKEN_ID);
+      expect(userUpdateQb.execute).toHaveBeenCalledTimes(1);
+      expect(productUpdateQb.execute).toHaveBeenCalledTimes(1);
+      expect(emitSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('OrdersController (authContext delegation)', () => {
+    it('nên truyền authContext từ @CurrentAuthContext() xuống createCustomerOrder và cancelByCustomer khi có authContext', async () => {
+      const createdDto = { id: ORDER_ID, createdByAgentTokenId: AGENT_TOKEN_ID };
+      const cancelledDto = { id: ORDER_ID, orderStatus: OrderStatus.CANCELLED };
+      const mockService = {
+        createCustomerOrder: jest.fn().mockResolvedValue(createdDto),
+        cancelByCustomer: jest.fn().mockResolvedValue(cancelledDto),
+      };
+      const controller = new OrdersController(mockService as unknown as OrdersService);
+      const user: JwtUserPayload = {
+        sub: USER_ID,
+        email: 'customer@plantshop.local',
+        role: UserRole.CUSTOMER,
+      };
+      const patContext = createPatAuthContext();
+      const createDto = plainToInstance(CreateOrderDto, { shoppingPlanId: SHOPPING_PLAN_ID });
+      const cancelDto = plainToInstance(CancelOrderDto, { cancelReason: 'Hủy đơn' });
+
+      await expect(controller.create(user, createDto, '203.0.113.42', patContext)).resolves.toBe(
+        createdDto,
+      );
+      expect(mockService.createCustomerOrder).toHaveBeenCalledWith(
+        USER_ID,
+        createDto,
+        '203.0.113.42',
+        patContext,
+      );
+
+      await expect(controller.cancel(user, ORDER_ID, cancelDto, patContext)).resolves.toBe(
+        cancelledDto,
+      );
+      expect(mockService.cancelByCustomer).toHaveBeenCalledWith(
+        USER_ID,
+        ORDER_ID,
+        cancelDto,
+        patContext,
+      );
     });
   });
 });

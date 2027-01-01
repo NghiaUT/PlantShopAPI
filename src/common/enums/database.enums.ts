@@ -1,8 +1,11 @@
 /**
- * Các Enum chuẩn cho Phase 1 & Phase 2 (`docs/architecture/data-model.md` mục 3).
+ * Các Enum chuẩn cho Phase 1, Phase 2 & Phase 4 (`docs/architecture/data-model.md` mục 3).
  *
- * Bao gồm 13 Enum: 10 Enum Phase 1 (`InitPhase1Schema`) và 3 Enum Phase 2
- * (`ReviewTag`, `ReviewStatus`, `NotificationType` — `T-201`, `AddPhase2Tables`).
+ * Bao gồm 16 Enum:
+ * - 10 Enum Phase 1 (`InitPhase1Schema`),
+ * - 3 Enum Phase 2 (`ReviewTag`, `ReviewStatus`, `NotificationType` — `T-201`, `AddPhase2Tables`;
+ *   `NotificationType` được mở rộng thêm `AGENT_ORDER_PLACED` ở Phase 4 — `T-402`),
+ * - 3 Enum Phase 4 (`AgentScope`, `ShoppingPlanStatus`, `CareActionType` — `T-402`, `AddPhase4AgentNativeTables`).
  */
 
 export enum UserRole {
@@ -83,13 +86,37 @@ export enum ReviewStatus {
 
 export enum NotificationType {
   BACK_IN_STOCK = 'BACK_IN_STOCK',
+  AGENT_ORDER_PLACED = 'AGENT_ORDER_PLACED',
+}
+
+export enum AgentScope {
+  READ = 'read',
+  PLAN = 'plan',
+  ORDER = 'order',
+}
+
+export enum ShoppingPlanStatus {
+  DRAFT = 'DRAFT',
+  CONVERTED = 'CONVERTED',
+  ARCHIVED = 'ARCHIVED',
+}
+
+export enum CareActionType {
+  WATER = 'WATER',
+  FERTILIZE = 'FERTILIZE',
+  PRUNE = 'PRUNE',
+  MIST = 'MIST',
+  NOTE = 'NOTE',
 }
 
 /**
- * Tên kiểu ENUM trong PostgreSQL dùng chung giữa Migrations (`InitPhase1Schema`, `AddPhase2Tables`)
+ * Tên kiểu ENUM trong PostgreSQL dùng chung giữa Migrations (`InitPhase1Schema`, `AddPhase2Tables`,
+ * `AddAgentOrderPlacedNotificationEnum`, `AddPhase4AgentNativeTables`)
  * và các TypeORM Entity (`@Column({ type: 'enum', enum: ..., enumName: PG_ENUM_NAMES... })`).
  *
- * Lưu ý: `ReviewTag` lưu dưới dạng `jsonb` array trong `reviews.tags`, không tạo PostgreSQL ENUM type.
+ * Lưu ý:
+ * - `ReviewTag` lưu dưới dạng `jsonb` array trong `reviews.tags`, không tạo PostgreSQL ENUM type.
+ * - `AgentScope` lưu dưới dạng `text[]` trong `agent_tokens.scopes` kèm CHECK constraint, không tạo PostgreSQL ENUM type.
  */
 export const PG_ENUM_NAMES = {
   USER_ROLE: 'user_role_enum',
@@ -104,4 +131,6 @@ export const PG_ENUM_NAMES = {
   CANCELLED_BY: 'cancelled_by_enum',
   REVIEW_STATUS: 'review_status_enum',
   NOTIFICATION_TYPE: 'notification_type_enum',
+  SHOPPING_PLAN_STATUS: 'shopping_plan_status_enum',
+  CARE_ACTION_TYPE: 'care_action_type_enum',
 } as const;

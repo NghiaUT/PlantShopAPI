@@ -4,6 +4,8 @@ coverage
 uploads
 report
 docs
+frontend
+mcp-server
 .git
 .gitignore
 .env

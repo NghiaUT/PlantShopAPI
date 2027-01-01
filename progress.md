@@ -9,17 +9,277 @@
 
 | Hạng mục                            | Trạng thái hiện tại                                                                                                     |
 | :---------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Phase hiện tại**                  | Phase 3 — Hoàn thành (Đạt nghiệm thu M3; toàn bộ `33 / 33` tasks hoàn tất)                                              |
-| **Milestone mục tiêu**              | **M3 (31/12/2026)** _(Đã đạt M1, M2, M3)_                                                                               |
-| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất `docs/requirements/`, `docs/architecture/`, `docs/planning/`, `README.md`, `progress.md`, `AGENTS.md`) |
-| **Tiến độ Implementation Tasks**    | `33 / 33` (`T-101`..`T-118`, `T-201`..`T-209`, `T-301`..`T-306` hoàn thành)                                             |
-| **Task tiếp theo (Next Unblocked)** | Không có _(Hoàn tất 100% kế hoạch PlantShop API V1)_                                                                    |
+| **Phase hiện tại**                  | Phase 4 — Hoàn thành toàn bộ (`17/17` tasks Phase 4; đã nghiệm thu M4)                                                 |
+| **Milestone mục tiêu**              | **Đã đạt M1, M2, M3 và M4 — Agent-Native Web & Standalone MCP**                                                         |
+| **Tiến độ Docs & Planning**         | `100%` (Hoàn tất đồng bộ Phase 1–4 trên `PRD.md`, `requirements/`, `architecture/`, `planning/`, `progress.md`, `AGENTS.md`) |
+| **Tiến độ Implementation Tasks**    | `50 / 50` (`T-101`..`T-306`, `T-401`..`T-417` hoàn thành)                                                              |
+| **Task tiếp theo (Next Unblocked)** | Không còn task tồn đọng (Hoàn tất `50/50` tasks)                                                                       |
 | **Blockers / Open Decisions**       | Không có                                                                                                                |
-| **Cập nhật lần cuối**               | `2026-12-23`                                                                                                            |
+| **Cập nhật lần cuối**               | `2026-12-31`                                                                                                            |
 
 ---
 
 ## 2. Session Log (Mới nhất lên trên)
+
+### [2026-12-31] — Hoàn thành Task T-417 (`README.md` Phase 4 & MCP Guide, Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M4)
+
+- **Task đã xử lý:** `T-417` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Cập nhật `README.md`:** bổ sung danh sách đủ 60 REST endpoints (kèm `GET /llms.txt` và `/uploads/*`), hướng dẫn chạy `mcp-server/` (Docker `:3001` & local), cấu hình JSON cho **Cursor**, **VS Code**, **Antigravity** và **MCP Inspector**, ghi chú rõ hạn chế PAT (`ps_pat_...`) với các OAuth 2.1 DCR connectors, hướng dẫn chạy `frontend/` local `:5173` và tài liệu kiểm thử Phase 4.
+- **Kiểm chứng đã chạy:**
+  - `plantshop-api` (root): `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`38/38` suites, `1404/1404` tests, `98.91%` Stmts, `93.99%` Branch, `96.07%` Funcs, `98.95%` Lines); `npm.cmd run test:e2e` Pass (`6/6` suites, `56/56` tests, gồm `IT-01`..`IT-07`).
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`12/12` suites, `106/106` tests, `100%` Stmts, `98.05%` Branch, `100%` Funcs, `100%` Lines); `npm.cmd run test:int` Pass (`1/1` suite, `4/4` tests, `IT-08`).
+  - `frontend/`: `npm.cmd --prefix frontend run lint` Pass (`0 errors`, 3 pre-existing warnings); `npm.cmd --prefix frontend run build` Pass (`tsc -b && vite build`, `1689` modules transformed).
+  - **Fresh Docker Build (Gate C):** 4/4 services `healthy` (`postgres`, `mailpit`, `api`, `mcp-server`); `GET http://localhost:3000/health` (`200`, `{"status":"ok","database":"up"}`), `GET http://localhost:3000/llms.txt` (`200`, `text/plain; charset=utf-8`, `1543` bytes), `GET http://localhost:3001/health` (`200`, `{"status":"ok","service":"plantshop-mcp-server"}`).
+- **Bước kế tiếp:** Hoàn tất **Milestone M4 (`50/50` tasks)**; chờ người dùng duyệt kế hoạch atomic commit.
+
+### [2026-12-31] — Hoàn thành Task T-416 (E2E Tests Phase 4 trên PostgreSQL `IT-05`..`IT-07` & MCP Integration Test `IT-08`)
+
+- **Task đã xử lý:** `T-416` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **E2E Tests Phase 4 (`test/phase4-e2e.e2e-spec.ts`, `test/utils/e2e-test-app.helper.ts`):** cập nhật helper loại trừ `GET /llms.txt` khỏi `/api/v1` và `TRUNCATE` đủ 16 bảng; hoàn thiện đầy đủ kịch bản `IT-05` (Default-Deny, Scope, chặn `ADMIN`, rate limit `60 req/phút/token`, audit `403`/`429` không ghi `GET 200`), `IT-06` (`Promise.all` convert `shoppingPlanId` đúng 1 lần, `maxOrdersPerDay = 1`, concurrency đặt đơn + hủy đơn không deadlock), `IT-07` (VNPay/subtotal/points guards, `AGENT_ORDER_PLACED`, cô lập hủy đơn theo token) và `test-plan.md` §4.3 (vòng đời 5 PAT, Web Handoff, Care Plan rules, `GET /llms.txt`).
+  - **MCP Integration Test `IT-08` (`mcp-server/src/integration/mcp-e2e.int-spec.ts`, `mcp-server/jest.int.config.cjs`, `mcp-server/jest.config.cjs`, `mcp-server/eslint.config.mjs`):** kiểm thử `@modelcontextprotocol/sdk` `Client` + `StreamableHTTPClientTransport` → `mcp-server` → `plantshop-api` thật (Guest tools, chuỗi PAT `create_shopping_plan` → `preview_plan_checkout` → `create_care_plan` → `get_due_care_tasks` → `log_care_action` → `place_cod_order_from_plan`, kiểm tra `agent_audit_logs.mcp_tool` và Guest IP rate limit `30 req/phút/IP`).
+  - **Khắc phục Deadlock Audit (`src/modules/agent-audit/agent-audit.service.ts`):** khóa `FOR KEY SHARE` trên `agent_tokens` trước khi insert `agent_audit_logs` (cùng thứ tự `agent_tokens -> users` với `OrdersService`) kèm retry `40P01`.
+- **Kiểm chứng đã chạy:**
+  - Root (`plantshop-api`): `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`38 passed, 38 total` suites; `1404 passed, 1404 total` tests; `98.91%` Stmts, `93.99%` Branch, `96.07%` Funcs, `98.95%` Lines); `npm.cmd run test:e2e` Pass (`6 passed, 6 total` suites; `56 passed, 56 total` tests).
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`12 passed, 12 total` suites; `106 passed, 106 total` tests; `100%` Stmts, `98.05%` Branch, `100%` Funcs, `100%` Lines); `npm.cmd run test:int` Pass (`1 passed, 1 total` suite; `4 passed, 4 total` tests).
+- **Bước kế tiếp:** Triển khai **`T-417`** (Hoàn thiện `README.md`, Full Regression Test, Coverage Gate & Fresh Docker Build — Nghiệm thu M4).
+
+### [2026-12-30] — Hoàn thành Task T-415 (Frontend Phase 4: Agent Hub, Shopping Plans Handoff, Care Plans & `AGENT_ORDER_PLACED`)
+
+- **Task đã xử lý:** `T-415` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Types, API & Error Mapping (`frontend/src/types/api.ts`, `frontend/src/api/agent.ts`, `frontend/src/lib/format.ts`):** bổ sung types/endpoints Phase 4 (`AgentToken`, `AgentAuditLog`, `ShoppingPlan`, `ShoppingPlanCheckoutPreview`, `CarePlan`, `CareLog`, `NotificationType.AGENT_ORDER_PLACED`, `CreateOrderPayload.shoppingPlanId?`) và thông báo lỗi tiếng Việt cho 11 mã lỗi Phase 4.
+  - **Handoff qua Giỏ hàng (`frontend/src/context/CartContext.tsx`, `frontend/src/pages/shop/CheckoutPage.tsx`):** mở rộng `plantshop_cart_v1` tương thích ngược V1/V2 với `shoppingPlanId`, hàm `loadPlanItems` & `clearShoppingPlanId`, banner liên kết kế hoạch và truyền `shoppingPlanId` khi `POST /api/v1/orders`.
+  - **3 màn hình Phase 4 & Thông báo (`AgentHubPage.tsx`, `ShoppingPlansPage.tsx`, `CarePlansPage.tsx`, `NotificationsPage.tsx`, `App.tsx`, `MainLayout.tsx`):** hoàn thiện `/agent-hub`, `/plans` & `/agent/checkout/:planId`, `/care-plans` và hiển thị `AGENT_ORDER_PLACED` kèm link `/orders/:orderId`.
+- **Kiểm chứng đã chạy:**
+  - `frontend/`: `npm.cmd run lint` Pass (`0 errors, 3 warnings` có sẵn); `npm.cmd run build` Pass (`tsc -b && vite build`, `✓ 1689 modules transformed`, `✓ built in 4.52s`).
+- **Bước kế tiếp:** Triển khai **`T-416`** (E2E/Integration Tests `IT-05`..`IT-08`).
+
+### [2026-12-30] — Hoàn thành Task T-414 (`GET /llms.txt`, `docker-compose.yml` `mcp-server` & Swagger `/docs` Audit)
+
+- **Task đã xử lý:** `T-414` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Discovery `GET /llms.txt` (`src/modules/llms/`, `src/main.ts`, `src/app.module.ts`):** tạo `LlmsModule`, `LlmsController` (`@Public()`, `@BypassEnvelope()`, `@Header('Content-Type', 'text/plain; charset=utf-8')`) và `LlmsService` công bố tổng quan PlantShop, `MCP_PUBLIC_URL`, Guest Mode tools, `${FRONTEND_BASE_URL}/agent-hub`, 3 PAT scopes (`read`, `plan`, `order`), quy tắc an toàn Default-Deny / VNPay Web Handoff / COD opt-in và link `/docs`, `/docs-json`; loại trừ `GET /llms.txt` khỏi global prefix `/api/v1`.
+  - **Docker Compose (`docker-compose.yml`):** bổ sung service `mcp-server` (`build: ./mcp-server`, `depends_on: api: condition: service_healthy`, cổng `${MCP_PORT:-3001}`, healthcheck `/health`, truyền `API_BASE_URL`, `FRONTEND_BASE_URL`, `MCP_PORT`, `MCP_GUEST_RATE_LIMIT_PER_MINUTE`).
+  - **Swagger `/docs` & OpenAPI Types (`src/main.ts`, `mcp-server/src/generated/openapi.d.ts`):** cập nhật mô tả Swagger Phase 4, rà soát đồng bộ 21 controllers / 60 endpoints và sinh lại `openapi.d.ts` khớp 60 operations (bao gồm `/llms.txt`).
+  - **Unit Tests (`llms.service.spec.ts`, `llms.controller.spec.ts`, `agent-audit.interceptor.spec.ts`):** hoàn thiện 7 unit tests cho `LlmsService` & `LlmsController` (`0 it.todo`), cập nhật `LlmsController` vào `EXPECTED_APP_CONTROLLERS` của ma trận Default-Deny.
+- **Kiểm chứng đã chạy:**
+  - Root (`plantshop-api`): `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`38 passed, 38 total` suites; `1402 passed, 1402 total` tests; `99%` Stmts, `94.11%` Branch, `96.21%` Funcs, `99.05%` Lines).
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass (`0 errors, 0 warnings`); `npm.cmd run test:cov` Pass (`12 passed, 12 total` suites; `104 passed, 104 total` tests; `100%` Stmts, `98.85%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-415`** (Frontend Phase 4) & **`T-416`** (E2E Tests `IT-05`..`IT-08`).
+
+### [2026-12-30] — Hoàn thành Task T-413 (2 MCP Direct Order Tools & Unit Tests `mcp-server/`)
+
+- **Task đã xử lý:** `T-413` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **OpenAPI Types (`mcp-server/src/generated/openapi.d.ts`):** đồng bộ lại từ Swagger `/docs-json` sau `T-412` (bổ sung `shoppingPlanId`, optional `items`/`receiverName`/`phone`/`address` trên `CreateOrderDto` và `createdByAgentTokenId` trên response đơn hàng).
+  - **2 MCP Direct Order Tools (`mcp-server/src/tools/agent-orders.tools.ts`, `mcp-server/src/tools/index.ts`):** đăng ký `place_cod_order_from_plan` (`POST /orders`, chỉ gửi `shoppingPlanId`, `paymentMethod: 'COD'`, `usedPoints?`, gắn `destructiveHint: true`) và `cancel_agent_order` (`PATCH /orders/:id/cancel`, `cancelReason?`, gắn `destructiveHint: true`).
+  - **Guardrail Error Mapping (`mcp-server/src/client/plantshop-api.client.ts`):** bổ sung `mapGuardrailErrorToMcpMessage` dịch rõ các mã `AGENT_PAYMENT_METHOD_NOT_ALLOWED`, `AGENT_ORDER_AMOUNT_EXCEEDED`, `AGENT_DAILY_ORDER_LIMIT_EXCEEDED`, `AGENT_POINTS_NOT_ALLOWED` và `AGENT_ORDER_CANCEL_FORBIDDEN` sang hướng dẫn `preview_plan_checkout` / `handoffUrl` hoặc hủy đơn trên Web `/orders`.
+  - **Unit Tests (`mcp-server/src/tools/agent-orders.tools.spec.ts`):** phủ đăng ký tool, `destructiveHint: true`, validate schema `zod`, payload `POST /orders` & `PATCH /orders/:id/cancel`, forwarding `Authorization` + `X-MCP-Tool`, và ánh xạ lỗi guardrail/scope/cancel (`0 it.todo`).
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`12 passed, 12 total` suites; `104 passed, 104 total` tests; `100%` Stmts, `98.85%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-414`** (`GET /llms.txt`, cập nhật `docker-compose.yml` service `mcp-server` & rà soát Swagger `/docs`).
+
+### [2026-12-30] — Hoàn thành Task T-412 (Agent Direct COD Orders, Cancel theo Token & Event `order.placed_by_agent`)
+
+- **Task đã xử lý:** `T-412` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Event & Entities (`src/common/events/order-placed-by-agent.event.ts`, `order.entity.ts`, `notification.entity.ts`, `notifications.constants.ts`):** định nghĩa `ORDER_PLACED_BY_AGENT_EVENT` (`OrderPlacedByAgentEvent`), ánh xạ `Order.createdByAgentTokenId` (`ON DELETE SET NULL`), mở rộng `NotificationMetadata` và `AGENT_ORDER_PLACED_NOTIFICATION_TITLE`.
+  - **DTO & Controller (`create-order.dto.ts`, `order-response.dto.ts`, `orders.controller.ts`):** dùng `@ValidateIf((_obj, v) => v !== undefined)` cho `items`/`receiverName`/`phone`/`address`, thêm `createdByAgentTokenId` vào `OrderListItemResponseDto`, truyền `@CurrentAuthContext()` vào `create` và `cancel`.
+  - **Orders & Notifications Services (`orders.service.ts`, `notifications.service.ts`):** triển khai luồng Agent Direct COD (`COD` only, bắt buộc `DRAFT` `shoppingPlanId`, cấm `items`/`shipping*`, khóa `agent_tokens -> users -> shopping_plans -> products ASC`, kiểm tra `maxOrdersPerDay` theo `GMT+7`, `maxOrderSubtotal`, `allowUsePoints`), cô lập hủy đơn theo `created_by_agent_token_id` (`403 AGENT_ORDER_CANCEL_FORBIDDEN`), phát `order.placed_by_agent` sau commit và listener fail-safe tạo thông báo `AGENT_ORDER_PLACED`.
+  - **Unit Tests (`orders.service.spec.ts`, `notifications.service.spec.ts`):** hoàn thiện đầy đủ unit tests cho tất cả nhánh `T-412` (`0 it.todo`).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build`: Pass (`0 errors, 0 warnings`).
+  - `npm.cmd run test:cov`: Pass (`36 passed, 36 total` suites; `1395 passed, 1395 total` tests; `98.99%` Stmts, `94.1%` Branch, `96.18%` Funcs, `99.04%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-413`** (2 MCP Direct Order Tools `place_cod_order_from_plan`, `cancel_agent_order` & Unit Tests `mcp-server/`).
+
+### [2026-12-30] — Hoàn thành Task T-411 (5 MCP Care Tools, Resource `plantshop://care/due` & Prompt `daily-plant-care-briefing` trong `mcp-server/`)
+
+- **Task đã xử lý:** `T-411` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **5 MCP Care Tools (`mcp-server/src/tools/care-plans.tools.ts`, `mcp-server/src/tools/index.ts`):** đăng ký `list_care_plans` (`GET /care-plans`, `readOnlyHint: true`), `get_due_care_tasks` (`GET /care-plans/due`, `readOnlyHint: true`), `create_care_plan` (`POST /care-plans`, `readOnlyHint: false`, kiểm tra XOR `orderItemId`/`productId`), `update_care_plan` (`PATCH /care-plans/:id`, `readOnlyHint: false`, tách `carePlanId` khỏi body) và `log_care_action` (`POST /care-plans/:id/logs`, `readOnlyHint: false`, tách `carePlanId` khỏi body), chuyển tiếp `Authorization` + `X-MCP-Tool`.
+  - **MCP Resource & Prompt (`mcp-server/src/resources/stage4-resources.ts`, `mcp-server/src/prompts/stage4-prompts.ts`):** bổ sung Resource `care-due` (`plantshop://care/due`, `GET /care-plans/due`, `application/json`) và Prompt `daily-plant-care-briefing` (gọi `get_due_care_tasks`, giải thích `careTips`, đề xuất `log_care_action` khi người dùng xác nhận).
+  - **Unit Tests (`mcp-server/src/tools/care-plans.tools.spec.ts`, `stage4-resources.spec.ts`, `stage4-prompts.spec.ts`):** phủ toàn bộ 5 tools, schema `zod`, XOR `orderItemId`/`productId`, `Authorization` + `X-MCP-Tool`, Resource `plantshop://care/due` và Prompt `daily-plant-care-briefing`.
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`11 passed, 11 total` suites; `99 passed, 99 total` tests; `100%` Stmts, `98.78%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-412`** (Agent Direct COD Orders, Cancel theo Token & `AGENT_ORDER_PLACED`).
+
+### [2026-12-29] — Hoàn thành Task T-409 (Unit Tests `>= 70%` lines & statements trong `mcp-server/` cho Stage 4.3)
+
+- **Task đã xử lý:** `T-409` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Bổ sung 14 unit test cases cho các nhánh biên trong `mcp-server/src/`:**
+    - `mcp-server/src/app.spec.ts` (+4): trả HTTP `500` JSON-RPC `-32603` khi `transport.handleRequest` lỗi trước khi gửi headers, không gửi `500` khi `res.headersSent === true`, chuyển tiếp `Authorization` + `X-MCP-Tool` qua `/mcp` `tools/call`, và từ chối bypass rate limit với `Authorization` chỉ chứa khoảng trắng.
+    - `mcp-server/src/client/plantshop-api.client.spec.ts` (+3): fallback `Unable to reach PlantShop API` khi `fetch` reject không phải `Error`, các nhánh `normalizeErrorMessage` (`message: []`, top-level `message`, string `error`, blank `statusText`), và `mapApiErrorToMcpMessage` cho `403`/`429` thiếu `errorCode`.
+    - `mcp-server/src/middleware/guest-rate-limit.spec.ts` (+2): fallback về `req.ip` khi `x-forwarded-for` rỗng/khoảng trắng và `pruneExpiredEntries` giữ lại entry còn hiệu lực khi `hitsByIp.size > 1000`.
+    - `mcp-server/src/tools/catalog.tools.spec.ts` (+3): `formatToolError` với `Error` chuẩn và kiểm tra biên `zod` cho `search_products`, `recommend_plants`.
+    - `mcp-server/src/tools/shopping-plans.tools.spec.ts` (+2): kiểm tra biên `zod` cho `create_shopping_plan`, `update_shopping_plan`.
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`10 passed, 10 total` suites; `90 passed, 90 total` tests; `100%` Stmts, `98.77%` Branch, `100%` Funcs, `100%` Lines).
+- **Bước kế tiếp:** Triển khai **`T-411`** (5 MCP Care Tools, Resource & Prompt) và **`T-412`** (Agent Direct COD Orders & `AGENT_ORDER_PLACED`).
+
+### [2026-12-29] — Hoàn thành Task T-408 (Implement MCP Tools, Resources & Prompts giai đoạn 1 trong `mcp-server/`)
+
+- **Task đã xử lý:** `T-408` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Tool Helpers & 14 MCP Tools (`mcp-server/src/tools/`):** triển khai `registerMcpTool` (tránh lỗi TS2589/OOM của `zod-compat`), `buildApiContext`, `formatToolSuccess`, `formatToolError`, `runApiTool` và đăng ký đủ 14 tools thuộc 4 nhóm: Catalog (`list_categories`, `search_products`, `get_product_detail`, `recommend_plants`), Profile & Orders (`get_my_profile`, `list_my_orders`, `get_order_detail`), Wishlist & Notify (`list_wishlist`, `manage_wishlist`, `list_notifications`), Shopping Plans (`list_shopping_plans`, `create_shopping_plan`, `update_shopping_plan`, `preview_plan_checkout`); chuyển tiếp `Authorization` + `X-MCP-Tool` và giữ nguyên ranh giới chưa đăng ký tools của `T-411`/`T-413`.
+  - **3 MCP Resources & 2 MCP Prompts (`mcp-server/src/resources/stage4-resources.ts`, `mcp-server/src/prompts/stage4-prompts.ts`):** triển khai `plantshop://categories`, `plantshop://me/summary`, `plantshop://plans/{planId}` cùng 2 prompts `plan-green-space` và `track-orders-and-restock` hướng dẫn rõ tới Agent Hub / `handoffUrl`.
+  - **Unit Tests (`mcp-server/src/**/*.spec.ts`):** bổ sung bộ unit tests cho 14 tools, 3 resources và 2 prompts (`0 it.todo` còn lại).
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`10 passed, 10 total` suites; `76 passed, 76 total` tests; `99.32%` Stmts, `90.18%` Branch, `100%` Funcs, `99.31%` Lines; `100%` Stmts/Lines trên toàn bộ Stage 4.3 `tools/`, `resources/`, `prompts/`)
+- **Bước kế tiếp:** Triển khai **`T-409`** (hoàn thiện/đối soát Unit Tests Stage 4.3 `mcp-server/`).
+
+### [2026-12-29] — Hoàn thành Task T-407 (Khởi tạo Standalone `mcp-server/` & CI Job riêng)
+
+- **Task đã xử lý:** `T-407` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Standalone `mcp-server/` (`mcp-server/package.json`, `tsconfig*.json`, `eslint.config.mjs`, `jest.config.cjs`, `Dockerfile`):** khởi tạo package độc lập (không npm workspaces, giữ nguyên root `package.json`), cấu hình `generate:types` (`openapi-typescript` từ `/docs-json`) và sinh `mcp-server/src/generated/openapi.d.ts`.
+  - **MCP Streamable HTTP & Middleware (`src/config/env.ts`, `src/middleware/guest-rate-limit.ts`, `src/client/plantshop-api.client.ts`, `src/app.ts`, `src/index.ts`):** triển khai `loadMcpEnv`, Guest IP rate limit `30 req/phút/IP` (bypass khi có `Authorization`), `PlantShopApiClient` chuyển tiếp `Authorization` + `X-MCP-Tool` kèm `mapApiErrorToMcpMessage`, `GET /health` và `POST/GET/DELETE /mcp` qua `StreamableHTTPServerTransport`.
+  - **Root Exclusions & CI (`.github/workflows/ci.yml`, `tsconfig*.json`, `eslint.config.mjs`, `.prettierignore`, `.dockerignore`):** loại trừ `mcp-server/` khỏi pipeline root và bổ sung job CI riêng `mcp-server` (`format:check`, `lint`, `build`, `test:cov`).
+  - **Unit Tests (`mcp-server/src/**/*.spec.ts`):** bổ sung 45 unit tests cho env, Guest rate limiter, REST client/error mapper và Express `/health` + `/mcp`.
+- **Kiểm chứng đã chạy:**
+  - `mcp-server/`: `npm.cmd run format:check`, `npm.cmd run lint`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`4 passed, 4 total` suites; `45 passed, 45 total` tests; `98.86%` Stmts, `98.85%` Lines)
+  - Root `plantshop-api`: `npm.cmd run format:check`, `npm.cmd run lint`, `npx.cmd tsc --noEmit`, `npm.cmd run build` Pass; `npm.cmd run test:cov` Pass (`36 passed, 36 total` suites; `1367 passed, 1367 total` tests; `99.12%` Stmts, `99.18%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-407`)
+- **Bước kế tiếp:** Triển khai **`T-408`** (Implement MCP Tools, Resources & Prompts giai đoạn 1).
+
+### [2026-12-29] — Hoàn thành Task T-406 (Mở rộng `POST /api/v1/orders` nhận `shoppingPlanId?` chuyển `DRAFT -> CONVERTED` nguyên tử & Unit Tests Stage 4.2)
+
+- **Task đã xử lý:** `T-406` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **DTO & Swagger (`src/modules/orders/dto/create-order.dto.ts`, `src/modules/orders/orders.controller.ts`):** bổ sung trường tùy chọn `shoppingPlanId?: string` (`@ValidateIf((_obj, value: unknown) => value !== undefined)` + `@IsUUID('4')` + `@ApiPropertyOptional`, từ chối `null` và UUID không hợp lệ bằng `400 VALIDATION_ERROR`) và cập nhật Swagger decorators (`@ApiOperation`, `@ApiNotFoundResponse`, `@ApiConflictResponse`) trên `POST /api/v1/orders`.
+  - **Atomic Plan Conversion (`src/modules/orders/orders.service.ts`):** mở rộng `OrdersService.createCustomerOrder` trong cùng transaction đặt hàng theo đúng thứ tự khóa chống deadlock `users (FOR UPDATE) -> shopping_plans (FOR UPDATE) -> products (sort productId ASC)` (`FR-032`, `BR-032`, `BR-036`, `ADR-018`, `ADR-019`); kiểm tra sở hữu `404 NOT_FOUND` và trạng thái `DRAFT` (`409 SHOPPING_PLAN_NOT_DRAFT`), giữ nguyên `items` giỏ hàng tự do cho Web JWT, và cập nhật nguyên tử `status = 'CONVERTED', converted_order_id = order.id` (`WHERE id = :planId AND user_id = :userId AND status = 'DRAFT'`, `affected === 1`, rollback nếu khác `1`); giữ sạch ranh giới với luồng Agent PAT Direct COD của `T-412`.
+  - **Unit Tests Stage 4.2 (`src/modules/orders/orders.service.spec.ts`):** bổ sung `14` test cases phủ validation `shoppingPlanId` (UUIDv4, omit, invalid/rỗng/non-v4/`null`), thứ tự khóa `users -> shopping_plans -> products ASC`, tự do giỏ hàng Web JWT (COD & VNPAY), `404 NOT_FOUND`, `409 SHOPPING_PLAN_NOT_DRAFT` (`CONVERTED`, `ARCHIVED`, `affected !== 1`) và rollback khi `INSUFFICIENT_STOCK` / `POINTS_NOT_ENOUGH`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `36 passed, 36 total` suites; `1367 passed, 1367 total` tests; `99.12%` Stmts, `94.72%` Branch, `96.13%` Funcs, `99.18%` Lines; `modules/orders` đạt `98.87%` Stmts / `98.83%` Lines; `modules/shopping-plans` đạt `98.95%` Stmts / `98.91%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-406`; `IT-06` chạy ở `T-416`)
+- **Bước kế tiếp:** Triển khai Wave 2 — **`T-407`** (Khởi tạo Standalone `mcp-server/`) song song **`T-412`** (Mở rộng `OrdersModule` cho Agent Direct COD & `order.placed_by_agent`).
+
+### [2026-12-29] — Hoàn thành Task T-410 (Implement pure service `CareScheduleService` `GMT+7` & `CarePlansModule` Pull-based + Unit Tests)
+
+- **Task đã xử lý:** `T-410` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Pure GMT+7 Helper & Domain Service (`src/common/utils/gmt7-calendar.util.ts`, `src/modules/care-plans/services/care-schedule.service.ts`):** triển khai helper ngày lịch thuần `Asia/Ho_Chi_Minh` (`GMT+7`) bất biến trước timezone OS/container (`toGmt7CalendarDate`, `addCalendarDays`, `diffCalendarDays`, `getGmt7DayBoundsUtc`) và pure service `CareScheduleService` (0 dependency DB, export từ `CarePlansModule`) tính động `nextWateringDate`, `isDue`, `overdueDays`, `todayGmt7` theo `BR-035`, `NFR-019`, `ADR-016`.
+  - **`CarePlansModule` Pull-based (`src/modules/care-plans/`, `src/app.module.ts`):** ánh xạ 1-1 entities `CarePlan` & `CareLog` với `care_plans`/`care_logs` (`AddPhase4AgentNativeTables`), hoàn thiện DTOs + Swagger decorators (`@TransformBoolean()` trên `CarePlansQueryDto.isActive`, `@ValidateIf((_obj, value) => value !== undefined)` chặn `null` trên trường non-nullable ở `CreateCarePlanDto`/`UpdateCarePlanDto`/`CreateCareLogDto`, giữ nullable cho `lightNote`/`lastWateredAt`/`note`), expose đủ 7 endpoints `CUSTOMER`-only với `@AgentScope('read' | 'plan')` ở mức method theo `BR-031`, khai báo route tĩnh `GET /care-plans/due` trước `GET /care-plans/:id`, cô lập sở hữu `404 NOT_FOUND` (`BR-036`), khóa `pessimistic_write` trong 1 transaction trên `POST /care-plans/:id/logs` (chỉ cập nhật `last_watered_at` khi `actionType === 'WATER'` và mới hơn giá trị cũ), không chứa Cron/auto-create/email Out-of-Scope.
+  - **Unit Tests (`care-schedule.service.spec.ts`, `care-plans.service.spec.ts`, `agent-audit.interceptor.spec.ts`):** bổ sung table-driven tests biên ngày `GMT+7` phủ đủ 6 nhóm `test-plan.md` §2.4, unit tests toàn bộ 7 endpoints, `ValidationPipe` chặn `null` và cập nhật ma trận reflection `@AgentScope` toàn `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `36 passed, 36 total` suites; `1353 passed, 1353 total` tests; `99.12%` Stmts, `94.68%` Branch, `96.12%` Funcs, `99.17%` Lines; `modules/care-plans*` & `gmt7-calendar.util.ts` đạt `100%` Stmts / `100%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-410`)
+- **Bước kế tiếp:** Triển khai **`T-406`** — Mở rộng `POST /api/v1/orders` nhận `shoppingPlanId?` (chuyển `DRAFT -> CONVERTED` nguyên tử) & Unit Tests Stage 4.2.
+
+### [2026-12-29] — Hoàn thành Task T-405 (Implement `ShoppingPlansModule`: `POST/GET/PATCH`, `archive` & `checkout-preview` dùng `OrderPricingService`)
+
+- **Task đã xử lý:** `T-405` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **`ShoppingPlansModule` (`src/modules/shopping-plans/`):** triển khai `shopping-plans.constants.ts`, entities `ShoppingPlan` & `ShoppingPlanItem` ánh xạ 1-1 bảng `shopping_plans`/`shopping_plan_items` (`bigintTransformer` trên `budgetVnd`, `shopping_plan_status_enum`, `uq_shopping_plan_items_plan_product`), đầy đủ DTOs + Swagger decorators (`CreateShoppingPlanDto`, `UpdateShoppingPlanDto` chặn `null` trên `title`/`items` & cho phép xóa `spaceProfile`/`budgetVnd`/`notes`, `ShoppingPlansQueryDto`, `CheckoutPreviewQueryDto`, các Response DTOs).
+  - **Nghiệp vụ & Controller (`shopping-plans.service.ts`, `shopping-plans.controller.ts`, `src/app.module.ts`):** expose đủ 6 endpoints (`POST/GET /shopping-plans`, `GET/PATCH /shopping-plans/:id`, `PATCH /shopping-plans/:id/archive`, `GET /shopping-plans/:id/checkout-preview`) giới hạn `@Roles(UserRole.CUSTOMER)`, gắn `@AgentScope('read' | 'plan')` ở mức method theo `BR-031`, không tạo endpoint Out-of-Scope `convert-order` (`ADR-018`), cô lập sở hữu `404 NOT_FOUND` (`BR-036`); khóa `pessimistic_write` khi sửa/lưu trữ (`409 SHOPPING_PLAN_NOT_DRAFT`), `archive` idempotent (chặn `CONVERTED`), `checkout-preview` không khóa kho gọi `OrderPricingService` tính giá live, gắn `availabilityStatus` từng dòng & trả `handoffUrl`.
+  - **Unit Tests (`shopping-plans.service.spec.ts`, `agent-audit.interceptor.spec.ts`):** bổ sung `35` test cases cho `ShoppingPlansModule` và cập nhật ma trận reflection `@AgentScope` toàn `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `34 passed, 34 total` suites; `1304 passed, 1304 total` tests; `99.03%` Stmts, `94.8%` Branch, `95.61%` Funcs, `99.09%` Lines; `modules/shopping-plans` đạt `98.95%` Stmts / `98.91%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-405`)
+- **Bước kế tiếp:** Hợp nhất & kiểm định **`T-410`**, sau đó triển khai **`T-406`**.
+
+### [2026-12-29] — Hoàn thành Task T-404 (Implement `AgentAuditModule`, `AgentAuditInterceptor`, `GET /agent-tokens/audit-logs`, gắn `@AgentScope` lên API V1 & Unit Tests Stage 4.1)
+
+- **Task đã xử lý:** `T-404` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **`AgentAuditModule` (`src/modules/agent-audit/`):** triển khai `agent-audit.constants.ts` (giới hạn cột DB, tập method đột biến `POST`/`PATCH`/`DELETE`, mã lỗi `401`/`403`/`429`, helper `WeakMap` actor & `WeakSet` chống double-logging), entity `AgentAuditLog` ánh xạ 1-1 bảng `agent_audit_logs`, `AgentAuditLogsQueryDto`, `AgentAuditLogItemResponseDto` (đủ 12 trường Swagger), `AgentAuditService` (ghi fail-safe `try/catch`, chuẩn hóa/cắt cột + `X-MCP-Tool`, trích xuất `resourceType`/`resourceId` kiểm tra UUID, truy vấn phân trang `createdAt DESC, id DESC` cô lập `userId`) và `AgentAuditController` expose `GET /api/v1/agent-tokens/audit-logs` (`CUSTOMER` JWT-only, không `@AgentScope`, không `ThrottlerGuard`).
+  - **Audit Lifecycle Coordination (`src/common/interceptors/agent-audit.interceptor.ts`, `src/common/filters/all-exceptions.filter.ts`, `src/modules/agent-tokens/agent-tokens.service.ts`, `src/app.module.ts`):** đăng ký `AgentAuditModule` trước `AgentTokensModule` và `APP_INTERCEPTOR` theo thứ tự `[TransformResponseInterceptor, AgentAuditInterceptor]`; `AgentAuditInterceptor` bỏ qua VNPay IPN, JWT/`@Public()` và `GET 200`, ghi mutating success + lỗi Pipes/Controller/Service fail-safe; phối hợp `AllExceptionsFilter` + `attachAgentAuditActor` trong `AgentTokensService.authenticatePat` để ghi đủ lỗi Guard `401`/`403`/`429` (khi xác định được `user_id`) trước khi trả JSON mà không ghi trùng và không lộ metadata actor.
+  - **Ma trận `@AgentScope` V1 (`src/modules/{users,orders,wishlists,notifications}/*.controller.ts`):** gắn đúng đủ 10 endpoint V1 theo `BR-031` (`5 read`: `GET /users/me`, `GET /orders`, `GET /orders/:id`, `GET /wishlists`, `GET /notifications`; `3 plan`: `POST/DELETE /wishlists/:productId`, `PATCH /notifications/:id/read`; `2 order`: `POST /orders`, `PATCH /orders/:id/cancel`), giữ Default-Deny cho `/auth/*`, `/agent-tokens*`, `POST /reviews`, `/admin/*`, `/uploads/*`, `/payments/*`.
+  - **Unit Tests Stage 4.1 (`src/modules/agent-audit/agent-audit.service.spec.ts`, `src/common/interceptors/agent-audit.interceptor.spec.ts`):** bổ sung `109` test cases (`84` + `25`) phủ entity, DTO/Swagger, helpers, fail-safe DB, phối hợp Guards + `AllExceptionsFilter` + chống double-logging và kiểm tra reflection ma trận `@AgentScope` trên toàn bộ 18 controllers đăng ký trong `AppModule`.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `33 passed, 33 total` suites; `1269 passed, 1269 total` tests; `98.98%` Stmts, `95.26%` Branch, `95.03%` Funcs, `99.05%` Lines; `modules/agent-audit` đạt `99.53%` Stmts / `99.51%` Lines; `agent-audit.interceptor.ts` đạt `100%` Stmts / `100%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-404`; `IT-05`..`IT-08` chạy ở Stage 4.6 / `T-416`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Hoàn tất trọn vẹn Stage 4.1 (`T-401`..`T-404`); các ràng buộc đặt/hủy đơn COD qua Agent PAT trên `POST /orders` và `PATCH /orders/:id/cancel` thuộc phạm vi `T-412` (Stage 4.5).
+- **Bước kế tiếp:** Triển khai **`T-405`** — Implement `ShoppingPlansModule` (`POST/GET/PATCH`, `archive` & `checkout-preview` dùng `OrderPricingService`).
+
+### [2026-12-29] — Hoàn thành Task T-403 (Implement `AgentTokensModule`, `DualAuthGuard`, `AgentScopeGuard` Default-Deny & `AgentRateLimitGuard`)
+
+- **Task đã xử lý:** `T-403` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Error Codes & Auth Context (`src/common/constants/error-codes.ts`, `src/common/decorators/current-user.decorator.ts`, `src/common/decorators/agent-scope.decorator.ts`):** bổ sung đủ 12 mã lỗi Phase 4 (tổng `41` mã lỗi chuẩn `business-rules.md` §8), mở rộng `AuthenticatedRequest` với `AuthContext` (`JWT` | `PAT` không lộ `tokenHash`) + `@CurrentAuthContext()`, và tạo decorator `@AgentScope('read' | 'plan' | 'order')`.
+  - **`AgentTokensModule` (`src/modules/agent-tokens/`):** triển khai entity `AgentToken` (`token_hash` `SHA-256` `unique` + `select: false`, `max_order_subtotal` dùng `bigintTransformer`, `scopes` kiểu `text[]`), `CreateAgentTokenDto`, Response DTOs kèm đầy đủ Swagger decorators, `AgentTokensService` (`create` khóa `users` `FOR UPDATE` chống vượt 5 active token & kiểm tra `isEmailVerified`/hạn mức env `BR-030`, sinh raw PAT `ps_pat_<64 hex>` trả 1 lần; `findAllByUser` sắp xếp `createdAt DESC`; `revoke` idempotent atomic + cô lập sở hữu `404`; `authenticatePat` kiểm tra `SHA-256`/hạn/thu hồi/role `CUSTOMER` + cập nhật `last_used_at` non-blocking fail-safe) và `AgentTokensController` (`POST/GET/DELETE /api/v1/agent-tokens` JWT-only & `CUSTOMER`-only, không có `PATCH`, không gắn `@AgentScope` hay `ThrottlerGuard`).
+  - **Global Guard Pipeline (`src/common/guards/{jwt-auth,dual-auth,agent-rate-limit,agent-scope}.guard.ts`, `src/app.module.ts`):** thay thế `JwtAuthGuard` toàn cục bằng chuỗi `DualAuthGuard` → `AgentRateLimitGuard` (sliding window `60 req/phút/tokenId` với prune chống leak, trả `429 TOO_MANY_REQUESTS` trước khi `AgentScopeGuard` chặn để ngăn vòng lặp retry trên endpoint cấm) → `AgentScopeGuard` (Default-Deny `403 AGENT_SCOPE_DENIED`) → `RolesGuard`.
+  - **Unit Tests (`src/modules/agent-tokens/agent-tokens.service.spec.ts`, `src/common/guards/agent-auth-guards.spec.ts`):** bổ sung `130` test cases (`89` cho entity/DTO/service/controller + `41` cho decorator/guards/thứ tự `APP_GUARD`/retry-loop rate limiting), giữ nguyên `auth-guards.spec.ts` pass 100%.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `31 passed, 31 total` suites; `1160 passed, 1160 total` tests; `98.91%` Stmts, `95.4%` Branch, `94.47%` Funcs, `98.99%` Lines; `common/guards/*` đạt `100%` Stmts/Branch/Funcs/Lines; `modules/agent-tokens` đạt `100%` Stmts/Lines trên service/controller/DTO)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-403`; `IT-05` chạy ở Stage 4.6 / `T-416`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `AgentRateLimitGuard` được đặt trước `AgentScopeGuard` trong `AppModule` để mọi request mang PAT đã xác thực (kể cả vòng lặp retry vào endpoint bị chặn `403`) đều chịu trần `AGENT_TOKEN_RATE_LIMIT_PER_MINUTE` theo `NFR-016`.
+  - Giữ ranh giới sạch với `T-404`: chưa tạo `AgentAuditModule`/`AgentAuditInterceptor`/`GET /agent-tokens/audit-logs` và chưa gắn `@AgentScope` lên các controller V1.
+- **Bước kế tiếp:** Triển khai **`T-404`** — Implement `AgentAuditModule` (`AgentAuditInterceptor` + `GET /agent-tokens/audit-logs`), gắn `@AgentScope` lên API V1 & Unit Tests Stage 4.1.
+
+### [2026-12-29] — Hoàn thành Task T-402 (Tạo & chạy 2 Migrations Phase 4: `AddAgentOrderPlacedNotificationEnum` & `AddPhase4AgentNativeTables`)
+
+- **Task đã xử lý:** `T-402` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Enums & TypeORM Transaction Config (`src/common/enums/database.enums.ts`, `src/config/typeorm.config.ts`):** mở rộng `NotificationType.AGENT_ORDER_PLACED`, bổ sung 3 enums Phase 4 (`AgentScope`, `ShoppingPlanStatus`, `CareActionType`) và 2 `PG_ENUM_NAMES` (`SHOPPING_PLAN_STATUS`, `CARE_ACTION_TYPE`; giữ `AgentScope` dạng `text[]`); cấu hình `migrationsTransactionMode: 'each'` trong `buildTypeOrmOptions(...)` để TypeORM 0.3.20 chấp nhận `transaction = false` trên migration P4a mà không ném `ForbiddenTransactionModeOverrideError` trong khi vẫn giữ transaction độc lập cho các migration khác (`ADR-019`).
+  - **Migration P4a (`src/database/migrations/1798100000000-AddAgentOrderPlacedNotificationEnum.ts`):** chạy `ALTER TYPE "notification_type_enum" ADD VALUE IF NOT EXISTS 'AGENT_ORDER_PLACED'` với `public readonly transaction = false` và `down()` no-op an toàn (tái chạy `migration:run` hoàn toàn idempotent).
+  - **Migration P4b (`src/database/migrations/1798200000000-AddPhase4AgentNativeTables.ts`):** tạo 2 PG ENUM types (`shopping_plan_status_enum`, `care_action_type_enum`), thêm cột `orders.created_by_agent_token_id` (`uuid NULL`, FK `ON DELETE SET NULL`), tạo đủ 6 bảng Phase 4 (`agent_tokens`, `agent_audit_logs`, `shopping_plans`, `shopping_plan_items`, `care_plans`, `care_logs`) kèm toàn bộ `PK`, `FK`, `CHECK`, `UNIQUE`, 6 B-Tree indexes (gồm partial composite index `idx_orders_created_by_agent_token_created_at`) và 6 triggers `trg_<table>_updated_at` tái sử dụng `"set_updated_at"()`; triển khai `down()` đúng thứ tự ngược phụ thuộc khóa ngoại và giữ nguyên `"set_updated_at"()` + `notification_type_enum`.
+  - **Unit Tests (`src/database/add-agent-order-placed-notification-enum.migration.spec.ts`, `src/database/add-phase4-agent-native-tables.migration.spec.ts`, `src/database/add-phase2-tables.migration.spec.ts`):** hoàn thiện 24 test cases mới cho P4a/P4b + `buildTypeOrmOptions` và cập nhật 1 assertion `NotificationType` ở spec P2 (tổng `36` migration tests).
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `29 passed, 29 total` suites; `1030 passed, 1030 total` tests; `98.81%` Stmts, `94.95%` Branch, `94.3%` Funcs, `98.9%` Lines; `database.enums.ts` & `typeorm.config.ts` đạt `100%` Stmts/Lines)
+  - Live PostgreSQL Migrations (`migration:show` → `migration:run` → `migration:show` → 2× `migration:revert` → `migration:show` → `migration:run` → `migration:show`): Pass toàn bộ (exit code `0`, DB để lại ở trạng thái 5/5 `[X]`, đã xác minh 6 bảng, cột `orders.created_by_agent_token_id`, 3 ENUMs, 6 indexes, 6 triggers và toàn bộ constraints trên PostgreSQL thật)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-402`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Schema Phase 4 đã áp dụng sạch trên PostgreSQL local (5/5 migrations `[X]`), sẵn sàng triển khai entities và modules Stage 4.1 (`T-403`..`T-404`).
+- **Bước kế tiếp:** Triển khai **`T-403`** — Implement `AgentTokensModule`, `DualAuthGuard`, `AgentScopeGuard` (Default-Deny) & `AgentRateLimitGuard`.
+
+### [2026-12-29] — Hoàn thành Task T-401 (Đưa `frontend/` vào git & bổ sung biến môi trường Phase 4)
+
+- **Task đã xử lý:** `T-401` (đã đánh dấu `[x]` trong `docs/planning/task.md` chưa: Có)
+- **Thay đổi chính:**
+  - **Cô lập & vệ sinh git cho `frontend/` (`NFR-021`, `ADR-017`):** dọn các artifact build sót ngoài `dist/`, xác nhận `58` file nguồn/cấu hình sạch sẵn sàng track trong git (`frontend/node_modules/`, `frontend/dist/`, `frontend/.env`, `*.tsbuildinfo` đã bị ignore bởi `frontend/.gitignore`); bổ sung exclude/ignore `frontend` trong `tsconfig.json`, `tsconfig.build.json`, `eslint.config.mjs`, `.prettierignore` và `.dockerignore` để không ảnh hưởng tooling/Docker build của `plantshop-api`.
+  - **Biến môi trường Phase 4 (`.env.example`, `src/config/env.validation.ts`):** khai báo đầy đủ 7 biến Core API Phase 4 (`FRONTEND_BASE_URL`, `MCP_PUBLIC_URL`, `AGENT_TOKEN_RATE_LIMIT_PER_MINUTE`, `AGENT_DEFAULT_MAX_ORDERS_PER_DAY`, `AGENT_HARD_MAX_ORDERS_PER_DAY`, `AGENT_DEFAULT_MAX_ORDER_SUBTOTAL`, `AGENT_HARD_MAX_ORDER_SUBTOTAL`) kèm giá trị mặc định, validate URL HTTP/HTTPS (`require_tld: false`), cận dưới `>= 1` / `>= 1000`, lọc `''`/`undefined` và ràng buộc liên biến `default <= hard` (`BR-030`, `NFR-016`); đồng bộ thêm `MCP_PORT=3001` và `MCP_GUEST_RATE_LIMIT_PER_MINUTE=30` trong `.env.example` theo `PRD.md §9`.
+  - **Unit Tests (`src/config/env.validation.spec.ts`):** bổ sung `58` test case cho nhóm biến Phase 4 (tổng `67` test trong suite), bao phủ mặc định, fallback `''`/`undefined`, overrides hợp lệ (HTTPS, Docker hostname, biên `default === hard`, cận dưới), URL/số không hợp lệ, vi phạm liên biến `BR-030` và kiểm tra `.env.example` chạy out-of-the-box.
+- **Kiểm chứng đã chạy:**
+  - `npm.cmd run format:check`: Pass (exit code `0`)
+  - `npm.cmd run lint`: Pass (exit code `0`, `0 errors, 0 warnings`)
+  - `npx.cmd tsc --noEmit`: Pass (exit code `0`)
+  - `npm.cmd run build`: Pass (exit code `0`)
+  - `npm.cmd run test:cov`: Pass (exit code `0` — `27 passed, 27 total` suites; `1006 passed, 1006 total` tests; `98.77%` Stmts, `94.68%` Branch, `93.98%` Funcs, `98.86%` Lines; `src/config/env.validation.ts` đạt `100%` Stmts / `100%` Lines)
+  - `npm.cmd run test:e2e` / `docker compose`: Not run (không thuộc AC của `T-401`)
+- **Quyết định / Lưu ý cho phiên sau:**
+  - Giữ nguyên nguyên tắc không tự `git add`/`git commit`; người dùng duyệt và stage thư mục `frontend/` cùng bộ thay đổi `T-401` khi tạo commit.
+- **Bước kế tiếp:** Triển khai **`T-402`** — Tạo & chạy 2 Migrations Phase 4 (`AddAgentOrderPlacedNotificationEnum` với `transaction = false` & `AddPhase4AgentNativeTables`).
+
+### [2026-12-29] — Thiết kế & đồng bộ toàn bộ tài liệu Phase 4 (Agent-Native Web & Standalone MCP Server)
+
+- **Task đã xử lý:** Cập nhật hệ thống tài liệu nguồn chuẩn cho Phase 4 (`US-20`..`US-24`, `FR-029`..`FR-036`, `NFR-016`..`NFR-021`, `BR-029`..`BR-036`, `ADR-015`..`ADR-019`, `T-401`..`T-417`, `IT-05`..`IT-08`; chưa sửa mã nguồn ứng dụng)
+- **Thay đổi chính:**
+  - **Nguồn chuẩn & Yêu cầu (`docs/PRD.md`, `docs/requirements/`):** bổ sung 5 User Stories (`US-20`..`US-24`), 8 Functional Requirements (`FR-029`..`FR-036`), 6 NFRs (`NFR-016`..`NFR-021`), 8 Business Rules (`BR-029`..`BR-036`) và 12 mã lỗi mới (tổng `41` mã lỗi). Chốt ranh giới Out-of-Scope Phase 4 (cắt WebMCP, `/.well-known/mcp.json`, OAuth 2.1, VNPay direct order qua agent, in-web chatbot, Admin MCP tools, proactive Care Cron, `PATCH /agent-tokens/:id`, audit cho `GET 200`, endpoint `convert-order` và trang checkout riêng).
+  - **Kiến trúc, Dữ liệu & Hợp đồng API (`docs/architecture/`):** thêm `ADR-015`..`ADR-019` (PAT Default-Deny 3 scopes `read`/`plan`/`order` + per-token rate limit `60 req/m`; ngày lịch `GMT+7` + pure service `CareScheduleService`; standalone `mcp-server/` + `openapi-typescript` + `GET /llms.txt`; handoff qua `CartContext` & `POST /orders { shoppingPlanId }`; thứ tự khóa `agent_tokens -> users -> shopping_plans -> products` & migration riêng `transaction = false` cho `NotificationType.AGENT_ORDER_PLACED`). Cập nhật `data-model.md` (16 bảng, 2 migrations P4), `architecture.md` (pipeline Dual Auth + 4 services Docker + `frontend/`), `api-specification.md` (60 REST endpoints, ma trận `@AgentScope`, 21 MCP Tools / 4 Resources / 3 Prompts và đặc tả 3 trang `frontend/`).
+  - **Kế hoạch & Kiểm thử (`docs/planning/`, `AGENTS.md`, `progress.md`):** bổ sung lộ trình 6 chặng Phase 4 (`4.1`..`4.6`, không ấn định ngày mốc), 17 implementation tasks (`T-401`..`T-417`), table-driven test `CareScheduleService` và 4 kịch bản Integration/E2E (`IT-05`..`IT-08`, gồm MCP SDK Client Integration).
+- **Quyết định / Lưu ý cho phiên sau:**
+  - `frontend/` đã được đưa lại vào workspace (đang untracked `?? frontend/`) và sẽ được đưa vào git ở task đầu tiên **`T-401`** (chạy local cổng `5173`, chưa đóng container Docker).
+  - Hiện đang ở nhánh `feat/mcp-server-implement`; chờ người dùng duyệt trước khi commit bộ cập nhật docs Phase 4.
+- **Bước kế tiếp:** Duyệt commit bộ docs Phase 4, sau đó triển khai tuần tự từ **`T-401`**.
 
 ### [2026-12-23] — Khắc phục 7 phát hiện từ `/ponytail-audit` hậu M3 (Concurrency, Auth, DB Index & E2E Env)
 

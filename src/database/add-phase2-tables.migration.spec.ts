@@ -43,10 +43,9 @@ describe('AddPhase2Tables1797385200000 (T-201)', () => {
       expect(PG_ENUM_NAMES.REVIEW_STATUS).toBe('review_status_enum');
     });
 
-    it('nên khai báo đầy đủ enum NotificationType (BACK_IN_STOCK) và PG_ENUM_NAMES.NOTIFICATION_TYPE', () => {
-      expect(NotificationType).toEqual({
-        BACK_IN_STOCK: 'BACK_IN_STOCK',
-      });
+    it('nên khai báo đầy đủ enum NotificationType (bao gồm BACK_IN_STOCK) và PG_ENUM_NAMES.NOTIFICATION_TYPE', () => {
+      expect(NotificationType.BACK_IN_STOCK).toBe('BACK_IN_STOCK');
+      expect(Object.values(NotificationType)).toContain('BACK_IN_STOCK');
       expect(PG_ENUM_NAMES.NOTIFICATION_TYPE).toBe('notification_type_enum');
     });
 

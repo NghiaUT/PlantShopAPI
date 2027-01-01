@@ -5,4 +5,6 @@ uploads
 package-lock.json
 *.tsbuildinfo
 report
+frontend
+mcp-server
 !src/modules/uploads/
