@@ -10,10 +10,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AgentScope } from '../../common/decorators/agent-scope.decorator';
 import { CurrentUser, type JwtUserPayload } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
-import { UserRole } from '../../common/enums/database.enums';
+import { AgentScope as AgentScopeEnum, UserRole } from '../../common/enums/database.enums';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import { NotificationResponseDto } from './dto/notification-response.dto';
@@ -35,6 +36,7 @@ import { NotificationsService } from './notifications.service';
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
+  @AgentScope(AgentScopeEnum.READ)
   @Get()
   @ApiOperation({
     summary: 'Xem danh sách thông báo của khách hàng hiện tại (phân trang, mới nhất trước)',
@@ -50,6 +52,7 @@ export class NotificationsController {
     return this.notificationsService.findAllByUser(currentUser.sub, query);
   }
 
+  @AgentScope(AgentScopeEnum.PLAN)
   @Patch(':id/read')
   @ApiOperation({ summary: 'Đánh dấu thông báo của khách hàng hiện tại là đã đọc' })
   @ApiParam({ name: 'id', format: 'uuid', description: 'UUID thông báo' })

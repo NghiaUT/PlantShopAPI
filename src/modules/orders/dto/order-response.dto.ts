@@ -95,6 +95,15 @@ export class OrderListItemResponseDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true, example: null })
   paymentExpiresAt: Date | null;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    example: null,
+    description: 'UUID Agent PAT đã tạo đơn (null nếu khách đặt trực tiếp qua Web JWT)',
+  })
+  createdByAgentTokenId: string | null;
+
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: Date;
 

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { validateEnv } from './config/env.validation';
 import { HealthModule } from './modules/health/health.module';
@@ -6,8 +6,12 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor';
+import { AgentAuditInterceptor } from './common/interceptors/agent-audit.interceptor';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
-import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { DualAuthGuard } from './common/guards/dual-auth.guard';
+import { AgentScopeGuard } from './common/guards/agent-scope.guard';
+import { AgentRateLimitGuard } from './common/guards/agent-rate-limit.guard';
+import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware';
 import { RolesGuard } from './common/guards/roles.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { buildTypeOrmOptions } from './config/typeorm.config';
@@ -21,6 +25,11 @@ import { ReviewsModule } from './modules/reviews/reviews.module';
 import { WishlistsModule } from './modules/wishlists/wishlists.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { AgentAuditModule } from './modules/agent-audit/agent-audit.module';
+import { AgentTokensModule } from './modules/agent-tokens/agent-tokens.module';
+import { ShoppingPlansModule } from './modules/shopping-plans/shopping-plans.module';
+import { CarePlansModule } from './modules/care-plans/care-plans.module';
+import { LlmsModule } from './modules/llms/llms.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 
 /**
@@ -51,6 +60,11 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     WishlistsModule,
     NotificationsModule,
     PaymentsModule,
+    AgentAuditModule,
+    AgentTokensModule,
+    ShoppingPlansModule,
+    CarePlansModule,
+    LlmsModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -62,7 +76,15 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: JwtAuthGuard,
+      useClass: DualAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AgentRateLimitGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AgentScopeGuard,
     },
     {
       provide: APP_GUARD,
@@ -73,9 +95,20 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
       useClass: TransformResponseInterceptor,
     },
     {
+      provide: APP_INTERCEPTOR,
+      useClass: AgentAuditInterceptor,
+    },
+    {
       provide: APP_FILTER,
       useClass: AllExceptionsFilter,
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(HttpLoggerMiddleware)
+      .exclude({ path: 'health', method: RequestMethod.GET })
+      .forRoutes('{*path}');
+  }
+}

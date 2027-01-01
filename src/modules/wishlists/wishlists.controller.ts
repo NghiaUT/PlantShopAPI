@@ -9,10 +9,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AgentScope } from '../../common/decorators/agent-scope.decorator';
 import { CurrentUser, type JwtUserPayload } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
-import { UserRole } from '../../common/enums/database.enums';
+import { AgentScope as AgentScopeEnum, UserRole } from '../../common/enums/database.enums';
 import { PaginatedResponseData } from '../../common/interceptors/transform-response.interceptor';
 import { AppParseUUIDPipe } from '../../common/pipes/parse-uuid.pipe';
 import {
@@ -38,6 +39,7 @@ import { WishlistsService } from './wishlists.service';
 export class WishlistsController {
   constructor(private readonly wishlistsService: WishlistsService) {}
 
+  @AgentScope(AgentScopeEnum.READ)
   @Get()
   @ApiOperation({
     summary:
@@ -54,6 +56,7 @@ export class WishlistsController {
     return this.wishlistsService.findAllByUser(currentUser.sub, query);
   }
 
+  @AgentScope(AgentScopeEnum.PLAN)
   @Post(':productId')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Thêm sản phẩm khả dụng vào danh sách yêu thích (idempotent, 200 OK)' })
@@ -72,6 +75,7 @@ export class WishlistsController {
     return this.wishlistsService.add(currentUser.sub, productId);
   }
 
+  @AgentScope(AgentScopeEnum.PLAN)
   @Delete(':productId')
   @ApiOperation({ summary: 'Xóa sản phẩm khỏi danh sách yêu thích (idempotent, 200 OK)' })
   @ApiParam({ name: 'productId', format: 'uuid', description: 'UUID sản phẩm' })

@@ -6,9 +6,10 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AgentScope } from '../../common/decorators/agent-scope.decorator';
 import { CurrentUser, type JwtUserPayload } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
-import { UserRole } from '../../common/enums/database.enums';
+import { AgentScope as AgentScopeEnum, UserRole } from '../../common/enums/database.enums';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersService } from './users.service';
 
@@ -27,6 +28,7 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
+  @AgentScope(AgentScopeEnum.READ)
   @Get('me')
   @ApiOperation({ summary: 'Xem hồ sơ người dùng hiện tại' })
   @ApiOkResponse({ type: UserProfileResponseDto })

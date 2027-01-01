@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   Matches,
   Max,
   Min,
@@ -13,6 +14,13 @@ import {
   type ValidationError,
 } from 'class-validator';
 import { TransformBoolean } from '../common/decorators/transform-boolean.decorator';
+
+const HTTP_URL_VALIDATION_OPTIONS = {
+  protocols: ['http', 'https'],
+  require_tld: false,
+  require_protocol: true,
+  require_valid_protocol: true,
+};
 
 /**
  * Schema validate biến môi trường khi ứng dụng khởi động (T-101 / NFR-015).
@@ -43,6 +51,15 @@ import { TransformBoolean } from '../common/decorators/transform-boolean.decorat
  *    - `SMTP_HOST?: string` (`@IsOptional() @IsString()`)
  *    - `SMTP_PORT?: number` (`@IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(65535)`)
  *    - `GOOGLE_CLIENT_ID?: string` (`@IsOptional() @IsString()`)
+ *
+ * 4. Phase 4 — Agent-Native Web & Standalone MCP (`T-401` / `NFR-016`, `NFR-021`, `BR-030`, `ADR-017`):
+ *    - `FRONTEND_BASE_URL`: URL gốc của Web Frontend (mặc định `'http://localhost:5173'`)
+ *    - `MCP_PUBLIC_URL`: URL công khai của MCP Streamable HTTP endpoint (mặc định `'http://localhost:3001/mcp'`)
+ *    - `AGENT_TOKEN_RATE_LIMIT_PER_MINUTE`: ngưỡng req/phút/tokenId cho Agent PAT (mặc định `60`, `>= 1`)
+ *    - `AGENT_DEFAULT_MAX_ORDERS_PER_DAY`: mặc định hạn mức số đơn/ngày của PAT `order` (mặc định `3`, `>= 1`)
+ *    - `AGENT_HARD_MAX_ORDERS_PER_DAY`: trần cứng số đơn/ngày của PAT `order` (mặc định `10`, `>= AGENT_DEFAULT_MAX_ORDERS_PER_DAY`)
+ *    - `AGENT_DEFAULT_MAX_ORDER_SUBTOTAL`: mặc định hạn mức subtotal (VND) của PAT `order` (mặc định `2000000`, `>= 1000`)
+ *    - `AGENT_HARD_MAX_ORDER_SUBTOTAL`: trần cứng subtotal (VND) của PAT `order` (mặc định `5000000`, `>= AGENT_DEFAULT_MAX_ORDER_SUBTOTAL`)
  */
 export class EnvironmentVariables {
   @IsOptional()
@@ -132,6 +149,47 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   GOOGLE_CLIENT_ID?: string;
+
+  // Phase 4 - Agent-Native Web & Standalone MCP (T-401 / NFR-016, NFR-021, BR-030, ADR-017)
+  @IsOptional()
+  @IsString()
+  @IsUrl(HTTP_URL_VALIDATION_OPTIONS)
+  FRONTEND_BASE_URL: string = 'http://localhost:5173';
+
+  @IsOptional()
+  @IsString()
+  @IsUrl(HTTP_URL_VALIDATION_OPTIONS)
+  MCP_PUBLIC_URL: string = 'http://localhost:3001/mcp';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: number = 60;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  AGENT_DEFAULT_MAX_ORDERS_PER_DAY: number = 3;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  AGENT_HARD_MAX_ORDERS_PER_DAY: number = 10;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1000)
+  AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: number = 2_000_000;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1000)
+  AGENT_HARD_MAX_ORDER_SUBTOTAL: number = 5_000_000;
 }
 
 /**
@@ -158,7 +216,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
   //    để ứng dụng dừng ngay lúc boot với thông báo rõ ràng.
   // 4. Trả về `validatedConfig`.
   const sanitizedConfig = Object.fromEntries(
-    Object.entries(config).filter(([, value]) => value !== ''),
+    Object.entries(config).filter(([, value]) => value !== '' && value !== undefined),
   );
   const validatedConfig = plainToInstance(EnvironmentVariables, sanitizedConfig, {
     enableImplicitConversion: false,
@@ -170,5 +228,19 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
   }
   if (validatedConfig.JWT_ACCESS_SECRET === validatedConfig.JWT_REFRESH_SECRET)
     throw new Error('JWT access and refresh secret must be distinguished');
+  if (
+    validatedConfig.AGENT_DEFAULT_MAX_ORDERS_PER_DAY > validatedConfig.AGENT_HARD_MAX_ORDERS_PER_DAY
+  ) {
+    throw new Error(
+      'AGENT_DEFAULT_MAX_ORDERS_PER_DAY must not exceed AGENT_HARD_MAX_ORDERS_PER_DAY',
+    );
+  }
+  if (
+    validatedConfig.AGENT_DEFAULT_MAX_ORDER_SUBTOTAL > validatedConfig.AGENT_HARD_MAX_ORDER_SUBTOTAL
+  ) {
+    throw new Error(
+      'AGENT_DEFAULT_MAX_ORDER_SUBTOTAL must not exceed AGENT_HARD_MAX_ORDER_SUBTOTAL',
+    );
+  }
   return validatedConfig;
 }

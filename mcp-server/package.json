@@ -1,0 +1,46 @@
+{
+  "name": "plantshop-mcp-server",
+  "version": "0.1.0",
+  "description": "Standalone MCP Server (Streamable HTTP) for PlantShop API",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "start:dev": "tsx watch src/index.ts",
+    "format": "prettier --write \"src/**/*.ts\" --no-error-on-unmatched-pattern",
+    "format:check": "prettier --check \"src/**/*.ts\" --no-error-on-unmatched-pattern",
+    "lint": "eslint \"src/**/*.ts\" --no-error-on-unmatched-pattern",
+    "lint:fix": "eslint \"src/**/*.ts\" --no-error-on-unmatched-pattern --fix",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:cov": "jest --coverage",
+    "test:int": "jest --config ./jest.int.config.cjs --runInBand",
+    "generate:types": "node -e \"const { execSync } = require('child_process'); const url = process.env.OPENAPI_URL || 'http://localhost:3000/docs-json'; execSync('npx openapi-typescript ' + url + ' -o src/generated/openapi.d.ts', { stdio: 'inherit' });\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.1.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "@types/supertest": "^7.2.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-prettier": "^5.5.7",
+    "globals": "^17.15.0",
+    "jest": "^30.5.2",
+    "openapi-typescript": "^7.6.1",
+    "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

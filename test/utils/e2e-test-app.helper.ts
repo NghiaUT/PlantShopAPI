@@ -109,7 +109,12 @@ export async function createE2eTestApp(): Promise<E2eTestContext> {
   const uploadDir = resolve(configService.get<string>('UPLOAD_DIR', './uploads'));
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.setGlobalPrefix('api/v1', { exclude: [{ path: 'health', method: RequestMethod.GET }] });
+  app.setGlobalPrefix('api/v1', {
+    exclude: [
+      { path: 'health', method: RequestMethod.GET },
+      { path: 'llms.txt', method: RequestMethod.GET },
+    ],
+  });
   app.useStaticAssets(uploadDir, { prefix: '/uploads/' });
   app.useGlobalPipes(createGlobalValidationPipe());
 
@@ -138,11 +143,11 @@ export async function createE2eTestApp(): Promise<E2eTestContext> {
 }
 
 /**
- * Dọn sạch dữ liệu 10 bảng Phase 1 + Phase 2 giữa các test case để đảm bảo tính cô lập trên PostgreSQL thật.
+ * Dọn sạch dữ liệu toàn bộ 16 bảng (Phase 1–4) giữa các test case để đảm bảo tính cô lập trên PostgreSQL thật.
  */
 export async function resetTestDatabase(dataSource: DataSource): Promise<void> {
   await dataSource.query(
-    'TRUNCATE TABLE "notifications", "wishlists", "reviews", "order_items", "orders", "product_images", "products", "categories", "refresh_tokens", "users" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "care_logs", "care_plans", "shopping_plan_items", "shopping_plans", "agent_audit_logs", "agent_tokens", "notifications", "wishlists", "reviews", "order_items", "orders", "product_images", "products", "categories", "refresh_tokens", "users" RESTART IDENTITY CASCADE',
   );
 }
 

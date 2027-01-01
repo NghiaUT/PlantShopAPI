@@ -142,4 +142,308 @@ describe('validateEnv', () => {
     expect(result.SMTP_PORT).toBe(1025);
     expect(result.GOOGLE_CLIENT_ID).toBeUndefined();
   });
+
+  describe('Phase 4 Agent-Native & MCP variables (T-401)', () => {
+    const readEnvExampleMap = (): Record<string, string> => {
+      const envExamplePath = resolve(process.cwd(), '.env.example');
+      const rawContent = readFileSync(envExamplePath, 'utf8');
+      const parsed: Record<string, string> = {};
+
+      for (const rawLine of rawContent.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) {
+          continue;
+        }
+        const eqIdx = line.indexOf('=');
+        if (eqIdx > 0) {
+          parsed[line.slice(0, eqIdx).trim()] = line.slice(eqIdx + 1).trim();
+        }
+      }
+
+      return parsed;
+    };
+
+    it('applies Phase 4 defaults when FRONTEND_BASE_URL, MCP_PUBLIC_URL, and AGENT_* variables are omitted (NFR-016, BR-030, ADR-017)', () => {
+      const result = validateEnv(baseEnv);
+
+      expect(result.FRONTEND_BASE_URL).toBe('http://localhost:5173');
+      expect(result.MCP_PUBLIC_URL).toBe('http://localhost:3001/mcp');
+      expect(result.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE).toBe(60);
+      expect(result.AGENT_DEFAULT_MAX_ORDERS_PER_DAY).toBe(3);
+      expect(result.AGENT_HARD_MAX_ORDERS_PER_DAY).toBe(10);
+      expect(result.AGENT_DEFAULT_MAX_ORDER_SUBTOTAL).toBe(2_000_000);
+      expect(result.AGENT_HARD_MAX_ORDER_SUBTOTAL).toBe(5_000_000);
+    });
+
+    it('falls back to Phase 4 defaults when optional Phase 4 variables are empty strings or undefined', () => {
+      const result = validateEnv({
+        ...baseEnv,
+        FRONTEND_BASE_URL: '',
+        MCP_PUBLIC_URL: undefined,
+        AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: '',
+        AGENT_DEFAULT_MAX_ORDERS_PER_DAY: '',
+        AGENT_HARD_MAX_ORDERS_PER_DAY: undefined,
+        AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: '',
+        AGENT_HARD_MAX_ORDER_SUBTOTAL: '',
+      });
+
+      expect(result.FRONTEND_BASE_URL).toBe('http://localhost:5173');
+      expect(result.MCP_PUBLIC_URL).toBe('http://localhost:3001/mcp');
+      expect(result.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE).toBe(60);
+      expect(result.AGENT_DEFAULT_MAX_ORDERS_PER_DAY).toBe(3);
+      expect(result.AGENT_HARD_MAX_ORDERS_PER_DAY).toBe(10);
+      expect(result.AGENT_DEFAULT_MAX_ORDER_SUBTOTAL).toBe(2_000_000);
+      expect(result.AGENT_HARD_MAX_ORDER_SUBTOTAL).toBe(5_000_000);
+    });
+
+    it.each([
+      {
+        name: 'custom HTTPS URLs and strict default < hard limits',
+        overrides: {
+          FRONTEND_BASE_URL: 'https://shop.plantshop.vn',
+          MCP_PUBLIC_URL: 'https://mcp.plantshop.vn/mcp',
+          AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: '120',
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: '5',
+          AGENT_HARD_MAX_ORDERS_PER_DAY: '20',
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: '3000000',
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: '10000000',
+        },
+        expected: {
+          FRONTEND_BASE_URL: 'https://shop.plantshop.vn',
+          MCP_PUBLIC_URL: 'https://mcp.plantshop.vn/mcp',
+          AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: 120,
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: 5,
+          AGENT_HARD_MAX_ORDERS_PER_DAY: 20,
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: 3_000_000,
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: 10_000_000,
+        },
+      },
+      {
+        name: 'Docker service hostnames without TLD and default === hard cap boundary',
+        overrides: {
+          FRONTEND_BASE_URL: 'http://frontend:5173',
+          MCP_PUBLIC_URL: 'http://mcp-server:3001/mcp',
+          AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: '1',
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: '5',
+          AGENT_HARD_MAX_ORDERS_PER_DAY: '5',
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: '2500000',
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: '2500000',
+        },
+        expected: {
+          FRONTEND_BASE_URL: 'http://frontend:5173',
+          MCP_PUBLIC_URL: 'http://mcp-server:3001/mcp',
+          AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: 1,
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: 5,
+          AGENT_HARD_MAX_ORDERS_PER_DAY: 5,
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: 2_500_000,
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: 2_500_000,
+        },
+      },
+      {
+        name: 'minimum valid lower bounds (1 order/day, 1000 VND subtotal)',
+        overrides: {
+          FRONTEND_BASE_URL: 'http://127.0.0.1:5173',
+          MCP_PUBLIC_URL: 'http://127.0.0.1:3001/mcp',
+          AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: '1',
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: '1',
+          AGENT_HARD_MAX_ORDERS_PER_DAY: '1',
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: '1000',
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: '1000',
+        },
+        expected: {
+          FRONTEND_BASE_URL: 'http://127.0.0.1:5173',
+          MCP_PUBLIC_URL: 'http://127.0.0.1:3001/mcp',
+          AGENT_TOKEN_RATE_LIMIT_PER_MINUTE: 1,
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: 1,
+          AGENT_HARD_MAX_ORDERS_PER_DAY: 1,
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: 1_000,
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: 1_000,
+        },
+      },
+    ])('accepts valid custom overrides for Phase 4 variables: $name', ({ overrides, expected }) => {
+      const result = validateEnv({
+        ...baseEnv,
+        ...overrides,
+      });
+
+      expect(result.FRONTEND_BASE_URL).toBe(expected.FRONTEND_BASE_URL);
+      expect(result.MCP_PUBLIC_URL).toBe(expected.MCP_PUBLIC_URL);
+      expect(result.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE).toBe(
+        expected.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE,
+      );
+      expect(result.AGENT_DEFAULT_MAX_ORDERS_PER_DAY).toBe(
+        expected.AGENT_DEFAULT_MAX_ORDERS_PER_DAY,
+      );
+      expect(result.AGENT_HARD_MAX_ORDERS_PER_DAY).toBe(expected.AGENT_HARD_MAX_ORDERS_PER_DAY);
+      expect(result.AGENT_DEFAULT_MAX_ORDER_SUBTOTAL).toBe(
+        expected.AGENT_DEFAULT_MAX_ORDER_SUBTOTAL,
+      );
+      expect(result.AGENT_HARD_MAX_ORDER_SUBTOTAL).toBe(expected.AGENT_HARD_MAX_ORDER_SUBTOTAL);
+    });
+
+    it.each([
+      ['FRONTEND_BASE_URL', 'localhost:5173'],
+      ['FRONTEND_BASE_URL', 'ftp://localhost:5173'],
+      ['FRONTEND_BASE_URL', 'javascript:alert(1)'],
+      ['FRONTEND_BASE_URL', 'not-a-url'],
+      ['FRONTEND_BASE_URL', 'http://'],
+      ['FRONTEND_BASE_URL', '   '],
+      ['FRONTEND_BASE_URL', 12345],
+      ['MCP_PUBLIC_URL', 'localhost:3001/mcp'],
+      ['MCP_PUBLIC_URL', 'ws://localhost:3001/mcp'],
+      ['MCP_PUBLIC_URL', 'ftp://mcp.plantshop.vn/mcp'],
+      ['MCP_PUBLIC_URL', 'not-a-url'],
+      ['MCP_PUBLIC_URL', 'https://'],
+      ['MCP_PUBLIC_URL', '   '],
+      ['MCP_PUBLIC_URL', 3001],
+    ])('rejects invalid %s=%p (missing protocol, non-http(s), malformed)', (key, invalidValue) => {
+      expect(() =>
+        validateEnv({
+          ...baseEnv,
+          [key]: invalidValue,
+        }),
+      ).toThrow(new RegExp(key));
+    });
+
+    it.each([
+      ['AGENT_TOKEN_RATE_LIMIT_PER_MINUTE', '0'],
+      ['AGENT_TOKEN_RATE_LIMIT_PER_MINUTE', '-1'],
+      ['AGENT_TOKEN_RATE_LIMIT_PER_MINUTE', '1.5'],
+      ['AGENT_TOKEN_RATE_LIMIT_PER_MINUTE', 'abc'],
+      ['AGENT_TOKEN_RATE_LIMIT_PER_MINUTE', '   '],
+      ['AGENT_TOKEN_RATE_LIMIT_PER_MINUTE', 'Infinity'],
+      ['AGENT_DEFAULT_MAX_ORDERS_PER_DAY', '0'],
+      ['AGENT_DEFAULT_MAX_ORDERS_PER_DAY', '-3'],
+      ['AGENT_DEFAULT_MAX_ORDERS_PER_DAY', '2.5'],
+      ['AGENT_DEFAULT_MAX_ORDERS_PER_DAY', 'three'],
+      ['AGENT_DEFAULT_MAX_ORDERS_PER_DAY', '   '],
+      ['AGENT_DEFAULT_MAX_ORDERS_PER_DAY', 'Infinity'],
+      ['AGENT_HARD_MAX_ORDERS_PER_DAY', '0'],
+      ['AGENT_HARD_MAX_ORDERS_PER_DAY', '-10'],
+      ['AGENT_HARD_MAX_ORDERS_PER_DAY', '10.2'],
+      ['AGENT_HARD_MAX_ORDERS_PER_DAY', 'ten'],
+      ['AGENT_HARD_MAX_ORDERS_PER_DAY', '   '],
+      ['AGENT_HARD_MAX_ORDERS_PER_DAY', 'Infinity'],
+    ])('rejects invalid %s=%p (<= 0, float, non-numeric)', (key, invalidValue) => {
+      expect(() =>
+        validateEnv({
+          ...baseEnv,
+          [key]: invalidValue,
+        }),
+      ).toThrow(new RegExp(key));
+    });
+
+    it.each([
+      ['AGENT_DEFAULT_MAX_ORDER_SUBTOTAL', '0'],
+      ['AGENT_DEFAULT_MAX_ORDER_SUBTOTAL', '-1000'],
+      ['AGENT_DEFAULT_MAX_ORDER_SUBTOTAL', '999'],
+      ['AGENT_DEFAULT_MAX_ORDER_SUBTOTAL', '1000.5'],
+      ['AGENT_DEFAULT_MAX_ORDER_SUBTOTAL', 'two-million'],
+      ['AGENT_DEFAULT_MAX_ORDER_SUBTOTAL', '   '],
+      ['AGENT_DEFAULT_MAX_ORDER_SUBTOTAL', 'Infinity'],
+      ['AGENT_HARD_MAX_ORDER_SUBTOTAL', '0'],
+      ['AGENT_HARD_MAX_ORDER_SUBTOTAL', '-5000000'],
+      ['AGENT_HARD_MAX_ORDER_SUBTOTAL', '999'],
+      ['AGENT_HARD_MAX_ORDER_SUBTOTAL', '5000000.5'],
+      ['AGENT_HARD_MAX_ORDER_SUBTOTAL', 'five-million'],
+      ['AGENT_HARD_MAX_ORDER_SUBTOTAL', '   '],
+      ['AGENT_HARD_MAX_ORDER_SUBTOTAL', 'Infinity'],
+    ])('rejects invalid %s=%p (< 1000, float, non-numeric)', (key, invalidValue) => {
+      expect(() =>
+        validateEnv({
+          ...baseEnv,
+          [key]: invalidValue,
+        }),
+      ).toThrow(new RegExp(key));
+    });
+
+    it.each([
+      {
+        name: 'explicit default > explicit hard cap',
+        overrides: {
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: '11',
+          AGENT_HARD_MAX_ORDERS_PER_DAY: '10',
+        },
+      },
+      {
+        name: 'custom default > built-in hard cap default (10)',
+        overrides: {
+          AGENT_DEFAULT_MAX_ORDERS_PER_DAY: '11',
+        },
+      },
+      {
+        name: 'built-in default (3) > custom hard cap',
+        overrides: {
+          AGENT_HARD_MAX_ORDERS_PER_DAY: '2',
+        },
+      },
+    ])(
+      'rejects AGENT_DEFAULT_MAX_ORDERS_PER_DAY greater than AGENT_HARD_MAX_ORDERS_PER_DAY ($name, BR-030)',
+      ({ overrides }) => {
+        expect(() =>
+          validateEnv({
+            ...baseEnv,
+            ...overrides,
+          }),
+        ).toThrow('AGENT_DEFAULT_MAX_ORDERS_PER_DAY must not exceed AGENT_HARD_MAX_ORDERS_PER_DAY');
+      },
+    );
+
+    it.each([
+      {
+        name: 'explicit default > explicit hard cap',
+        overrides: {
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: '6000000',
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: '5000000',
+        },
+      },
+      {
+        name: 'custom default > built-in hard cap default (5_000_000)',
+        overrides: {
+          AGENT_DEFAULT_MAX_ORDER_SUBTOTAL: '5000001',
+        },
+      },
+      {
+        name: 'built-in default (2_000_000) > custom hard cap',
+        overrides: {
+          AGENT_HARD_MAX_ORDER_SUBTOTAL: '1999999',
+        },
+      },
+    ])(
+      'rejects AGENT_DEFAULT_MAX_ORDER_SUBTOTAL greater than AGENT_HARD_MAX_ORDER_SUBTOTAL ($name, BR-030)',
+      ({ overrides }) => {
+        expect(() =>
+          validateEnv({
+            ...baseEnv,
+            ...overrides,
+          }),
+        ).toThrow('AGENT_DEFAULT_MAX_ORDER_SUBTOTAL must not exceed AGENT_HARD_MAX_ORDER_SUBTOTAL');
+      },
+    );
+
+    it('validates .env.example out-of-the-box with all Phase 4 keys and expected defaults (NFR-021, ADR-017)', () => {
+      const parsed = readEnvExampleMap();
+
+      // Verify all 9 Phase 4 env vars are explicitly declared (uncommented) in .env.example per PRD §9
+      expect(parsed.FRONTEND_BASE_URL).toBe('http://localhost:5173');
+      expect(parsed.MCP_PUBLIC_URL).toBe('http://localhost:3001/mcp');
+      expect(parsed.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE).toBe('60');
+      expect(parsed.AGENT_DEFAULT_MAX_ORDERS_PER_DAY).toBe('3');
+      expect(parsed.AGENT_HARD_MAX_ORDERS_PER_DAY).toBe('10');
+      expect(parsed.AGENT_DEFAULT_MAX_ORDER_SUBTOTAL).toBe('2000000');
+      expect(parsed.AGENT_HARD_MAX_ORDER_SUBTOTAL).toBe('5000000');
+      expect(parsed.MCP_PORT).toBe('3001');
+      expect(parsed.MCP_GUEST_RATE_LIMIT_PER_MINUTE).toBe('30');
+
+      const result = validateEnv(parsed);
+
+      expect(result.FRONTEND_BASE_URL).toBe('http://localhost:5173');
+      expect(result.MCP_PUBLIC_URL).toBe('http://localhost:3001/mcp');
+      expect(result.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE).toBe(60);
+      expect(result.AGENT_DEFAULT_MAX_ORDERS_PER_DAY).toBe(3);
+      expect(result.AGENT_HARD_MAX_ORDERS_PER_DAY).toBe(10);
+      expect(result.AGENT_DEFAULT_MAX_ORDER_SUBTOTAL).toBe(2_000_000);
+      expect(result.AGENT_HARD_MAX_ORDER_SUBTOTAL).toBe(5_000_000);
+    });
+  });
 });

@@ -14,6 +14,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { TransformString } from '../../../common/decorators/transform-string.decorator';
@@ -66,53 +67,60 @@ export class CreateOrderItemDto {
  *   chống mass assignment (`NFR-003`).
  */
 export class CreateOrderDto {
-  @ApiProperty({
+  @ApiPropertyOptional({
     type: [CreateOrderItemDto],
     minItems: ORDER_ITEMS_MIN,
     maxItems: ORDER_ITEMS_MAX,
-    description: 'Danh sách 1-20 dòng sản phẩm (không được trùng productId)',
+    description:
+      'Danh sách 1-20 dòng sản phẩm (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT)',
   })
+  @ValidateIf((_obj, value: unknown) => value !== undefined)
   @IsArray()
   @ArrayMinSize(ORDER_ITEMS_MIN)
   @ArrayMaxSize(ORDER_ITEMS_MAX)
   @ValidateNested({ each: true })
   @Type(() => CreateOrderItemDto)
-  items: CreateOrderItemDto[];
+  items?: CreateOrderItemDto[];
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: 'Nguyễn Văn A',
     maxLength: ORDER_RECEIVER_NAME_MAX_LENGTH,
-    description: 'Tên người nhận hàng',
+    description: 'Tên người nhận hàng (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT)',
   })
+  @ValidateIf((_obj, value: unknown) => value !== undefined)
   @TransformString()
   @IsString()
   @IsNotEmpty()
   @MaxLength(ORDER_RECEIVER_NAME_MAX_LENGTH)
-  receiverName: string;
+  receiverName?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: '0912345678',
     maxLength: ORDER_PHONE_MAX_LENGTH,
-    description: 'Số điện thoại di động Việt Nam hợp lệ',
+    description:
+      'Số điện thoại di động Việt Nam hợp lệ (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT)',
   })
+  @ValidateIf((_obj, value: unknown) => value !== undefined)
   @TransformString()
   @IsString()
   @MaxLength(ORDER_PHONE_MAX_LENGTH)
   @Matches(VIETNAM_PHONE_REGEX, {
     message: 'Số điện thoại phải là số di động Việt Nam hợp lệ',
   })
-  phone: string;
+  phone?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: '123 Đường Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh',
     maxLength: ORDER_ADDRESS_MAX_LENGTH,
-    description: 'Địa chỉ giao hàng đầy đủ',
+    description:
+      'Địa chỉ giao hàng đầy đủ (bắt buộc với Web JWT; cấm truyền khi đặt qua Agent PAT)',
   })
+  @ValidateIf((_obj, value: unknown) => value !== undefined)
   @TransformString()
   @IsString()
   @IsNotEmpty()
   @MaxLength(ORDER_ADDRESS_MAX_LENGTH)
-  address: string;
+  address?: string;
 
   @ApiPropertyOptional({
     enum: PaymentMethod,
@@ -134,4 +142,14 @@ export class CreateOrderDto {
   @IsInt()
   @Min(0)
   usedPoints?: number = 0;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    example: '70000000-0000-4000-8000-000000000001',
+    description:
+      'UUID kế hoạch mua sắm (Shopping Plan ở trạng thái DRAFT) cần liên kết và chuyển sang CONVERTED trong cùng transaction đặt đơn',
+  })
+  @ValidateIf((_obj, value: unknown) => value !== undefined)
+  @IsUUID('4')
+  shoppingPlanId?: string;
 }
