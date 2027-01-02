@@ -1,6 +1,37 @@
 # PlantShop API — Hệ thống E-Commerce Cây Cảnh & Agent-Native MCP
 
+[![CI](https://img.shields.io/github/actions/workflow/status/NghiaUT/PlantShopAPI/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/NghiaUT/PlantShopAPI/actions/workflows/ci.yml)
+[![Video Demo](https://img.shields.io/badge/YouTube-Video%20Demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/gMIEGtdRBE8?si=merdsFjU2r8MnzpP)
+[![Milestones](<https://img.shields.io/badge/Milestones-M1--M4%20(50%2F50%20Tasks)-2E7D32?style=for-the-badge&logo=checkmarx&logoColor=white>)](#-2-t%E1%BB%95ng-quan-s%E1%BA%A3n-ph%E1%BA%A9m-ph%C3%A2n-k%E1%BB%B3--ph%E1%BA%A1m-vi-%C4%91%E1%BB%93ng-b%E1%BB%99-prd)
+[![Test Coverage](https://img.shields.io/badge/Coverage-98.97%25%20API%20%7C%20100%25%20MCP-00897B?style=for-the-badge&logo=jest&logoColor=white)](#-69-l%E1%BB%87nh-ki%E1%BB%83m-th%E1%BB%AD--ch%E1%BA%A5t-l%C6%B0%E1%BB%A3ng-m%C3%A3-ngu%E1%BB%93n)
+
+![NestJS](https://img.shields.io/badge/NestJS_12-E0234E?style=for-the-badge&logo=nestjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js_22-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![TypeORM](https://img.shields.io/badge/TypeORM_0.3-FE0803?style=for-the-badge&logo=typeorm&logoColor=white)
+![Swagger](https://img.shields.io/badge/OpenAPI_3.0-85EA2D?style=for-the-badge&logo=swagger&logoColor=black)
+![JWT & OAuth 2.0](https://img.shields.io/badge/JWT_%26_OAuth_2.0-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)
+
+![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-111827?style=for-the-badge&logo=modelcontextprotocol&logoColor=white)
+![Express](https://img.shields.io/badge/Express_5-000000?style=for-the-badge&logo=express&logoColor=white)
+![Zod](https://img.shields.io/badge/Zod-3E67B1?style=for-the-badge&logo=zod&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![Vite](https://img.shields.io/badge/Vite_6-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![React Router](https://img.shields.io/badge/React_Router_v7-CA4245?style=for-the-badge&logo=reactrouter&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker_Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Jest](https://img.shields.io/badge/Jest_30-C21325?style=for-the-badge&logo=jest&logoColor=white)
+
 Backend RESTful API, Standalone MCP Server và Giao diện Web cho nền tảng thương mại điện tử cây cảnh (**PlantShop**). Hệ thống bao phủ đầy đủ các luồng thương mại điện tử hiện đại: xác thực JWT + Atomic Refresh Rotation, Google OAuth 2.0 (`US-08`), xác thực email qua Mailpit (`US-09`), quản lý danh mục/sản phẩm & tìm kiếm tiếng Việt không dấu, upload ảnh kiểm tra magic bytes, **thuật toán gợi ý cây theo điều kiện không gian sống** (`US-10`), **gợi ý phụ kiện chậu/đất đi kèm** (`US-12`), đơn hàng **COD & VNPay Sandbox** (IPN idempotent + Expiry Cron), **Green Points** (`US-14`), **Đánh giá sản phẩm** (`US-13`, `US-18`), **Wishlist & Thông báo có hàng lại** (`US-11`), và **Phase 4 — Agent-Native Web & Standalone MCP** (`GET /llms.txt`, Agent PAT `ps_pat_...` + `@AgentScope` Default-Deny, Shopping Plans + Web Handoff, Care Plans `GMT+7`, `mcp-server/` Streamable HTTP và `frontend/` React) — hoàn tất **`50/50` tasks** xuyên suốt **M1–M4**.
+
+---
+
+## Video Demo
+
+[![PlantShop Video Demo](https://img.youtube.com/vi/gMIEGtdRBE8/hqdefault.jpg)](https://youtu.be/gMIEGtdRBE8?si=merdsFjU2r8MnzpP)
+
+> Xem video demo tổng quan hệ thống PlantShop (Backend API, Frontend React & Standalone MCP Server): [https://youtu.be/gMIEGtdRBE8](https://youtu.be/gMIEGtdRBE8?si=merdsFjU2r8MnzpP)
 
 ---
 
@@ -85,31 +116,31 @@ Dịch vụ [`mcp-server/`](./mcp-server) là một Node.js/TypeScript server đ
 
 #### 21 MCP Tools theo nhóm
 
-| Nhóm | Scope / Auth | Tools & Công dụng ngắn gọn |
-| :--- | :---: | :--- |
-| **Catalog** | Guest (`30 req/phút/IP`) | `list_categories` (danh mục active), `search_products` (lọc/tìm kiếm sản phẩm), `get_product_detail` (chi tiết cây & chậu/đất gợi ý), `recommend_plants` (chấm điểm cây theo ánh sáng, thú cưng, lịch tưới). |
-| **Profile & Orders** | `read` | `get_my_profile` (hồ sơ & Green Points), `list_my_orders` (lịch sử đơn), `get_order_detail` (chi tiết đơn & trạng thái đánh giá). |
-| **Wishlist & Notify** | `read` / `plan` | `list_wishlist` (xem danh sách yêu thích), `manage_wishlist` (thêm/xóa idempotent), `list_notifications` (xem thông báo nhập hàng / đơn Agent). |
-| **Shopping Plans** | `read` / `plan` | `list_shopping_plans`, `create_shopping_plan` (lưu kế hoạch kèm `rationale`/`warnings`), `update_shopping_plan`, `preview_plan_checkout` (báo giá live từ `OrderPricingService` & trả `handoffUrl` về Web). |
-| **Care Plans** | `read` / `plan` | `list_care_plans`, `get_due_care_tasks` (danh sách đến hạn tưới theo `GMT+7`), `create_care_plan`, `update_care_plan`, `log_care_action` (check-in `WATER`/`FERTILIZE`/`PRUNE`/`MIST`/`NOTE`). |
-| **Direct COD Order** | `order` | `place_cod_order_from_plan` (đặt đơn COD từ plan `DRAFT`, địa chỉ lấy từ token, trong hạn mức), `cancel_agent_order` (chỉ hủy đơn `PENDING/UNPAID` do chính token đó tạo). |
+| Nhóm                  |       Scope / Auth       | Tools & Công dụng ngắn gọn                                                                                                                                                                                   |
+| :-------------------- | :----------------------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Catalog**           | Guest (`30 req/phút/IP`) | `list_categories` (danh mục active), `search_products` (lọc/tìm kiếm sản phẩm), `get_product_detail` (chi tiết cây & chậu/đất gợi ý), `recommend_plants` (chấm điểm cây theo ánh sáng, thú cưng, lịch tưới). |
+| **Profile & Orders**  |          `read`          | `get_my_profile` (hồ sơ & Green Points), `list_my_orders` (lịch sử đơn), `get_order_detail` (chi tiết đơn & trạng thái đánh giá).                                                                            |
+| **Wishlist & Notify** |     `read` / `plan`      | `list_wishlist` (xem danh sách yêu thích), `manage_wishlist` (thêm/xóa idempotent), `list_notifications` (xem thông báo nhập hàng / đơn Agent).                                                              |
+| **Shopping Plans**    |     `read` / `plan`      | `list_shopping_plans`, `create_shopping_plan` (lưu kế hoạch kèm `rationale`/`warnings`), `update_shopping_plan`, `preview_plan_checkout` (báo giá live từ `OrderPricingService` & trả `handoffUrl` về Web).  |
+| **Care Plans**        |     `read` / `plan`      | `list_care_plans`, `get_due_care_tasks` (danh sách đến hạn tưới theo `GMT+7`), `create_care_plan`, `update_care_plan`, `log_care_action` (check-in `WATER`/`FERTILIZE`/`PRUNE`/`MIST`/`NOTE`).               |
+| **Direct COD Order**  |         `order`          | `place_cod_order_from_plan` (đặt đơn COD từ plan `DRAFT`, địa chỉ lấy từ token, trong hạn mức), `cancel_agent_order` (chỉ hủy đơn `PENDING/UNPAID` do chính token đó tạo).                                   |
 
 #### 4 MCP Resources
 
-| Resource URI | Scope / Auth | Mô tả |
-| :--- | :---: | :--- |
-| `plantshop://categories` | Guest | Danh sách danh mục sản phẩm đang hoạt động. |
-| `plantshop://me/summary` | `read` | Tóm tắt hồ sơ khách hàng, số dư `greenPoints` và trạng thái xác thực email. |
-| `plantshop://plans/{planId}` | `read` | Chi tiết một Shopping Plan kèm các món, lý do và cảnh báo hiện tại. |
-| `plantshop://care/due` | `read` | Danh sách cây đang đến hạn hoặc quá hạn tưới tính theo ngày lịch `GMT+7`. |
+| Resource URI                 | Scope / Auth | Mô tả                                                                       |
+| :--------------------------- | :----------: | :-------------------------------------------------------------------------- |
+| `plantshop://categories`     |    Guest     | Danh sách danh mục sản phẩm đang hoạt động.                                 |
+| `plantshop://me/summary`     |    `read`    | Tóm tắt hồ sơ khách hàng, số dư `greenPoints` và trạng thái xác thực email. |
+| `plantshop://plans/{planId}` |    `read`    | Chi tiết một Shopping Plan kèm các món, lý do và cảnh báo hiện tại.         |
+| `plantshop://care/due`       |    `read`    | Danh sách cây đang đến hạn hoặc quá hạn tưới tính theo ngày lịch `GMT+7`.   |
 
 #### 3 MCP Prompts
 
-| Prompt Name | Mục đích |
-| :--- | :--- |
-| `plan-green-space` | Thu thập điều kiện ánh sáng, thú cưng, tần suất tưới & ngân sách → gọi `recommend_plants` + `get_product_detail` → tạo plan (`create_shopping_plan`) → báo giá (`preview_plan_checkout`) và gửi `handoffUrl`. |
-| `track-orders-and-restock` | Tổng hợp nhanh đơn hàng (`list_my_orders`), sản phẩm quan tâm (`list_wishlist`) và thông báo có hàng lại (`list_notifications`). |
-| `daily-plant-care-briefing` | Kéo danh sách cần tưới hôm nay (`get_due_care_tasks`), giải thích `careTips` và đề xuất ghi nhật ký (`log_care_action`) khi người dùng xác nhận. |
+| Prompt Name                 | Mục đích                                                                                                                                                                                                      |
+| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `plan-green-space`          | Thu thập điều kiện ánh sáng, thú cưng, tần suất tưới & ngân sách → gọi `recommend_plants` + `get_product_detail` → tạo plan (`create_shopping_plan`) → báo giá (`preview_plan_checkout`) và gửi `handoffUrl`. |
+| `track-orders-and-restock`  | Tổng hợp nhanh đơn hàng (`list_my_orders`), sản phẩm quan tâm (`list_wishlist`) và thông báo có hàng lại (`list_notifications`).                                                                              |
+| `daily-plant-care-briefing` | Kéo danh sách cần tưới hôm nay (`get_due_care_tasks`), giải thích `careTips` và đề xuất ghi nhật ký (`log_care_action`) khi người dùng xác nhận.                                                              |
 
 ### 4.2. Chạy `mcp-server/` độc lập & Cấu hình Quick Connect
 
